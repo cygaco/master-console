@@ -5,6 +5,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { harness } = require("../checks/lib/fixture-harness");
+require("../hooks/lib/mc-env").setEnv("ATTEST_SECRET_FILE", path.join(fs.mkdtempSync(path.join(os.tmpdir(), "cov-secret-")), "secret"));
+const { signRecord } = require("./attest-signing");
 const { evaluate: _evaluate, presetCoverage } = require("./coverage-gate");
 const { ARGV_SCHEMA_VERSION } = require("./dispatch-contract");
 
@@ -25,7 +27,7 @@ function opts(presetFile) {
   if (presetFile) fs.writeFileSync(logPath, JSON.stringify({ type: "apply", preset: "chosen", ts: "t" }) + "\n");
   return { presetsDir, logPath, registryPath: path.join(dir, "none.json"), manifestPath: path.join(dir, "none-m.json"), projectRoot: dir };
 }
-const run = (fixture, o) => presetCoverage({ ...load(fixture), opts: o });
+const run = (fixture, o) => presetCoverage({ ...load(fixture), opts: o, requireSignature: false });
 
 h.violation("(a) cross-family code, Codex builder + Codex reviewer -> coverage-family-unmet", () => {
   const r = run("a-codex-reviews-codex", opts("preset-cross-code"));
@@ -63,19 +65,19 @@ h.pass("familyOf: unknown + proto keys -> null", () =>
 const crossOpts = () => opts("preset-cross-code");
 const xrec = (role, provider) => ({ dispatch_id: "d", cmdline_checksum: "sha256:dead", ok: true, role, provider });
 h.violation("proto-key reviewer provider 'toString' does not satisfy cross-family", () =>
-  presetCoverage({ unitClass: "code", builderRole: "backend-builder",
+  presetCoverage({ requireSignature: false, unitClass: "code", builderRole: "backend-builder",
     records: [xrec("backend-builder", "claude"), xrec("backend-reviewer", "toString")], opts: crossOpts() }));
 h.violation("unknown reviewer provider does not satisfy cross-family", () =>
-  presetCoverage({ unitClass: "code", builderRole: "backend-builder",
+  presetCoverage({ requireSignature: false, unitClass: "code", builderRole: "backend-builder",
     records: [xrec("backend-builder", "claude"), xrec("backend-reviewer", "mystery")], opts: crossOpts() }));
 h.violation("two different unknown providers (builder+reviewer) do not read as cross-family", () =>
-  presetCoverage({ unitClass: "code", builderRole: "backend-builder",
+  presetCoverage({ requireSignature: false, unitClass: "code", builderRole: "backend-builder",
     records: [xrec("backend-builder", "foo"), xrec("backend-reviewer", "bar")], opts: crossOpts() }));
 h.violation("builder with no record and no readable pin -> coverage-unmet (named)", () =>
-  presetCoverage({ unitClass: "code", builderRole: "no-such-role-xyz",
+  presetCoverage({ requireSignature: false, unitClass: "code", builderRole: "no-such-role-xyz",
     records: [xrec("backend-reviewer", "openai")], opts: crossOpts() }));
 h.pass("legit claude builder + openai reviewer still satisfied", () =>
-  presetCoverage({ unitClass: "code", builderRole: "backend-builder",
+  presetCoverage({ requireSignature: false, unitClass: "code", builderRole: "backend-builder",
     records: [xrec("backend-builder", "claude"), xrec("backend-reviewer", "openai")], opts: crossOpts() }).ok);
 h.violation("evaluate: cross-provider role with unreadable pin + non-claude record -> coverage-unmet", () =>
   evaluate({ records: [rec({ provider: "toString" })], pinOpts: { registryPath: "/nonexistent/none.json", manifestPath: "/nonexistent/m.json" } }));
@@ -99,6 +101,19 @@ h.pass("manifest modelPreset selects the preset whose coverage is read", () => {
   fs.writeFileSync(o.manifestPath, JSON.stringify({ modelPreset: "chosen" }));
   const r = presetCoverage({ unitClass: "code", builderRole: "backend-builder", records: [], opts: o });
   return r.declared === "cross-family" && /preset 'chosen'/.test(r.reason);
+});
+
+const closeRecords = () => [xrec("backend-builder", "claude"), xrec("backend-reviewer", "openai")];
+h.violation("unsigned reviewer record does not satisfy cross-family by default", () =>
+  presetCoverage({ unitClass: "code", builderRole: "backend-builder", records: closeRecords(), opts: crossOpts() }));
+h.pass("signed records satisfy cross-family by default", () => {
+  const signed = closeRecords().map((r) => ({ ...r, attest_sig: signRecord(r) }));
+  return presetCoverage({ unitClass: "code", builderRole: "backend-builder", records: signed, opts: crossOpts() }).ok;
+});
+h.violation("a signed reviewer record edited afterwards does not satisfy cross-family", () => {
+  const signed = closeRecords().map((r) => ({ ...r, attest_sig: signRecord(r) }));
+  signed[1].role = "qa-reviewer";
+  return presetCoverage({ unitClass: "code", builderRole: "backend-builder", records: signed, opts: crossOpts() });
 });
 
 h.done();

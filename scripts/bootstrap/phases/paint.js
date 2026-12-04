@@ -5,13 +5,7 @@ const http = require("http");
 const https = require("https");
 const fs = require("fs");
 const path = require("path");
-const { spawnSync } = require("child_process");
-
-function defaultRunCmd(cmd, cwd) {
-  const r = spawnSync(cmd, { cwd, shell: true, encoding: "utf8", windowsHide: true });
-  if (r.error) return { code: r.status == null ? 1 : r.status, stdout: r.stdout || "", stderr: r.error.message };
-  return { code: r.status == null ? 1 : r.status, stdout: r.stdout || "", stderr: r.stderr || "" };
-}
+const existing = require("../lib/existing-project");
 
 function defaultHttpGet(url) {
   return new Promise((resolve) => {
@@ -35,60 +29,68 @@ function defaultHttpGet(url) {
   });
 }
 
+function checkServeUrl(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return { ok: false, reason: "the serve URL is not a valid URL" }; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return { ok: false, reason: "the serve URL must start with http:// or https://" };
+  if (u.username || u.password) return { ok: false, reason: "the serve URL must not contain a user name or password" };
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) return { ok: false, reason: "the serve URL must point at this computer (localhost, 127.0.0.1 or [::1])" };
+  return { ok: true };
+}
+
 async function verifyServe(opts) {
   const o = opts || {};
-  const buildCmd = o.buildCmd || null;
   const serveUrl = o.serveUrl || null;
-  const entryModule = o.entryModule || null;
-  const cwd = o.cwd || process.cwd();
-  const runCmd = typeof o.runCmd === "function" ? o.runCmd : defaultRunCmd;
   const httpGet = typeof o.httpGet === "function" ? o.httpGet : defaultHttpGet;
-
-  const checks = { build: null, http200: false, entryTransforms: null };
+  const checks = { http200: false };
   const reasons = [];
 
-  if (buildCmd) {
-    let r;
-    try { r = runCmd(buildCmd, cwd); } catch (e) { r = { code: 1, stdout: "", stderr: e.message }; }
-    checks.build = r && r.code === 0;
-    reasons.push(checks.build ? `build OK ('${buildCmd}' exit 0)` : `build FAILED ('${buildCmd}' exit ${r ? r.code : "?"})`);
-  } else {
-    reasons.push("build check skipped (no buildCmd)");
-  }
-
-  if (serveUrl) {
-    let probe;
-    try { probe = await httpGet(serveUrl); }
-    catch (e) { probe = { status: 0 }; reasons.push(`serve probe threw: ${e.message}`); }
-    const status = probe && typeof probe.status === "number" ? probe.status : 0;
-    checks.http200 = status === 200;
-    reasons.push(checks.http200 ? `serve OK (HTTP 200 from ${serveUrl})` : `serve FAILED (HTTP ${status || "no-response"} from ${serveUrl}; builds != serves)`);
-  } else {
-    checks.http200 = false;
+  if (!serveUrl) {
     reasons.push("serve FAILED (no serveUrl to probe; cannot confirm on-screen)");
+    return { pass: false, checks, reasons };
   }
-
-  if (entryModule) {
-    const transformCmd = `node --check "${entryModule}"`;
-    let r;
-    try { r = runCmd(transformCmd, cwd); } catch (e) { r = { code: 1, stdout: "", stderr: e.message }; }
-    checks.entryTransforms = r && r.code === 0;
-    reasons.push(checks.entryTransforms ? `entry transforms OK (${entryModule})` : `entry transform FAILED (${entryModule}, exit ${r ? r.code : "?"})`);
-  } else {
-    reasons.push("entry transform check skipped (no entryModule)");
+  const allowed = checkServeUrl(serveUrl);
+  if (!allowed.ok) {
+    reasons.push(`serve FAILED (${allowed.reason})`);
+    return { pass: false, checks, reasons };
   }
-
-  const buildOk = checks.build === null || checks.build === true;
-  const entryOk = checks.entryTransforms === null || checks.entryTransforms === true;
-  const pass = Boolean(buildOk && checks.http200 && entryOk);
-  return { pass, checks, reasons };
+  let probe;
+  try { probe = await httpGet(serveUrl); }
+  catch (e) { probe = { status: 0 }; reasons.push(`serve probe threw: ${e.message}`); }
+  const status = probe && typeof probe.status === "number" ? probe.status : 0;
+  checks.http200 = status === 200;
+  reasons.push(checks.http200 ? `serve OK (HTTP 200 from ${serveUrl})` : `serve FAILED (HTTP ${status || "no-response"} from ${serveUrl})`);
+  return { pass: checks.http200, checks, reasons };
 }
 
 async function run(ctx) {
   const { product, log, repoRoot, dryRun } = ctx;
 
+  const isExisting = typeof ctx.existingProject === "boolean"
+    ? ctx.existingProject
+    : Boolean(repoRoot) && existing.isExistingProject(repoRoot);
+  const wantServe = Boolean(ctx.args && ctx.args.serveUrl) && !dryRun;
+  if (isExisting && repoRoot && !wantServe) {
+    const d = existing.detectProject(repoRoot);
+    const data = { appCommands: d.appCommands, existingProject: true };
+    let message = existing.appCommandsSentence(d);
+    const wanted = ctx.args && ctx.args.runApp;
+    if (wanted && !dryRun) {
+      if (fs.existsSync(path.join(repoRoot, "package.json"))) {
+        const r = await existing.runAppScript(repoRoot, wanted, {});
+        data.appRun = r;
+        message = r.message;
+      } else {
+        data.appRun = { ran: false, script: wanted, message };
+      }
+    } else if (wanted) {
+      message = `[dry-run] would run \`${existing.npmCommandText(wanted)}\`. ${message}`;
+    }
+    return { ok: true, status: "done", message, data };
+  }
+
   let scaffoldNote = "";
-  if (!dryRun && repoRoot) {
+  if (!dryRun && repoRoot && !isExisting) {
     try {
       const pkgPath = path.join(repoRoot, "package.json");
       if (!fs.existsSync(pkgPath)) {
@@ -99,11 +101,25 @@ async function run(ctx) {
         if (res && res.ok && !res.alreadyPresent) {
           scaffoldNote = ` — app scaffold materialized (${res.created.length} files; run npm install before serving)`;
           if (log) log(`paint: app scaffold materialized (${res.created.length} files)`);
+        } else if (res && !res.ok) {
+          scaffoldNote = ` — app scaffold not created: ${res.error}`;
+          if (log) log(`paint: app scaffold not created: ${res.error}`);
         }
       }
     } catch (e) {
-      if (log) log(`paint: app scaffold skipped (non-fatal): ${e.message}`);
+      scaffoldNote = ` — app scaffold failed: ${e.message}`;
+      if (log) log(`paint: app scaffold failed: ${e.message}`);
     }
+  }
+
+  const args = ctx.args || {};
+  if (args.serveUrl && !dryRun) {
+    const v = await verifyServe({ serveUrl: args.serveUrl });
+    const text = v.reasons.join("; ");
+    if (v.pass) {
+      return { ok: true, status: "done", message: text + scaffoldNote, data: { serveUrl: args.serveUrl } };
+    }
+    return { ok: false, status: "failed", message: text + scaffoldNote, data: { serveUrl: args.serveUrl } };
   }
 
   if (log) {
@@ -112,18 +128,26 @@ async function run(ctx) {
       : "paint target: Epic-1 first sprint (product-side execution)");
   }
 
+  const pkgExists = Boolean(repoRoot) && fs.existsSync(path.join(repoRoot, "package.json"));
+  let appPart;
+  if (pkgExists) {
+    appPart = "There is a package.json: read it first. If it has install-time scripts (preinstall, install, postinstall, prepare) " +
+      "or dependencies you did not expect for this app, stop and ask the person before running anything. " +
+      "Otherwise run `npm install` and start the app. ";
+  } else {
+    appPart = "There is no app yet (no package.json" + (scaffoldNote ? scaffoldNote.replace(/^ — /, "; ") : "") + "): create the app first. ";
+  }
   return {
     ok: false,
     status: "needs_orchestration",
     message: "paint execution is product-side" + scaffoldNote,
     orchestration_prompt:
-      "Execute Epic-1's first sprint product-side. The MC app scaffold " +
-      "(Next.js App Router + Tailwind v4 + shadcn/ui) is in place — run `npm install`, " +
-      "then build features on the primitives in src/components/ui (never hand-roll raw " +
-      "elements). Gate completion with verifyServe (build clean + HTTP 200 + entry " +
-      "transforms). Do not claim success on build alone.",
+      "Execute Epic-1's first sprint product-side. " + appPart +
+      "Then run the driver again with `--serve-url http://localhost:<port>` (re-invoke `paint --serve-url <url>`; the address may also be 127.0.0.1 or [::1]): " +
+      "the step finishes only when that URL answers HTTP 200. It runs no build and no other check, so run and check the build yourself. " +
+      "Do not claim success on anything less than that answer.",
     data: { firstAction: "Epic-1 S1: bring the first usable screen up locally from the generated scaffold." },
   };
 }
 
-module.exports = { name: "paint", verifyServe, run };
+module.exports = { name: "paint", verifyServe, checkServeUrl, run };

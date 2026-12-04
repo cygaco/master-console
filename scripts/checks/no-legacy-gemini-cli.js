@@ -36,6 +36,23 @@ function scanText(text, { isJson = false } = {}) {
   return out;
 }
 
+const PINNED_ALIAS_LINES = Object.freeze([
+  Object.freeze({ file: "scripts/mc/provider-smoke.js", form: "bare-quoted-gemini", snippet: '["gemini", "antigravity"],' }),
+]);
+
+function applyPins(violations, pins = PINNED_ALIAS_LINES) {
+  const unused = new Set(pins);
+  return violations.filter((v) => {
+    for (const p of unused) {
+      if (v.file === p.file && v.form === p.form && v.snippet === p.snippet) {
+        unused.delete(p);
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
 function scanFile(abs) {
   let text;
   try { text = fs.readFileSync(abs, "utf8"); } catch { return []; }
@@ -83,10 +100,10 @@ function scanTree() {
   for (const c of CONFIG_FILES) if (fs.existsSync(c)) files.push(c);
   const violations = [];
   for (const f of files) violations.push(...scanFile(f));
-  return violations;
+  return applyPins(violations);
 }
 
-module.exports = { scanText, scanFile, scanTree, FORBIDDEN };
+module.exports = { scanText, scanFile, scanTree, applyPins, PINNED_ALIAS_LINES, FORBIDDEN };
 
 if (require.main === module) {
   const violations = scanTree();

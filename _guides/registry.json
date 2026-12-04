@@ -65,6 +65,24 @@
       "title": "AUTH_RUNBOOK.md — Passwordless auth on Supabase (product-agnostic, agent-drivable)"
     },
     {
+      "guide": "COLD_OUTREACH",
+      "file": "_guides/COLD_OUTREACH_GUIDE.md",
+      "anchor": "none",
+      "shape": "walkthrough",
+      "timing": "project-start",
+      "lead_time": "Set up a separate mail subdomain with its DNS entries, then warm it up ahead of real sending",
+      "title": "COLD_OUTREACH_GUIDE.md — Cold Email Your AI Runs and You Sign (for Total Newbies)"
+    },
+    {
+      "guide": "COMMUNITY_DISTRIBUTION",
+      "file": "_guides/COMMUNITY_DISTRIBUTION_GUIDE.md",
+      "anchor": "none",
+      "shape": "walkthrough",
+      "timing": "project-start",
+      "lead_time": "a new personal account needs a stretch of genuine participation before any product mention, so start early",
+      "title": "COMMUNITY_DISTRIBUTION_GUIDE.md - Organic Posting and Online Communities (for Total Newbies)"
+    },
+    {
       "guide": "COMPLIANCE_TRIGGERS",
       "file": "_guides/COMPLIANCE_TRIGGERS_GUIDE.md",
       "anchor": "spinup:preflight",
@@ -142,7 +160,7 @@
       "anchor": "none",
       "shape": "walkthrough",
       "timing": "reference",
-      "lead_time": "none (budget time for the first render: the renderer downloads its own browser)",
+      "lead_time": "none (the first preview sheet or render downloads the renderer's headless browser)",
       "title": "LAUNCH_FILM_GUIDE.md — Making a Launch Film With Code (for Total Newbies)"
     },
     {
@@ -216,6 +234,15 @@
       "timing": "at-module",
       "lead_time": "none",
       "title": "SECURITY_GUIDE.md — How Not to Get Hacked (for Total Newbies)"
+    },
+    {
+      "guide": "STAGING",
+      "file": "_guides/STAGING_GUIDE.md",
+      "anchor": "none",
+      "shape": "walkthrough",
+      "timing": "reference",
+      "lead_time": "a separate test database project and its environment rows, set up before the first preview deploy",
+      "title": "STAGING_GUIDE.md — A Test Copy of Your App That Leaves Real Data Alone (for Total Newbies)"
     },
     {
       "guide": "SUBSCRIPTION_CANCELLATION",

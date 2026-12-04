@@ -1,0 +1,18 @@
+// npm run release: runs tools/release.sh with the arguments you give, using the same bash
+// as npm run assemble, so it also works from PowerShell and cmd on Windows.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { findBash } from "./find-bash.mjs";
+
+const ROOT = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
+
+try {
+  const r = spawnSync(findBash(), ["tools/release.sh", ...process.argv.slice(2)], { cwd: ROOT, stdio: "inherit" });
+  if (r.error) throw new Error(`could not start bash: ${r.error.message}`);
+  process.exitCode = r.status ?? 1;
+} catch (err) {
+  console.error(`error: ${err.message}`);
+  process.exitCode = 1;
+}

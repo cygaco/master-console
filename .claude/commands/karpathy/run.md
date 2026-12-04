@@ -29,8 +29,8 @@ Every path must come from `paths.json`. Never hardcode.
 
 ```bash
 PATHS_JSON=".claude/paths.json"
-KARPATHY_BASE=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$PATHS_JSON','utf8')).karpathyRuns)")
-EVENTS_FILE=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$PATHS_JSON','utf8')).eventsFile)")
+KARPATHY_BASE=$(node scripts/paths/get.js karpathyRuns)
+EVENTS_FILE=$(node scripts/paths/get.js eventsFile)
 PROJECT_ROOT=$(git rev-parse --show-toplevel)
 ```
 

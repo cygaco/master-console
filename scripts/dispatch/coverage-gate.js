@@ -237,7 +237,7 @@ const SECURITY_REVIEW_ROLES = ["security-reviewer", "security_claude_hunter"];
 const UNIT_CLASSES = ["code", "security", "visual"];
 
 function presetCoverage(input) {
-  const { unitClass, builderRole, records = [], opts = {} } = input || {};
+  const { unitClass, builderRole, records = [], opts = {}, requireSignature = true } = input || {};
   const presets = require("./presets");
   if (!UNIT_CLASSES.includes(unitClass)) {
     return { ok: false, declared: null, code: "coverage-unit-class-invalid", reason: `unknown unit class ${JSON.stringify(unitClass)} (code, security or visual)`, lanes: [] };
@@ -265,7 +265,7 @@ function presetCoverage(input) {
   if (declared !== "cross-family") {
     return { ok: false, declared: declared || null, code: "coverage-undeclared", reason: `preset '${active}' declares no valid coverage for ${unitClass}`, lanes: [] };
   }
-  const live = (r) => r && r.ok === true && isBackedRecord(r);
+  const live = (r) => isVerifiedLivenessRecord(r, { requireSignature }) && isBackedRecord(r);
   const builderRec = records.find((r) => live(r) && r.role === builderRole);
   let builderFamily = null;
   if (builderRec && builderRec.provider) builderFamily = familyOf(builderRec.provider);

@@ -5,7 +5,7 @@ const mcEnv = require("./lib/mc-env");
 
 const fs = require("fs");
 const path = require("path");
-const { execSync } = require("child_process");
+const { execTool } = require("./lib/tool-path");
 
 const DETECT_GIT_COMMIT = /\bgit(\s+-[A-Za-z][^\s]*)*\s+commit\b/;
 
@@ -121,7 +121,7 @@ function run(event) {
 
   let stagedRaw;
   try {
-    stagedRaw = execSync("git diff --cached --name-only", {
+    stagedRaw = execTool("git", ["diff", "--cached", "--name-only"], {
       cwd: project,
       stdio: ["ignore", "pipe", "ignore"],
       encoding: "utf8",

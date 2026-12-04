@@ -1,0 +1,70 @@
+import { Img, staticFile, useCurrentFrame } from "remotion";
+import type { FeatureSceneInput } from "../inputs";
+import { PORTRAIT, SAFE_HEIGHT, SAFE_WIDTH, fitSize, px } from "../layout";
+import { pushIn, slideUp } from "../motion";
+import { COLORS } from "../theme";
+import { Backdrop } from "./Backdrop";
+
+const GAP = px(72);
+
+// A plain drawn window, used when the feature has no screenshot.
+const Panel = () => (
+  <div style={{ width: "100%", height: "100%", padding: px(48), boxSizing: "border-box" }}>
+    <div style={{ width: "34%", height: px(28), borderRadius: px(14), backgroundColor: COLORS.accent }} />
+    {[86, 72, 80, 58].map((width) => (
+      <div
+        key={width}
+        style={{
+          width: `${width}%`,
+          height: px(22),
+          marginTop: px(44),
+          borderRadius: px(11),
+          backgroundColor: COLORS.text,
+          opacity: 0.16,
+        }}
+      />
+    ))}
+  </div>
+);
+
+export const FeatureScene = ({ scene, duration }: { scene: FeatureSceneInput; duration: number }) => {
+  const frame = useCurrentFrame();
+  const textWidth = PORTRAIT ? SAFE_WIDTH : SAFE_WIDTH * 0.4;
+  const panelWidth = PORTRAIT ? SAFE_WIDTH : SAFE_WIDTH - textWidth - GAP;
+  const panelHeight = PORTRAIT ? SAFE_HEIGHT * 0.45 : Math.min(SAFE_HEIGHT, panelWidth * 0.66);
+  const titleSize = fitSize(scene.title, { size: 76, weight: 700, maxWidth: textWidth, maxLines: 2 });
+  const textSize = fitSize(scene.text, { size: 56, weight: 400, maxWidth: textWidth, maxLines: 4 });
+
+  return (
+    <Backdrop style={{ flexDirection: PORTRAIT ? "column" : "row", gap: GAP, textAlign: "left" }}>
+      <div style={{ width: textWidth, flexShrink: 0 }}>
+        <div style={{ ...slideUp(frame), fontSize: titleSize, fontWeight: 700, lineHeight: 1.15 }}>
+          {scene.title}
+        </div>
+        <div style={{ ...slideUp(frame, 6), fontSize: textSize, lineHeight: 1.35, marginTop: px(32) }}>
+          {scene.text}
+        </div>
+      </div>
+      <div
+        style={{
+          ...slideUp(frame, 3),
+          width: panelWidth,
+          height: panelHeight,
+          flexShrink: 0,
+          overflow: "hidden",
+          borderRadius: px(24),
+          border: `${px(2)}px solid ${COLORS.accent}`,
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ width: "100%", height: "100%", transform: pushIn(frame, duration) }}>
+          {scene.screenshot ? (
+            <Img src={staticFile(scene.screenshot)} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+          ) : (
+            <Panel />
+          )}
+        </div>
+      </div>
+    </Backdrop>
+  );
+};

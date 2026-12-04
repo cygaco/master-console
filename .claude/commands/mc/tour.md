@@ -8,6 +8,15 @@ A friendly, conversational walkthrough of everything MC can do. Written for some
 
 ## Procedure
 
+### Step 0: The first steps, in order
+
+If the person has not run the guided setup yet, give them these first and in this order, then carry on with the tour:
+
+1. Install: from the project folder, run `node ../master-console/scripts/mc-setup.js .`
+2. Open Claude Code in the project and trust the folder when it asks; hooks do not run until you do.
+3. Say yes to the guided setup when Claude offers it, or type `/mc:setup`.
+4. When the setup ends, type `/mode:sprint --turbo`, then `/sprint:full "<what to build first>"`.
+
 ### Step 1: Welcome
 
 Say something like:
@@ -56,7 +65,7 @@ Right now you're in solo mode. Try `/mode:adhoc` when you're ready to build your
 - `/session:handoff` — Save everything about this session so the next one picks up where we left off.
 - `/sleep:quick` — Let me consolidate what I've learned (takes about 2 minutes).
 - `/research:simple` — Need to research something? I'll query multiple AI models and synthesize the results.
-- `/portfolio:list` — Manage a portfolio of products from this MC home base. The `/portfolio:*` suite (`list`, `status`, `open`, `new`, `adopt`, `register`, `dispatch`, `sync`, `bootstrap`, `clone`, `import`, `ponder`) is your one namespace for everything product-related. Each product lives in its own private GitHub repo side-by-side with MC on disk; `/portfolio:open <slug> --spawn` opens a fresh Claude session inside it without leaving MC."
+- `/portfolio:list` — Manage a portfolio of products from this MC home base. The `/portfolio:*` suite (`list`, `status`, `open`, `new`, `register`, `run`, `spinup`, `sync`) is your one namespace for everything product-related. Each product lives in its own private GitHub repo side-by-side with MC on disk; `/portfolio:open <slug> --spawn` opens a fresh Claude session inside it without leaving MC."
 
 Type `/` in the chat to see all available commands."
 

@@ -1,7 +1,7 @@
 
 "use strict";
 
-const { execSync } = require("child_process");
+const { execTool } = require("./tool-path");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
@@ -11,7 +11,9 @@ const DEFAULT_TIMEOUT_MS = 8_000;
 function safeExec(cmd, opts = {}) {
   const timeout = opts.timeout || DEFAULT_TIMEOUT_MS;
   try {
-    const stdout = execSync(cmd, {
+    const [tool, ...args] = String(cmd).trim().split(/\s+/);
+    const stdout = execTool(tool, args, {
+      shims: true,
       stdio: ["pipe", "pipe", "pipe"],
       timeout,
       encoding: "utf8",
@@ -158,4 +160,5 @@ module.exports = {
   probeAll,
   classifyCodexError,
   cliPresent,
+  safeExec,
 };

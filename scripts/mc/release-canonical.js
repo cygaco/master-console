@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
 const mcEnv = require("../hooks/lib/mc-env");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("../hooks/lib/network-path");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { spawnTool } = require("../hooks/lib/tool-path");
 
 const { brokerMerge } = require("../dispatch/broker-merge");
 const dog = require("../dispatch/broker-dogfood");
@@ -23,6 +25,9 @@ function parseArgs(argv) {
     noPromote: argv.includes("--no-promote"),
     noTag: argv.includes("--no-tag"),
     resumeFrom: get("--resume-from") ? parseInt(get("--resume-from"), 10) : 0,
+    stopAfter:
+      argv.find((a) => a.startsWith("--stop-after=")) ??
+      (argv.includes("--stop-after") ? (get("--stop-after") ?? "") : null),
     json: argv.includes("--json"),
     spId: get("--sp-id") || mcEnv.readEnv("SP_ID") || "mc-release-canonical",
     leaseRoot: get("--lease-root") || null,
@@ -49,20 +54,36 @@ function isCanonicalLayout(p) {
   );
 }
 
-function locateCanonical(opt) {
+function realOrResolved(p) {
+  let r;
+  try {
+    r = fs.realpathSync.native(p);
+  } catch {
+    r = path.resolve(p);
+  }
+  return process.platform === "win32" ? r.toLowerCase() : r;
+}
+
+function locateCanonical(opt, root = PRODUCT_ROOT) {
+  if (isNetworkPath(opt)) return null;
   const tries = [];
   if (opt) tries.push(path.resolve(opt));
-  tries.push(path.resolve(PRODUCT_ROOT, "..", "MC"));
-  tries.push(path.resolve(PRODUCT_ROOT, "..", "mc"));
+  tries.push(path.resolve(root, "..", "master-console"));
+  tries.push(path.resolve(root, "..", "MC"));
+  tries.push(path.resolve(root, "..", "mc"));
   try {
     const manifest = readJson(
-      path.join(PRODUCT_ROOT, ".claude", "manifest.json"),
+      path.join(root, ".claude", "manifest.json"),
     );
     const src = manifest?.mc?.source;
-    if (src && !/^https?:\/\//.test(src)) tries.push(path.resolve(src));
+    if (isNetworkPath(src)) process.stderr.write(`${REFUSAL_MESSAGE(".claude/manifest.json mc.source")}\n`);
+    else if (src && !/^https?:\/\//.test(src)) tries.push(path.resolve(src));
   } catch {
   }
-  for (const candidate of tries) {
+  const selfReal = realOrResolved(root);
+  for (const [i, candidate] of tries.entries()) {
+    const explicit = Boolean(opt) && i === 0;
+    if (!explicit && realOrResolved(candidate) === selfReal) continue;
     if (isCanonicalLayout(candidate)) return candidate;
   }
   return null;
@@ -79,23 +100,26 @@ function bumpVersion(current, mode) {
   throw new Error(`unknown --version mode: ${mode}`);
 }
 
-function runIn(cwd, cmd, args, env) {
-  const r = spawnSync(cmd, args, {
+function runIn(cwd, cmd, args, env, spawnOpts) {
+  const r = (cmd === "git" ? spawnTool : spawnSync)(cmd, args, {
     cwd,
     encoding: "utf8",
     env: { ...process.env, ...(env || {}) },
     timeout: 300_000,
+    ...(spawnOpts || {}),
   });
   return {
     ok: r.status === 0,
     status: r.status,
     stdout: r.stdout || "",
     stderr: r.stderr || "",
+    signal: r.signal,
+    error: r.error,
   };
 }
 
-function nodeIn(cwd, scriptRel, args) {
-  return runIn(cwd, process.execPath, [scriptRel, ...(args || [])]);
+function nodeIn(cwd, scriptRel, args, spawnOpts) {
+  return runIn(cwd, process.execPath, [scriptRel, ...(args || [])], undefined, spawnOpts);
 }
 
 function gitC(cwd, args) {
@@ -134,9 +158,9 @@ function stageLocate(opts) {
     return receipt(
       0,
       false,
-      "Could not locate the canonical MC clone",
+      isNetworkPath(opts.canonical) ? REFUSAL_MESSAGE("--canonical") : "Could not locate the canonical MC clone",
       null,
-      "Pass --canonical <absolute-or-relative-path> or place a clone at ../MC",
+      "Pass --canonical <absolute-or-relative-path> or place a clone at ../master-console",
     );
   }
   return receipt(
@@ -416,12 +440,12 @@ function buildSkeletonUpgradeNotes(version, current) {
 
 \`\`\`bash
 node scripts/mc/update.js --to ${version} \\
-  --source ../MC \\
+  --source ../master-console \\
   --target . \\
   --dry-run
 
 node scripts/mc/update.js --to ${version} \\
-  --source ../MC \\
+  --source ../master-console \\
   --target . \\
   --apply
 \`\`\`
@@ -547,18 +571,67 @@ function stageBuildCapsule(opts, canonical, next) {
   );
 }
 
-function stageGates(opts, canonical) {
-  const r = nodeIn(canonical, "scripts/mc/release-gates.js", ["--json"]);
-  let parsed = null;
+const GATES_TIMEOUT_DEFAULT_MS = 30 * 60_000;
+const GATES_MAX_BUFFER = 64 * 1024 * 1024;
+const SPAWN_TIMEOUT_MAX_MS = 2_147_483_647;
+
+function gatesTimeoutMs() {
+  const raw = String(mcEnv.readEnv("GATES_TIMEOUT_MS") || "").trim();
+  const n = /^\d+$/.test(raw) ? Number(raw) : 0;
+  return n > 0 && n <= SPAWN_TIMEOUT_MAX_MS ? n : GATES_TIMEOUT_DEFAULT_MS;
+}
+
+function parseGates(stdout) {
   try {
-    parsed = JSON.parse(r.stdout);
+    const v = JSON.parse(stdout);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
   } catch {
+    return null;
   }
+}
+
+function gatesNotReported(r, parsed, timeoutMs) {
+  if (r.error && r.error.code === "ETIMEDOUT") {
+    return `timed out after ${Number((timeoutMs / 60_000).toFixed(3))} minutes`;
+  }
+  if (r.error) return `could not be run to completion (${r.error.code || r.error.message})`;
+  if (r.signal) return `ended by a signal (${r.signal})`;
   if (r.status === 2) {
+    return parsed && parsed.red === 0 ? "exit code and payload disagree (exit 2, red=0)" : null;
+  }
+  if (r.status !== 0 && r.status !== 1) return `exit code ${r.status}`;
+  if (!parsed || typeof parsed.red !== "number") return `output not readable (exit code ${r.status})`;
+  if (parsed.red !== 0) return `exit code and payload disagree (exit ${r.status}, red=${parsed.red})`;
+  return null;
+}
+
+function stageGates(opts, canonical) {
+  const timeoutMs = gatesTimeoutMs();
+  const r = nodeIn(canonical, "scripts/mc/release-gates.js", ["--json"], {
+    timeout: timeoutMs,
+    maxBuffer: GATES_MAX_BUFFER,
+  });
+  const parsed = parseGates(r.stdout);
+  const reason = gatesNotReported(r, parsed, timeoutMs);
+  if (reason) {
     return receipt(
       7,
       false,
-      `Release gates: ${parsed ? parsed.red : "?"} red, ${parsed ? parsed.yellow : "?"} yellow — RED blocks release`,
+      `Release gates did not report — this is not a pass: ${reason}`,
+      canonical,
+      "Inspect: node scripts/mc/release-gates.js (in canonical), then --resume-from 7. A slow machine can raise MC_GATES_TIMEOUT_MS",
+      { gates: parsed, stdout: r.stdout.slice(0, 500), stderr: r.stderr.slice(0, 500) },
+    );
+  }
+  if (r.status === 2) {
+    const names = (parsed && Array.isArray(parsed.results) ? parsed.results : [])
+      .filter((g) => g && g.severity === "red")
+      .map((g) => g.name);
+    const redSet = names.length ? ` (${names.join(", ")})` : "";
+    return receipt(
+      7,
+      false,
+      `Release gates: ${parsed ? parsed.red : "?"} red${redSet}, ${parsed ? parsed.yellow : "?"} yellow — RED blocks release`,
       canonical,
       "Inspect: node scripts/mc/release-gates.js (in canonical). Fix RED gates, then --resume-from 7",
       { gates: parsed, stdout: r.stdout.slice(0, 500) },
@@ -567,7 +640,7 @@ function stageGates(opts, canonical) {
   return receipt(
     7,
     true,
-    `Release gates: ${parsed ? parsed.green : "?"} green, ${parsed ? parsed.yellow : "?"} yellow, ${parsed ? parsed.red : 0} red, ${parsed ? parsed.manual || 0 : "?"} manual`,
+    `Release gates: ${parsed.green} green, ${parsed.yellow} yellow, ${parsed.red} red, ${parsed.manual || 0} manual`,
     canonical,
     "n/a — read-only check",
     { gates: parsed },
@@ -985,7 +1058,22 @@ function stageTag(opts, canonical, next) {
   );
 }
 
+function parseStopAfter(opts) {
+  const raw = opts.stopAfter;
+  if (raw === null || raw === undefined) return null;
+  const n = /^\d+$/.test(String(raw)) ? Number(raw) : NaN;
+  const last = STAGE_NAMES.length - 1;
+  if (!(n <= last)) {
+    throw new Error(`usage: --stop-after takes a stage number 0-${last}, got "${raw}"; nothing was run`);
+  }
+  if (n < opts.resumeFrom) {
+    throw new Error(`usage: --stop-after ${n} is below --resume-from ${opts.resumeFrom}; nothing was run`);
+  }
+  return n;
+}
+
 async function run(opts) {
+  const stopAfter = parseStopAfter(opts);
   const receipts = [];
   let canonical = null;
   let current = null;
@@ -994,6 +1082,28 @@ async function run(opts) {
 
   function shouldRun(stage) {
     return stage >= opts.resumeFrom;
+  }
+
+  function isPastStop(stage) {
+    return stopAfter !== null && stage > stopAfter;
+  }
+
+  function finish() {
+    const ctx = { canonical, current, next, branch };
+    if (stopAfter !== null) {
+      ctx.stoppedAfter = stopAfter;
+      receipts.push(
+        receipt(
+          stopAfter,
+          true,
+          `Stopped after stage ${stopAfter} on request (--stop-after ${stopAfter})`,
+          canonical,
+          "n/a — no work performed",
+          { stopped: true },
+        ),
+      );
+    }
+    return finalize(receipts, opts, ctx);
   }
 
   if (shouldRun(0)) {
@@ -1017,12 +1127,14 @@ async function run(opts) {
     }
   }
 
+  if (isPastStop(1)) return finish();
   if (shouldRun(1)) {
     const r1 = stagePromote(opts, canonical);
     receipts.push(r1);
     if (!r1.ok) return finalize(receipts, opts);
   }
 
+  if (isPastStop(2)) return finish();
   if (shouldRun(2)) {
     const r2 = stageComputeVersion(opts, canonical);
     receipts.push(r2);
@@ -1038,36 +1150,42 @@ async function run(opts) {
       );
   }
 
+  if (isPastStop(3)) return finish();
   if (shouldRun(3)) {
     const r3 = stageBumpVersion(opts, canonical, current, next);
     receipts.push(r3);
     if (!r3.ok) return finalize(receipts, opts);
   }
 
+  if (isPastStop(4)) return finish();
   if (shouldRun(4)) {
     const r4 = stageRegenManifest(opts, canonical);
     receipts.push(r4);
     if (!r4.ok) return finalize(receipts, opts);
   }
 
+  if (isPastStop(5)) return finish();
   if (shouldRun(5)) {
     const r5 = stageCreateSkeleton(opts, canonical, current, next);
     receipts.push(r5);
     if (!r5.ok) return finalize(receipts, opts);
   }
 
+  if (isPastStop(6)) return finish();
   if (shouldRun(6)) {
     const r6 = stageBuildCapsule(opts, canonical, next);
     receipts.push(r6);
     if (!r6.ok) return finalize(receipts, opts);
   }
 
+  if (isPastStop(7)) return finish();
   if (shouldRun(7)) {
     const r7 = stageGates(opts, canonical);
     receipts.push(r7);
     if (!r7.ok) return finalize(receipts, opts);
   }
 
+  if (isPastStop(8)) return finish();
   branch = `release/${next}`;
   if (shouldRun(8)) {
     const r8 = stageCommit(opts, canonical, next);
@@ -1076,19 +1194,21 @@ async function run(opts) {
     if (r8.branch) branch = r8.branch;
   }
 
+  if (isPastStop(9)) return finish();
   if (shouldRun(9)) {
     const r9 = stageMergeAndPush(opts, canonical, next, branch);
     receipts.push(r9);
     if (!r9.ok) return finalize(receipts, opts);
   }
 
+  if (isPastStop(10)) return finish();
   if (shouldRun(10)) {
     const r10 = stageTag(opts, canonical, next);
     receipts.push(r10);
     if (!r10.ok) return finalize(receipts, opts);
   }
 
-  return finalize(receipts, opts, { canonical, current, next, branch });
+  return finish();
 }
 
 function finalize(receipts, opts, ctx) {
@@ -1116,6 +1236,10 @@ function printText(result) {
   if (!result.ok) {
     const failed = result.receipts.find((r) => !r.ok);
     console.log(`\nResume after fixing: --resume-from ${failed.stage} --apply`);
+  } else if (result.stoppedAfter < STAGE_NAMES.length - 1) {
+    console.log(
+      `\nStopped after stage ${result.stoppedAfter} on request; later stages did not run.`,
+    );
   } else if (result.mode === "dry-run") {
     console.log(`\nDry-run complete. Re-run with --apply to execute.`);
   } else {

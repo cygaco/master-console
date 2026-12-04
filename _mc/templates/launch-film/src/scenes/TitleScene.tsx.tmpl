@@ -1,0 +1,6 @@
+import type { TitleSceneInput } from "../inputs";
+import { Lockup } from "./Lockup";
+
+export const TitleScene = ({ scene, duration }: { scene: TitleSceneInput; duration: number }) => (
+  <Lockup text={scene.text} sub={scene.sub} duration={duration} />
+);

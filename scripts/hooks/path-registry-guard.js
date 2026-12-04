@@ -2,7 +2,8 @@
 
 const fs = require("fs");
 const path = require("path");
-const { execSync, spawnSync } = require("child_process");
+const { spawnSync } = require("child_process");
+const { execTool } = require("./lib/tool-path");
 
 const PROJECT_DIR = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const REGISTRY_FILE = "framework/paths.registry.json";
@@ -42,7 +43,7 @@ process.stdin.on("end", () => {
 
     let staged = [];
     try {
-      staged = execSync("git diff --cached --name-only", {
+      staged = execTool("git", ["diff", "--cached", "--name-only"], {
         cwd: PROJECT_DIR,
         encoding: "utf8",
       })

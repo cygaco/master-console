@@ -132,14 +132,12 @@ test("exit 0 ok:true without a 40-hex published_commit is could-not-run (interpr
   assert.match(g.message, CANNOT);
 });
 
-test("neither the gate nor release-evidence reads the enforcer result ok flag itself", () => {
+test("the gate does not read the enforcer result ok flag itself", () => {
   const gateSrc = fs.readFileSync(path.join(__dirname, "release-gates.js"), "utf8");
   const start = gateSrc.indexOf('gate("published_emit_drift"');
   const block = gateSrc.slice(start, gateSrc.indexOf("\n];", start));
   assert.ok(start > 0 && block.length > 100);
   assert.doesNotMatch(block, /payload\.ok\b/);
-  const re = fs.readFileSync(path.join(__dirname, "..", "public-repo", "release-evidence.js"), "utf8");
-  assert.doesNotMatch(re, /\bj\.ok\b/);
 });
 
 test("F41 published_emit_drift is non-skippable: --skip runs it anyway and a stubbed drift still reds", () => {

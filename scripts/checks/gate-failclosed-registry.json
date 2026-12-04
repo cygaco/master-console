@@ -187,22 +187,22 @@
       "note": "Every fs.statSync(capsuleDir) failure — including a permissions error (EACCES) on an EXISTING capsule directory, not only a legitimately-absent one — is collapsed into capsuleExists=false, and the very next statement (`if (!capsuleExists) return process.exit(0);`) exits 0 unconditionally, outside failClosed() and outside any policy gate. tool_correlated: false: the process.exit(0) is not inside the catch handler itself (the handler body is only `capsuleExists = false;`) but in a SEPARATE statement reached afterward regardless of which branch ran — the ceiling gap CEILING_TEXT (scripts/checks/gate-failclosed-audit.js) names as 'general reachability (flag-then-later-exit)', which the detector explicitly states it DOES NOT CLOSE. contested; not tool-correlated, so this disposition does not enter the enforcer's enforcement count."
     },
     {
-      "site_id": "scripts/hooks/worktree-preflight.js:160",
+      "site_id": "scripts/hooks/worktree-preflight.js:122",
       "file": "scripts/hooks/worktree-preflight.js",
-      "line": 160,
-      "disposition": "not-a-defect",
+      "line": 122,
+      "disposition": "not-a-gate",
       "polarity_provenance": "manual-by-read",
-      "decision_semantics_quote": "\"exit code 0 allows and exit code 2 blocks\" (this file's own header). A failure anywhere on this path (payload parse at L102, orphan-cleanup fs/git errors) means Step 2's smoke-marker check was never reached — could-not-check, not nothing-to-check. Fail closed rather than silently allowing a builder dispatch this session never actually smoke-tested.",
+      "decision_semantics_quote": "\"Exit code: always 0 (advisory only; fail-open on any error).\" (this file's own header). The hook only prints notes before a builder spawn; no path in it refuses one, so there is no admit/deny decision for this catch to weaken. It previously refused spawns and was listed as repaired to fail closed; it was deliberately made advisory.",
       "instrument": "manual-by-read",
-      "sha": "bbbbbbbb",
-      "expected_finding": "absent",
-      "tool_correlated": false,
-      "tool_finding_line": null
+      "sha": "22333a2290bff8aa090e9ec8a2c978c7f67e1278",
+      "expected_finding": "present",
+      "tool_correlated": true,
+      "tool_finding_line": 126
     },
     {
-      "site_id": "scripts/hooks/worktree-preflight.js:30",
+      "site_id": "scripts/hooks/worktree-preflight.js:18",
       "file": "scripts/hooks/worktree-preflight.js",
-      "line": 30,
+      "line": 18,
       "disposition": "contested",
       "polarity_provenance": "manual-by-read",
       "decision_semantics_quote": "function git(args, cwd) {\n  try {\n    return execSync(\"git \" + args, { cwd, stdio: [\"pipe\", \"pipe\", \"pipe\"] })\n      .toString()\n      .trim();\n  } catch {\n    return \"\";\n  }\n}",

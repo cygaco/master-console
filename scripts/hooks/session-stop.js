@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 
-const { execSync } = require("child_process");
+const { execTool } = require("./lib/tool-path");
 const fs = require("fs");
 const path = require("path");
 const { logEvent, log, query, RUNTIME_DIR } = require("./lib/logger");
 const { PATHS } = require("./lib/paths");
+let journalOff = () => false;
+try {
+  journalOff = require("./lib/journal-switch").journalOff;
+} catch {
+}
 let _projectName = "Project";
 try {
   const { getProjectName } = require("./lib/project-config");
@@ -29,6 +34,14 @@ process.stdin.on("end", () => {
     if (hookEvent === "Stop" || hookEvent === "StopFailure") {
       process.stderr.write(
         `[Session Stop] ${hookEvent}: end-of-turn — Layer-1 live-state covers this; the rich handoff defers to SessionEnd/manual\n`,
+      );
+      process.exit(0);
+      return;
+    }
+
+    if (journalOff()) {
+      process.stderr.write(
+        "[Session Stop] The journal is off (/mc:journal on to turn it back on): no handoff was written\n",
       );
       process.exit(0);
       return;
@@ -65,26 +78,26 @@ process.stdin.on("end", () => {
     let branch = "unknown";
     let currentHead = "";
     try {
-      branch = execSync("git rev-parse --abbrev-ref HEAD", {
+      branch = execTool("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
       })
         .toString()
         .trim();
-      currentHead = execSync("git rev-parse --short HEAD", {
+      currentHead = execTool("git", ["rev-parse", "--short", "HEAD"], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
       })
         .toString()
         .trim();
-      const lastMsg = execSync("git log -1 --pretty=%s", {
+      const lastMsg = execTool("git", ["log", "-1", "--pretty=%s"], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
       })
         .toString()
         .trim();
 
-      const status = execSync("git status --porcelain", {
+      const status = execTool("git", ["status", "--porcelain"], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
       })
@@ -185,8 +198,9 @@ process.stdin.on("end", () => {
 
     if (startCommit && currentHead) {
       try {
-        const sessionCommits = execSync(
-          `git log --oneline ${startCommit}..HEAD`,
+        const sessionCommits = execTool(
+          "git",
+          ["log", "--oneline", `${startCommit}..HEAD`],
           { cwd, stdio: ["pipe", "pipe", "pipe"] },
         )
           .toString()
@@ -199,7 +213,7 @@ process.stdin.on("end", () => {
           lines.push("");
         }
 
-        const changedFiles = execSync(`git diff --stat ${startCommit}..HEAD`, {
+        const changedFiles = execTool("git", ["diff", "--stat", `${startCommit}..HEAD`], {
           cwd,
           stdio: ["pipe", "pipe", "pipe"],
         })
@@ -219,13 +233,13 @@ process.stdin.on("end", () => {
     }
 
     try {
-      const diffStat = execSync("git diff --stat", {
+      const diffStat = execTool("git", ["diff", "--stat"], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
       })
         .toString()
         .trim();
-      const stagedStat = execSync("git diff --staged --stat", {
+      const stagedStat = execTool("git", ["diff", "--staged", "--stat"], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
       })
@@ -253,7 +267,7 @@ process.stdin.on("end", () => {
     }
 
     try {
-      const recentLog = execSync("git log --oneline -5", {
+      const recentLog = execTool("git", ["log", "--oneline", "-5"], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
       })
@@ -310,26 +324,6 @@ process.stdin.on("end", () => {
           }
         }
         lines.push("");
-      }
-    } catch {
-    }
-
-    try {
-      const assessScript = path.join(cwd, "scripts", "assess-session.js");
-      if (fs.existsSync(assessScript)) {
-        const assessOutput = execSync(`node "${assessScript}"`, {
-          cwd,
-          stdio: ["pipe", "pipe", "pipe"],
-          timeout: 10000,
-        })
-          .toString()
-          .trim();
-        if (assessOutput) {
-          lines.push("## Session Assessment");
-          lines.push("");
-          assessOutput.split("\n").forEach((l) => lines.push(`- ${l}`));
-          lines.push("");
-        }
       }
     } catch {
     }
@@ -464,19 +458,28 @@ process.stdin.on("end", () => {
 
     fs.writeFileSync(path.join(handoffsDir, `${date}-${time}.md`), handoff);
 
+    let copied = false;
+    let wantClipboard = true;
     try {
-      const platform = process.platform;
-      if (platform === "win32") {
-        execSync("clip", { input: handoff, stdio: ["pipe", "pipe", "pipe"] });
-      } else if (platform === "darwin") {
-        execSync("pbcopy", { input: handoff, stdio: ["pipe", "pipe", "pipe"] });
-      } else {
-        execSync("xclip -selection clipboard", {
-          input: handoff,
-          stdio: ["pipe", "pipe", "pipe"],
-        });
-      }
+      wantClipboard = require("./lib/project-config").getSessionClipboard();
     } catch {
+    }
+    if (wantClipboard) {
+      try {
+        const platform = process.platform;
+        if (platform === "win32") {
+          execTool("clip", [], { input: handoff, stdio: ["pipe", "pipe", "pipe"] });
+        } else if (platform === "darwin") {
+          execTool("pbcopy", [], { input: handoff, stdio: ["pipe", "pipe", "pipe"] });
+        } else {
+          execTool("xclip", ["-selection", "clipboard"], {
+            input: handoff,
+            stdio: ["pipe", "pipe", "pipe"],
+          });
+        }
+        copied = true;
+      } catch {
+      }
     }
 
     [startCommitPath, compactPath].forEach((f) => {
@@ -509,7 +512,7 @@ process.stdin.on("end", () => {
     }
 
     process.stderr.write(
-      `[Session Stop] Rich handoff (${hookEvent || "manual"}) saved + copied to clipboard\n`,
+      `[Session Stop] Rich handoff (${hookEvent || "manual"}) ${copied ? "saved + copied to clipboard" : "saved"}\n`,
     );
     process.exit(0);
   } catch (err) {

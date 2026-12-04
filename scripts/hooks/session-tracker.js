@@ -2,7 +2,13 @@
 
 const fs = require("fs");
 const path = require("path");
-const { logEvent, log, query } = require("./lib/logger");
+const { logEvent, log, query, RUNTIME_DIR } = require("./lib/logger");
+const { PATHS } = require("./lib/paths");
+let journalOff = () => false;
+try {
+  journalOff = require("./lib/journal-switch").journalOff;
+} catch {
+}
 
 const PROJECT = process.env.CLAUDE_PROJECT_DIR || ".";
 
@@ -19,6 +25,8 @@ try {
     } catch {
       process.exit(0);
     }
+
+    const journalIsOff = journalOff();
 
     const toolName = event?.tool_name || "";
     const toolInput = event?.tool_input || {};
@@ -54,7 +62,7 @@ try {
 
     const keywords = extractKeywords(relFile, toolInput);
 
-    log(
+    if (!journalIsOff) log(
       "tool",
       {
         tool: toolName,
@@ -66,7 +74,7 @@ try {
       { actor: "alex" },
     );
 
-    if ((toolName === "Write" || toolName === "Edit") && toolInput.file_path) {
+    if (!journalIsOff && (toolName === "Write" || toolName === "Edit") && toolInput.file_path) {
       const rel = relFile || "";
       if (
         rel.includes(".claude/runtime/plans/") &&
@@ -94,9 +102,7 @@ try {
             );
 
             const archiveDir = path.join(
-              PROJECT,
-              ".claude",
-              "plans",
+              PATHS.planArchive || path.join(PROJECT, ".claude", "plans"),
               "archive",
             );
             fs.mkdirSync(archiveDir, { recursive: true });
@@ -143,11 +149,9 @@ try {
         );
         const feature = featureMatch ? featureMatch[1] : "unknown";
 
-        const hashFile = path.join(
-          PROJECT,
-          ".claude",
-          ".agent-result-hashes.json",
-        );
+        const hashFile =
+          PATHS.agentResultHashes ||
+          path.join(PROJECT, ".claude", ".agent-result-hashes.json");
         let hashes = {};
         try {
           hashes = JSON.parse(fs.readFileSync(hashFile, "utf8"));
@@ -179,8 +183,10 @@ try {
     }
 
     try {
+      if (journalIsOff) throw new Error("journal off");
       const claudeDir = path.join(PROJECT, ".claude");
-      const checkpointTimePath = path.join(claudeDir, ".last-checkpoint");
+      const checkpointTimePath =
+        PATHS.lastCheckpoint || path.join(claudeDir, ".last-checkpoint");
       const CHECKPOINT_INTERVAL = 30 * 60 * 1000;
 
       let lastCheckpoint = 0;
@@ -217,8 +223,9 @@ try {
           });
         }
 
+        fs.mkdirSync(RUNTIME_DIR, { recursive: true });
         fs.writeFileSync(
-          path.join(claudeDir, ".session-checkpoint.json"),
+          path.join(RUNTIME_DIR, ".session-checkpoint.json"),
           JSON.stringify(checkpoint, null, 2),
         );
         fs.writeFileSync(checkpointTimePath, String(Date.now()));

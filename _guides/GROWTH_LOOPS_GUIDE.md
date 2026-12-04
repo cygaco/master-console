@@ -344,6 +344,7 @@ Referrals (build ONLY after retention proves itself):
 - `_guides/LEGAL_GUIDE.md` - referral program terms, and the FTC review rule, are legal obligations.
 - `_guides/PAYMENTS_GUIDE.md` - referral rewards as digital entitlements must respect Apple/Google in-app-purchase rules; refund windows drive reward timing.
 - `_guides/AUTH_GUIDE.md` - you need a stable user id to attribute a referral and to dedup self-referrals.
+- `_guides/COMMUNITY_DISTRIBUTION_GUIDE.md` - the organic side: posting from your own voices and taking part in online communities.
 
 ---
 

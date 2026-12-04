@@ -62,7 +62,7 @@ Format for adding to an existing check:
 ### Step 5: Log to events
 
 ```bash
-node -e "const {log}=require('./scripts/hooks/lib/logger'); log('modification', {file:'{target-file}', change:'Added check {ID}: {description}', reason:'{what was missed}'})"
+node scripts/events/record.js add modification --json '{"file":"{target-file}","change":"Added check {ID}: {description}","reason":"{what was missed}"}'
 ```
 
 ### Step 6: Confirm with user

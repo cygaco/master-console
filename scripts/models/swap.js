@@ -93,6 +93,60 @@ function usesIn(root, rel, id) {
   return out;
 }
 
+const POLICY_DIR = ".claude/agents/president/_system/policy";
+const NAMING_FILES = [
+  { rel: REGISTRY, swap: true },
+  { rel: PANEL, swap: true },
+  { rel: ".claude/manifest.json", swap: false },
+  { rel: `${POLICY_DIR}/provider-fallback.json`, swap: false },
+  { rel: `${POLICY_DIR}/sprint-routing.json`, swap: false },
+];
+
+function parsedOrNull(root, rel) {
+  let raw;
+  try {
+    raw = read(abs(root, rel));
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+  try {
+    return JSON.parse(raw.replace(/^\uFEFF/, ""));
+  } catch (e) {
+    throw new Error(`cannot read ${rel} (${e.message}), so it is not known whether it names the model`);
+  }
+}
+
+function namedBy(root, provider, names) {
+  const exact = new Set([...names, ...names.map((n) => `${provider}:${n}`)]);
+  const out = [];
+  for (const f of [...presetFiles(root).map((rel) => ({ rel, swap: true })), ...NAMING_FILES]) {
+    const walk = (v, trail, lab) => {
+      if (typeof v === "string") {
+        if (exact.has(v) && !(lab && lab !== provider)) out.push({ where: `${f.rel} ${trail}`, swap: f.swap });
+        return;
+      }
+      if (!v || typeof v !== "object") return;
+      const said = typeof v.provider === "string" ? v.provider : null;
+      for (const k of Object.keys(v)) walk(v[k], Array.isArray(v) ? `${trail}[${k}]` : trail ? `${trail}.${k}` : k, said);
+    };
+    walk(parsedOrNull(root, f.rel), "", null);
+  }
+  const agents = abs(root, ".claude/agents");
+  const specs = fs.existsSync(agents) ? fs.readdirSync(agents, { recursive: true }).map(String) : [];
+  for (const name of specs.filter((n) => n.endsWith(".md")).sort()) {
+    const fm = read(path.join(agents, name)).match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+    if (!fm) continue;
+    for (const line of fm[1].split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Za-z0-9_]*model):\s*["']?([A-Za-z0-9._:-]+)["']?\s*(?:#.*)?$/);
+      if (!m || !exact.has(m[2])) continue;
+      const rel = `.claude/agents/${name.split(path.sep).join("/")}`;
+      out.push({ where: `${rel} frontmatter ${m[1]}`, swap: true });
+    }
+  }
+  return out;
+}
+
 function readRows(root) {
   try {
     const d = JSON.parse(read(abs(root, CATALOG_ROWS)).replace(/^﻿/, ""));
@@ -456,4 +510,4 @@ function undo(o) {
   };
 }
 
-module.exports = { swap, undo, KIND, CATALOG_ROWS, usesIn, modelFieldRe };
+module.exports = { swap, undo, KIND, CATALOG_ROWS, usesIn, modelFieldRe, takeBackup, restoreFrom, closeBackup, namedBy };

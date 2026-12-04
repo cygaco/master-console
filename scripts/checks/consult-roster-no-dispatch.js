@@ -13,6 +13,11 @@ const KNOWN_EXEMPTIONS = new Map([
   ["quality-lead", "dual-role pod-coordinator — design-consult is read-only; retains ONLY Agent for its sanctioned one-hop fan-out to leaf reviewers (bounded by the dispatch-route-guard in-process build-chain block)."],
 ]);
 
+function frontmatterOf(raw) {
+  const fm = raw.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  return fm ? fm[1] : "";
+}
+
 function readSpecTools(specRel) {
   const out = { tools: new Set(), determined: false, source: "none", specPath: specRel };
   if (!specRel) return out;
@@ -23,8 +28,7 @@ function readSpecTools(specRel) {
   } catch {
     return out;
   }
-  const fm = raw.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
-  const txt = fm ? fm[1] : "";
+  const txt = frontmatterOf(raw);
   const addTokens = (s) => {
     for (const t of String(s).split(/[,\s]+/)) {
       const tok = t.trim().toLowerCase().replace(/[\[\]"'`]/g, "");
@@ -135,7 +139,7 @@ function run() {
   return evaluate({ regDoc: reg, hpDoc: hp });
 }
 
-module.exports = { evaluate, readSpecTools };
+module.exports = { evaluate, readSpecTools, frontmatterOf };
 
 if (require.main === module) {
   const JSON_OUT = process.argv.includes("--json");

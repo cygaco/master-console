@@ -62,8 +62,8 @@ function normalizeExisting(raw) {
   };
 }
 
-function frozenCheckpointPath(sprintId) {
-  const dir = SPRINT.checkpoints;
+function frozenCheckpointPath(sprintId, baseDir) {
+  const dir = baseDir ? path.join(baseDir, "checkpoints") : SPRINT.checkpoints;
   ensureDir(dir);
   let max = 0;
   try {
@@ -88,7 +88,9 @@ function main() {
     process.stderr.write("required: --sprint <id>\n");
     return 2;
   }
-  const existing = normalizeExisting(readYamlMaybe(SPRINT.progress) || {});
+  const outDir = typeof a["out-dir"] === "string" && a["out-dir"] ? path.resolve(a["out-dir"]) : null;
+  const progressFile = outDir ? path.join(outDir, "progress.yaml") : SPRINT.progress;
+  const existing = normalizeExisting((outDir && readYamlMaybe(progressFile)) || readYamlMaybe(SPRINT.progress) || {});
   const next = {
     schema: "mc/sprint/sprint-progress/v1",
     sprint: a.sprint,
@@ -144,12 +146,14 @@ function main() {
           ? true
           : (existing.safe_to_continue ?? true),
     stop_reason: a["stop-reason"] || existing.stop_reason || null,
+    ...(existing.closed_on_main ? { closed_on_main: existing.closed_on_main } : {}),
   };
-  writeYaml(SPRINT.progress, next);
-  const frozen = frozenCheckpointPath(a.sprint);
+  if (outDir) ensureDir(outDir);
+  writeYaml(progressFile, next);
+  const frozen = frozenCheckpointPath(a.sprint, outDir);
   writeYaml(frozen, next);
   process.stdout.write(
-    `checkpoint: ${SPRINT.progress}\nfrozen:    ${frozen}\n`,
+    `checkpoint: ${progressFile}\nfrozen:    ${frozen}\n`,
   );
   return 0;
 }

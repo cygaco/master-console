@@ -3,9 +3,9 @@
 Canonical rules for dispatching build-chain agents. Loaded as a mandatory
 reference by Gamma (γ) and Delta (δ) at startup and surfaced as a
 session-start nudge by `scripts/hooks/session-start.js`. The
-`dispatch-route-guard` PreToolUse Bash hook enforces the forbidden-pattern
-rules below at write-time — violations are blocked before they reach a
-shell.
+`dispatch-route-guard` PreToolUse Bash hook catches the common forms of the
+forbidden patterns below before they reach a shell. It is a reliability
+guard, not a permission boundary; §7 lists what it does not see.
 
 **This guide covers ALL dispatch contexts** — build-chain agents, ad-hoc
 cross-provider consults, in-session reviewers, and the orchestrator's
@@ -90,8 +90,9 @@ completion record, exit code lost to `$(...)`. The reap is invisible
    `canonicalFile`-anchored) and forwards `-w` to claude so the
    worktree isolation is preserved.
 
-The `dispatch-route-guard` hook BLOCKS the raw `claude -p --agent <build-role>`
-form, so the wrapper is the only path.
+The `dispatch-route-guard` hook stops the common raw `claude -p --agent <build-role>`
+forms and points to the wrapper. It does not see every call shape (§7), and the
+wrapper is still the only sanctioned path.
 
 ### Builder right-sizing — ≤15-min units, extract-then-write, savepoint per chunk
 
@@ -211,7 +212,7 @@ agree — keep them in sync.
 | frontend-reviewer | claude | claude-opus-5-5 high — code-quality review of the Claude FE builder (see CROSS-PROVIDER FALLBACK note below) |
 | backend-reviewer | claude | claude-opus-5-5 high — code-quality review of the Claude BE builder (see CROSS-PROVIDER FALLBACK note below) |
 | qa-reviewer | claude | claude-opus-5-5 xhigh — traceability + integrity + functional (see CROSS-PROVIDER FALLBACK note below) |
-| security-reviewer | antigravity | gemini-4-argon-high via agy (Gemini lab; individual gemini CLI sunset) — 3-lab panel: + gpt-5.6-sol hunter + claude-opus-5-5@max in-process hunter + claude-opus-5-5 planner/judge (ADR-0016) |
+| security-reviewer | antigravity | gemini-4-neon-high via agy (Gemini lab; individual gemini CLI sunset); gemini-4-argon-high is next in the role's model list, but this role never moves down that list by itself (the single dispatch refuses instead) — 3-lab panel: + gpt-6.2-sol hunter + claude-opus-5-5@max in-process hunter + claude-opus-5-5 planner/judge (ADR-0016) |
 | cabinet | openai | freeform cross-provider consult / second opinion — NO strict output schema (formerly `advisor`/`consult`) |
 
 > **CROSS-PROVIDER FALLBACK — reduces independence.** When a provider's circuit breaker is tripped (for example
@@ -276,7 +277,7 @@ the override provider's default) is used.
 | Provider | Auth | Headless notes (auto-handled by `providers.js`) |
 |---|---|---|
 | **claude** | native harness | none — always available |
-| **codex / openai** | `codex login` (OAuth) **or** `OPENAI_API_KEY` in `.env.local` | `--full-auto` is DEPRECATED (≥0.135) — use `--sandbox workspace-write`. `codex exec` is non-interactive; `--ask-for-approval` is interactive-only and `exec` rejects it. |
+| **codex / openai** | `codex login` (OAuth) **or** `OPENAI_API_KEY` in `.env.local` | `--full-auto` is DEPRECATED (≥0.135) — pass `--sandbox`. A GPT role runs read-only with the shell off by default; a role whose spec tools list Write or Edit gets `--sandbox workspace-write`, and on Windows the CLI's write sandbox does not launch commands, so such a role's commands hang there. Enforcer: `scripts/hooks/lib/providers-sandbox.test.js`. `codex exec` is non-interactive; `--ask-for-approval` is interactive-only and `exec` rejects it. |
 | **gemini** | `GEMINI_API_KEY` in `~/.gemini/.env` (global) **or** OAuth (`~/.gemini/oauth_creds.json`) | Under `spawnSync` the CLI does not auto-load `~/.gemini/.env` — `providers.js` reads it and injects `GEMINI_API_KEY` into the child env. Headless needs `GEMINI_CLI_TRUST_WORKSPACE=true` (set automatically) or the CLI dies with "not a trusted directory". Default model is `gemini-3.1-pro-preview` (the live default; NOT the old `gemini-2.5-flash`). |
 
 **Key source of truth:** `scripts/dispatch/auth-resolver.js` — checks
@@ -301,6 +302,14 @@ completion-record false-green (§13; `.claude/project/reference/record-trust-gat
 `scripts/checks/cert-attest.js` (positive served-model proof + unauth blocklist + negative
 fixtures); a 2-family gauntlet binding (GPT+Claude) holds until
 a real `fallback:false` attested agy record exists.
+
+**A Gemini read gets no command or file tools.** For a role whose spec grants no Write or Edit (and for an
+unknown role or an unreadable spec) the agy argv carries `--sandbox --disable-slash-commands --settings
+<fixed deny rules>` before `-p`; the deny rules cover commands, file reads and writes, URLs and MCP tools.
+agy's web search still answers, so text in the prompt can leave through a search query. Enforcers: the argv
+tests in `scripts/hooks/lib/providers-antigravity.test.js` and the fixed-value argument policy in
+`scripts/dispatch/safe-spawn.js`. Neither runs agy: after an agy upgrade, nothing detects a changed
+permission behaviour — re-probe by hand with a planted file.
 
 **agy code payloads go argv-with-guards, not stdin.** agy CLI 1.1.4 has NO stdin /
 `--prompt-file`, so a code-review payload must ride argv. The `safe-spawn`
@@ -370,6 +379,11 @@ Every spec doc, every built file the reviewer needs, must be inlined as:
 ...blocks before dispatch. Result: prompt sizes of 80–180KB are normal and
 expected.
 
+For a reviewer this includes the `REVIEW INPUTS` block and the contents of the diff file and test result
+file (and the repo facts file), under `--- DIFF ---`, `--- TEST RESULTS ---` and `--- REPO FACTS ---`.
+The reviewer specs list no shell, so the conductor runs the tests and git/npm commands first. If the
+prompt does not fit the route's limit, refuse the dispatch and say why; never cut content silently.
+
 ### Prompt size check before dispatch
 
 Always `wc -c <prompt-file>` before dispatch. A 0-byte or near-0-byte prompt
@@ -403,7 +417,18 @@ unrefusable brief converts the author's error into shipped code, so:
 
 ## §7 — Forbidden patterns
 
-Blocked by `scripts/hooks/dispatch-route-guard.js` (PreToolUse, Bash matcher):
+`scripts/hooks/dispatch-route-guard.js` (PreToolUse, Bash matcher) is a reliability guard, not a
+permission boundary: it stops a raw build-role call, which is silently reaped, and points to the
+bounded wrapper. It also stops the other command forms below, except the last row (raw API calls),
+which it does not check. It judges only commands that run in this repository.
+When its matching function is given no working folder, it flags a raw build-role call even after a
+change to a folder outside this repository.
+
+**What it does not see:** a failed or skipped `cd` followed by `;`; a role name built by parameter
+expansion, command substitution or ANSI-C quoting; a call inside an interpreter string (`bash -c`,
+`cmd /c`), `eval`, `find -exec`, behind `stdbuf`/`setsid`, or a role read from standard input; a call
+after its second parse pass gives up at its nesting limit. These forms are still forbidden. The
+first four groups are recorded as known gaps in `scripts/hooks/dispatch-route-guard.scope.test.js`.
 
 | Pattern | Why forbidden |
 |---|---|
@@ -503,7 +528,7 @@ background subagent you spawn implicitly creates the session team**, and the har
   member's `cwd`; `scripts/teams/lifecycle.js#teamBelongsToProject` + `team-guard.js#isProjectScopedTeam`
   do this). A name-only slug match silently fails to find your own team.
 - **No cross-session persistence.** `/resume` does not restore teammates (the task list persists). Re-spawn the team each session.
-- The `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` env flag is **phasing out** and is no longer required.
+- Agent teams are an experimental switch of Claude Code itself, off unless `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is `"1"` in settings.json or the environment; the framework's settings set it.
 
 ### Sharing context without bloating it — pull, don't push
 
@@ -562,7 +587,9 @@ Policy: an isolation worktree must be cut from current HEAD.
 worktree path named in its brief; naming the path in prose changes nothing.
 
 > Either (a) review AFTER the fix merges to the branch the session is sitting on, or (b) pass the
-> worktree's ABSOLUTE path and require the reviewer to `git -C <path>` every command.
+> worktree's ABSOLUTE path as `root` in the `REVIEW INPUTS` block, with the diff file you wrote from
+> that tree (`git diff base...head`). The reviewer specs list no shell: the reviewer reads the change
+> from that file and checks the checkout by reading `<root>/.git`.
 > **Never override such a FAIL** — a verdict from the wrong tree is not a false positive to be
 > waived, it is an unevaluated lane. Re-run it on the merged head and keep that verdict.
 
@@ -578,10 +605,12 @@ existing worktree, spawn it as `general-purpose` with a STEP-0 probe (write one 
 
 **Related transport trap — the gemini/`agy` argv ceiling.** The route assembles the whole prompt into
 argv and BLOCKS (does not truncate) above ~32,000 assembled characters. A ~30KB gate file plus its
-brief exceeds it, so a mandatory Gemini-corpus security pass over large gate files cannot run inline
-at all and must be replaced by a stdin-capable route (GPT/codex) with the corpus residual stated
-explicitly in the release consult. File-heavy review of gates needs a file-handle transport, not
-inline packets. (The ceiling is on ASSEMBLED argv — file + brief + instructions —
+brief exceeds it, so it cannot run inline as one call. The security panel handles this itself: a review
+too large for one lab is split into ordered packets under one signed start record, and a run passes only
+when every packet passes (procedure: the security reviewer spec; the one test of two packets used stub
+labs, and a real full panel run over several packets has NOT YET RUN). A one-off Gemini call outside the
+panel is not split for you: split it by hand, or use a stdin-capable route (GPT/codex) and state the
+corpus residual explicitly in the release consult. (The ceiling is on ASSEMBLED argv — file + brief + instructions —
 not on the file alone; do not size-check the file and conclude you are under it.)
 
 ### Builder pattern
@@ -729,8 +758,8 @@ without its attack.
   `dispatch-agent.js` refuses Claude roles. The bounded wrapper makes a reap LOUD (death record +
   non-zero exit), and `gauntlet-verify` treats a builder with no record as RED.
 - **Lib-only fixes don't protect against bypassing callers.** This guide, the dispatch-route guard
-  hook (build roles can't go raw) and the agent-spec rule are the three layers that close the
-  bypass.
+  hook (stops the common raw build-role forms; see §7 for what it misses) and the agent-spec rule
+  are the three layers against the bypass.
 
 ---
 

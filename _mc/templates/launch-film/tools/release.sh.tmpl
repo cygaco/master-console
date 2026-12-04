@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+die(){ echo "error: $*" >&2; exit 1; }
+int(){ [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -gt 0 ]; }
+base(){ [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [[ "$1" != *..* ]]; }     # plain name: no / \ : .. or leading -
+rel(){ [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$ ]] && [[ "$1" != *..* ]]; }
+[ $# -eq 6 ] || die "usage: release.sh <master.mp4> <out-dir> <name> <capBytes> <audioK> <maxVideoK>"
+src="$1"; dir="$2"; name="$3"; cap="$4"; ak="$5"; maxk="$6"
+VID="$(cd "$(dirname "$0")/.." && pwd -P)"                                  # canonical video folder
+cd "$VID/out" 2>/dev/null || die "missing out/ folder in $VID"
+[ "$(pwd -P)" = "$VID/out" ] || die "out/ does not resolve inside the video folder (symlink or junction?); refusing"
+[ ! -L "$VID/out" ] || die "refusing a symlinked out/"
+rel "$src" || die "master must be a relative path inside out/: $src"
+[ -f "$src" ] || die "missing master: $src"
+base "$dir" || die "out-dir must be a plain folder name inside out/: $dir"
+base "$name" || die "name must be a plain file name: $name"
+{ int "$cap" && int "$ak" && int "$maxk"; } || die "capBytes, audioK and maxVideoK must be positive integers"
+[ ! -L "$dir" ] || die "refusing to use a symlink as out-dir: $dir"
+{ [ ! -e "$dir" ] || [ -d "$dir" ]; } || die "out-dir exists and is not a folder: $dir"
+[ ! -L "$dir/$name.mp4" ] || die "refusing to write through a symlink: $dir/$name.mp4"
+dur=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$src" | tr -d '\r, ')
+[[ "$dur" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "could not read the duration of $src"
+vk=$(awk -v c="$cap" -v d="$dur" -v a="$ak" -v m="$maxk" 'BEGIN{v=int(c*8/1000/d*0.97-a); if(v>m)v=m; print v}')
+[ "$vk" -gt 0 ] || die "the size cap leaves no room for video at this duration and audio bitrate"
+mkdir -p "$dir"
+work="$(mktemp -d "$dir/.pass.XXXXXX")"     # fresh folder created by mktemp: pass logs never follow an existing link
+trap 'rm -rf "$work"' EXIT
+# pass 1 writes no file: '-f null -' works on every OS (a literal NUL path creates a real file on POSIX)
+# encode into the private work folder; only a copy that meets the cap is moved to the final name
+enc(){
+  ffmpeg -y -nostdin -i "$src" -vf "scale=1280:720:flags=lanczos" -c:v libx264 -preset slow -b:v "${1}k" -pass 1 -passlogfile "$work/pass" -an -f null -
+  ffmpeg -y -nostdin -i "$src" -vf "scale=1280:720:flags=lanczos" -c:v libx264 -preset slow -b:v "${1}k" -pass 2 -passlogfile "$work/pass" -pix_fmt yuv420p -c:a aac -ar 48000 -b:a "${ak}k" -movflags +faststart "$work/out.mp4"
+  size=$(wc -c < "$work/out.mp4" | tr -d '[:space:]')
+}
+enc "$vk"
+if [ "$size" -gt "$cap" ]; then      # over the cap: one retry at the video bitrate scaled by cap/actual x 0.95
+  vk2=$(awk -v v="$vk" -v c="$cap" -v s="$size" 'BEGIN{print int(v*c/s*0.95)}')
+  [ "$vk2" -gt 0 ] || die "$dir/$name.mp4 is $size bytes, over the $cap byte cap, and no video bitrate is left for a retry"
+  echo "over cap ($size > $cap bytes): re-encoding once at ${vk2}k video" >&2
+  enc "$vk2"
+fi
+[ "$size" -le "$cap" ] || die "$dir/$name.mp4 is $size bytes after the retry, over the $cap byte cap; nothing was written under that name"
+mv -f "$work/out.mp4" "$dir/$name.mp4"
+ls -la "$dir/$name.mp4"

@@ -4,14 +4,20 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const ROOT = path.resolve(__dirname, "..");
+function rootFromArgs(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--root" && argv[i + 1]) return path.resolve(argv[i + 1]);
+    if (argv[i].startsWith("--root=")) return path.resolve(argv[i].slice("--root=".length));
+  }
+  return path.resolve(__dirname, "..");
+}
+const ROOT = rootFromArgs(process.argv.slice(2));
 const OUT = path.join(ROOT, ".claude", "framework-manifest.json");
 
 const MANIFEST_SCHEMA_VERSION = "mc/framework-manifest/v2";
 
 const EXCLUDE_RELATIVE_PREFIXES = [
   ".claude/agents/.system/dispatch-backups/",
-  "scripts/enforcement/builder-right-size",
   ".claude/agents/president/_system/oneshot/retros/",
   ".claude/agents/president/_system/oneshot/store.json",
   ".claude/agents/president/_system/oneshot/store.json.prev-run-backup.json",
@@ -29,6 +35,7 @@ const EXCLUDE_RELATIVE_PREFIXES = [
   ".claude/agents/store.json",
   ".claude/.session_index.json",
   "migrations/",
+  "scripts/mc/repair-stale-mirror.",
 ];
 
 function isExcluded(relPath) {
@@ -155,6 +162,14 @@ const ASSET_DIRS = [
   { src: "framework/admin-panel-registry.json", kind: "admin_panel_registry" },
   { src: "scripts/bootstrap", kind: "bootstrap_tool" },
   { src: "scripts/canon", kind: "canon_tool" },
+  { src: "scripts/scaffold", kind: "scaffold_tool" },
+  { src: "scripts/arbitration", kind: "arbitration_tool" },
+  { src: "scripts/guides", kind: "guides_tool" },
+  { src: "scripts/contracts", kind: "contract_tool" },
+  { src: "scripts/etc", kind: "etc_tool" },
+  { src: "scripts/scan", kind: "scan_tool" },
+  { src: "scripts/session", kind: "session_tool" },
+  { src: "scripts/testsuite/role.js", kind: "testsuite_tool" },
   { src: "schemas", kind: "schema" },
   { src: ".claude/schemas", kind: "schema" },
   { src: "migrations", kind: "migration" },
@@ -181,6 +196,24 @@ const TOP_LEVEL_SCRIPTS = [
   { src: "scripts/dispatch-skill.js", kind: "top_script" },
   { src: "scripts/dispatch-review.js", kind: "top_script" },
   { src: "scripts/dispatch-agent-model-semantics.test.js", kind: "top_script" },
+  { src: "scripts/truth-compiler.js", kind: "top_script" },
+  { src: "scripts/recurring-issues-helper.js", kind: "top_script" },
+  { src: "scripts/check-guard-promotion.js", kind: "top_script" },
+  { src: "scripts/session-recap.js", kind: "top_script" },
+  { src: "scripts/append-trace.js", kind: "top_script" },
+  { src: "scripts/regen-maps.js", kind: "top_script" },
+  { src: "scripts/test-dispatch-config.js", kind: "top_script" },
+  { src: "scripts/test-concurrency-lock.js", kind: "top_script" },
+  { src: "scripts/sync-run-number.js", kind: "top_script" },
+  { src: "scripts/oneshot-store-reset.js", kind: "top_script" },
+  { src: "scripts/validate-gates.js", kind: "top_script" },
+  { src: "scripts/delta-dispatch-builder.js", kind: "top_script" },
+  { src: "scripts/delta-build-reviewer-prompt.js", kind: "top_script" },
+  { src: "scripts/delta-aggregate-reviews.js", kind: "top_script" },
+  { src: "scripts/delta-build-fix-brief.js", kind: "top_script" },
+  { src: "scripts/delta-show-findings.js", kind: "top_script" },
+  { src: "scripts/delta-heartbeat.js", kind: "top_script" },
+  { src: "scripts/delta-mark-built.js", kind: "top_script" },
 ];
 
 const TOP_LEVEL_FRAMEWORK_FILES = [
@@ -395,6 +428,12 @@ if (require.main === module) {
     }
     console.log(`framework-manifest.json is current.`);
     process.exit(0);
+  }
+
+  const outside = require("./mc/transaction").outsideRoot(ROOT, OUT);
+  if (outside) {
+    console.error(`${outside} — framework-manifest.json not written through the link`);
+    process.exit(1);
   }
 
   fs.mkdirSync(path.dirname(OUT), { recursive: true });

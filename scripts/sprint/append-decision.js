@@ -4,8 +4,9 @@
 
 const fs = require("fs");
 const path = require("path");
+const { requireProjectRoot } = require("./project-root");
 
-const REPO_ROOT = path.resolve(__dirname, "..", "..");
+const REPO_ROOT = requireProjectRoot() || path.resolve(__dirname, "..", "..");
 const PATHS = JSON.parse(
   fs.readFileSync(path.join(REPO_ROOT, ".claude", "paths.json"), "utf8"),
 );

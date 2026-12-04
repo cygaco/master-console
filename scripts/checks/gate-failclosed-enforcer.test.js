@@ -46,10 +46,11 @@ test("registry member marked repaired but still fail-open IS caught (regression)
   assert.equal(regressed[0].site_id, "regressed-site.js:11");
 });
 
-test("control: same check on the REAL registry (7 rows marked repaired) finds zero regressions", () => {
+test("control: same check on the REAL registry (6 rows marked repaired) finds zero regressions", () => {
   const registry = loadRegistry(path.join(__dirname, "gate-failclosed-registry.json"));
   const { regressed, checkedRepaired } = checkRegistryRegressions(registry.rows, REPO_ROOT);
-  assert.equal(checkedRepaired.length, 7);
+  assert.equal(checkedRepaired.length, 6);
+  assert.ok(checkedRepaired.every((r) => r.checked));
   assert.equal(regressed.length, 0);
 });
 

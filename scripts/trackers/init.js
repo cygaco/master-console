@@ -3,6 +3,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { requireProjectRoot } = require("../sprint/project-root");
 
 const NAME = "trackers/init";
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -76,7 +77,7 @@ const CORE_TERMS = [
 ];
 
 function parseArgs(argv) {
-  const opts = { root: process.cwd(), force: false, dryRun: false, help: false };
+  const opts = { root: null, force: false, dryRun: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--root") {
@@ -490,19 +491,19 @@ function renderUntrackedWorkFromTemplate(tmplRaw) {
   );
 }
 
-function apply(actions, dryRun) {
+function apply(actions, dryRun, out = (s) => process.stdout.write(s)) {
   for (const a of actions) {
     if (dryRun) {
-      process.stdout.write(`  would ${a.kind === "mkdir" ? "mkdir" : "write"}  ${a.rel}  (${a.reason})\n`);
+      out(`  would ${a.kind === "mkdir" ? "mkdir" : "write"}  ${a.rel}  (${a.reason})\n`);
       continue;
     }
     if (a.kind === "mkdir") {
       fs.mkdirSync(a.target, { recursive: true });
-      process.stdout.write(`  mkdir  ${a.rel}  (${a.reason})\n`);
+      out(`  mkdir  ${a.rel}  (${a.reason})\n`);
     } else {
       fs.mkdirSync(path.dirname(a.target), { recursive: true });
       fs.writeFileSync(a.target, a.content, "utf8");
-      process.stdout.write(`  write  ${a.rel}  (${a.reason})\n`);
+      out(`  write  ${a.rel}  (${a.reason})\n`);
     }
   }
 }
@@ -519,7 +520,7 @@ function main() {
     process.stdout.write(
       `Usage: node scripts/trackers/init.js [--root <dir>] [--force] [--dry-run]\n` +
         `  Scaffold a validator-green enforced-tracker structure into a repo.\n` +
-        `  --root <dir>  target repo (default: cwd)\n` +
+        `  --root <dir>  target repo (default: this checkout's top level)\n` +
         `  --force       overwrite an existing TRACKER.md / ROADMAP.md / UNTRACKED_WORK.md\n` +
         `  --dry-run     print the plan without writing\n` +
         `Exit: 0 success · 2 usage/runner error\n`
@@ -527,7 +528,8 @@ function main() {
     process.exit(0);
   }
 
-  const root = path.resolve(opts.root);
+  const here = requireProjectRoot(NAME) || process.cwd();
+  const root = path.resolve(opts.root || here);
   if (!exists(root)) {
     process.stderr.write(`${NAME}: --root does not exist: ${root}\n`);
     process.exit(2);
@@ -566,7 +568,7 @@ function main() {
 
   process.stdout.write(
     `${NAME}: ${opts.dryRun ? "dry-run complete" : "done"}. ` +
-      `Verify with: node scripts/trackers/validate.js${opts.root !== process.cwd() ? ` (CLAUDE_PROJECT_DIR=${root})` : ""}\n`
+      `Verify with: node scripts/trackers/validate.js${root !== path.resolve(here) ? ` (run from ${root})` : ""}\n`
   );
   process.exit(0);
 }
@@ -580,6 +582,7 @@ module.exports = {
   renderUntrackedWorkFromTemplate,
   epicsSection,
   plan,
+  apply,
   SECTION_ORDER,
   CORE_TERMS,
 };

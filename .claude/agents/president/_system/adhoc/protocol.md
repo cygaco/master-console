@@ -54,6 +54,8 @@ Single-builder features skip this step.
 
 ### 2. Run gauntlet
 
+The reviewer specs list no shell (it takes effect in a session whose role files carry this change). Before any reviewer is dispatched, run the change's tests and the git/npm commands yourself, write the diff file, test result file and repo facts file, and name them in each brief (the `REVIEW INPUTS` block: `.claude/agents/president/gamma.md`).
+
 After the builder(s) complete, derive the review roster from the registry
 (`org-roles.expectedGauntletRoles(pods)` — pod code-reviewers for the pods that
 built + qa-reviewer + security-reviewer; NEVER a hardcoded role list) and dispatch

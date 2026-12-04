@@ -1,0 +1,58 @@
+// The safe area and text sizes. Every scene uses these.
+import { FONT_FAMILY } from "./fonts";
+import { HEIGHT, WIDTH } from "./theme";
+
+/** 1 at 1920x1080 (or 1080x1920); other sizes scale from the shorter side. */
+export const SCALE = Math.min(WIDTH, HEIGHT) / 1080;
+export const px = (value: number): number => Math.round(value * SCALE);
+
+export const SAFE = px(96);
+export const SAFE_WIDTH = WIDTH - SAFE * 2;
+export const SAFE_HEIGHT = HEIGHT - SAFE * 2;
+export const PORTRAIT = HEIGHT > WIDTH;
+
+/** Smallest height of a capital letter on screen, at 1080p. */
+export const MIN_TEXT_PX = 28;
+// Height of a capital letter as a share of the font size, for the kit's font.
+const CAP_RATIO = 0.72;
+export const MIN_FONT_SIZE = Math.ceil(px(MIN_TEXT_PX) / CAP_RATIO);
+
+let context: CanvasRenderingContext2D | null = null;
+
+const countLines = (text: string, size: number, weight: number, maxWidth: number): number => {
+  context = context ?? document.createElement("canvas").getContext("2d");
+  if (!context) {
+    return 1;
+  }
+  context.font = `${weight} ${size}px ${FONT_FAMILY}`;
+  let lines = 1;
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (context.measureText(next).width <= maxWidth) {
+      line = next;
+      continue;
+    }
+    if (line) {
+      lines += 1;
+    }
+    line = word;
+    // One word wider than the box: count it as too many lines so the size drops.
+    if (context.measureText(word).width > maxWidth) {
+      lines += 100;
+    }
+  }
+  return lines;
+};
+
+/** The wanted size, made smaller only if the text would not fit; never below the floor. */
+export const fitSize = (
+  text: string,
+  options: { size: number; weight: number; maxWidth: number; maxLines: number },
+): number => {
+  let size = Math.max(px(options.size), MIN_FONT_SIZE);
+  while (size > MIN_FONT_SIZE && countLines(text, size, options.weight, options.maxWidth) > options.maxLines) {
+    size -= 1;
+  }
+  return size;
+};

@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
+const { readStoreOrExit } = (() => {
+  try {
+    return require("./hooks/lib/oneshot-store");
+  } catch {
+    return { readStoreOrExit: (p) => JSON.parse(fs.readFileSync(p, "utf8")) };
+  }
+})();
 
 const branch = process.argv[2] || "skeleton-testN";
 const storePath = (() => {
@@ -11,7 +18,7 @@ const storePath = (() => {
   }
 })();
 
-const s = JSON.parse(fs.readFileSync(storePath, "utf8"));
+const s = readStoreOrExit(storePath);
 
 fs.writeFileSync(
   storePath + ".prev-run-backup.json",

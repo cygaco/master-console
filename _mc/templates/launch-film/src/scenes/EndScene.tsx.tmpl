@@ -1,0 +1,6 @@
+import type { EndSceneInput } from "../inputs";
+import { Lockup } from "./Lockup";
+
+export const EndScene = ({ scene, duration }: { scene: EndSceneInput; duration: number }) => (
+  <Lockup text={scene.text} sub={scene.sub} duration={duration} />
+);

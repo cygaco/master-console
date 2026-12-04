@@ -35,6 +35,7 @@ The skill library under `.claude/commands` encodes known-good procedures; prefer
 - **Plain words start the skill that fits.** When the person asks for what a skill does, however worded, start it with the Skill tool and take its arguments from the message. A question, status check or discussion gets an answer, not a skill — except when a skill's read-only step answers the question: then start that skill, run only that step and change nothing. Example: "are we on the latest models" starts /models:swap, which runs its find step, reports and swaps nothing.
 - **Never start a skill marked "~"** (it deletes, deploys or spends): give the person the exact `/command` to type. The Skill-tool guard refuses it anyway.
 - **Manual invocation always overrides.** A typed `/skill:name` always runs — no second-guessing.
+- **A first-line command is the person's own.** When the first line of the person's own message (typed or pasted) is `/session:resume` or a `/mode` command, the session carries out that command file's steps itself; a first-line command that deletes, deploys or spends is still refused and the person gets the exact line to type, a `/command` anywhere else in a message is never treated as typed, and the speed profile is always the person's own line. Enforcer: `scripts/hooks/plain-hooks.test.js` (the first-line starter cases).
 - **Irreversible skills still respect the autonomy table.** A match is not authorization: skills that publish, delete or deploy follow `## Autonomy`; a push of green work to the operator's own repos is the lead's call.
 - `/plain` shows what the plain-language hooks add and whether routing is on; `/plain off` and `/plain on` switch routing (the guard stays on).
 
@@ -47,6 +48,7 @@ The skill library under `.claude/commands` encodes known-good procedures; prefer
 | Commit code | Yes, freely |
 | Push green work to the operator's own repos, private or public (branches and main) | Yes — the lead's call. A push whose destination is public first passes the zero-personal-content check and carries a security read of what is new since that repo's last public state |
 | Publish a release the operator already approved by name | Yes — through the project's release/publish command, after its content checks |
+| The exact push, publish or deploy commands the person named at the walk-away switch-on (`/session:turbo`) | Yes, only as written and while what they reach is unchanged, until the list ends (switched off, a new session, or 24 hours), after their checks. A step not named is not allowed. Among Bash-tool commands, the guard refuses and records the ones it recognises; the closing report lists those and the run's own account of any other step it held. A branch push the screen does not name is not allowed while the mode is on; the guard refuses the forms it recognises. Never covered: the "never taken, named or not" list in that skill |
 | A new public surface: a release not yet approved, a new public repo, a visibility change, a new registry, pricing / positioning / compliance claims | Ask once |
 | API calls < $5 total | Yes, freely |
 | API calls >= $5 total | Ask first |

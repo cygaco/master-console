@@ -2,10 +2,13 @@
 
 "use strict";
 
+const { execTool } = require("./hooks/lib/tool-path");
 const fs = require("fs");
 const path = require("path");
-const { spawnSync } = require("child_process");
+const { spawnSync, execFileSync } = require("child_process");
 const mcEnv = require("./hooks/lib/mc-env");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("./hooks/lib/network-path");
+const { readConfirmed, rulesToAsk } = require("./dispatch/confirmed-settings");
 
 const {
   recordCompletion,
@@ -96,6 +99,22 @@ function resolveEffectiveEffort(requested, modelId) {
 const worktree = parseFlag("--worktree");
 const passW = argv.includes("-w");
 const reviewFallback = argv.includes("--review-fallback");
+
+if (isNetworkPath(promptArg)) usage(REFUSAL_MESSAGE("the prompt file"));
+if (argv.some((a, i) => argv[i - 1] === "--worktree" && isNetworkPath(a))) usage(REFUSAL_MESSAGE("--worktree"));
+
+function binArgs() {
+  try {
+    const parsed = JSON.parse(process.env.DISPATCH_CLAUDE_BIN_ARGS || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+const prefixArgs = binArgs();
+if ([...argv, ...prefixArgs].some((a) => /^--settings(=|$)/.test(String(a)))) {
+  usage("a caller's --settings is refused: the wrapper writes it from the project's own settings files.");
+}
 
 if (!role || !promptArg) {
   usage("Usage: <role> and <prompt-file | '-'> are both required.");
@@ -221,17 +240,154 @@ const promptBuf = Buffer.from(promptStr, "utf8");
 const promptBytes = promptBuf.length;
 
 const BIN = process.env.DISPATCH_CLAUDE_BIN || "claude";
-let prefixArgs = [];
-try {
-  prefixArgs = JSON.parse(process.env.DISPATCH_CLAUDE_BIN_ARGS || "[]");
-  if (!Array.isArray(prefixArgs)) prefixArgs = [];
-} catch {
-  prefixArgs = [];
-}
 const claudeArgs = [...prefixArgs, "-p", "--agent", role];
 if (model) claudeArgs.push("--model", model);
 if (effort) claudeArgs.push("--effort", effort);
 if (passW) claudeArgs.push("-w");
+
+function committedSettings() {
+  const texts = [];
+  const copies = [];
+  let baseRead = false;
+  const attempt = (read) => {
+    try {
+      texts.push(read());
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (worktreeValid) {
+    for (const name of ["settings.json", "settings.local.json"]) {
+      attempt(() => fs.readFileSync(path.join(worktreeReal, ".claude", name), "utf8"));
+    }
+    copies.push(texts.slice());
+  }
+  if (passW) {
+    const git = (...args) =>
+      execTool("git", ["-C", AGENT_ROOT, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 });
+    const unread = (ref) =>
+      refuseBuilder(
+        `the builder was not started: the settings of a base it may be cut from (${ref}) could not be read, use --worktree <path>`,
+      );
+    const unchecked = (ref) =>
+      refuseBuilder(
+        `the builder was not started: whether a base it may be cut from (${ref}) exists could not be checked, use --worktree <path>`,
+      );
+    const exists = (label, name) => {
+      try {
+        if (name === "HEAD") {
+          git("rev-parse", "--verify", "--quiet", "HEAD");
+          return true;
+        }
+        return git("for-each-ref", "--format=%(refname)", name).split(String.fromCharCode(10)).map((l) => l.trim()).includes(name);
+      } catch (e) {
+        if (name === "HEAD" && e.status === 1 && !e.signal && e.code !== "ETIMEDOUT") return false;
+        return unchecked(label);
+      }
+    };
+    const show = (label, name) => {
+      const read = attempt(() =>
+        git("ls-tree", "--name-only", name, "--", ".claude/settings.json").trim() ? git("show", `${name}:.claude/settings.json`) : "",
+      );
+      if (!read) unread(label);
+      baseRead = true;
+      copies.push([texts[texts.length - 1]]);
+    };
+    if (exists("HEAD", "HEAD")) show("HEAD", "HEAD");
+    if (exists("origin/HEAD", "refs/remotes/origin/HEAD")) show("origin/HEAD", "refs/remotes/origin/HEAD");
+    else if (exists("origin/main", "refs/remotes/origin/main")) show("origin/main", "refs/remotes/origin/main");
+  }
+  return { texts, copies, baseMissing: passW && !baseRead };
+}
+function copyLacksRules(copies, rules) {
+  return copies.some((copy) => {
+    const held = { deny: new Set(), ask: new Set() };
+    for (const text of copy) {
+      for (const kind of ["deny", "ask"]) {
+        try {
+          for (const rule of JSON.parse(text.replace(/^\uFEFF/, "")).permissions[kind]) held[kind].add(rule);
+        } catch {
+        }
+      }
+    }
+    return rules.deny.some((r) => !held.deny.has(r)) || rules.ask.some((r) => !held.ask.has(r) && !held.deny.has(r));
+  });
+}
+function refuseBuilder(sentence) {
+  const now = new Date().toISOString();
+  recordCompletion({
+    dispatch_id: makeDispatchId(),
+    pid: process.pid,
+    role,
+    provider: PROVIDER,
+    model: model || null,
+    started_at: now,
+    completed_at: now,
+    elapsed_ms: 0,
+    prompt_bytes: promptBytes,
+    cmdline_checksum: cmdlineChecksum(role, PROVIDER, promptBytes),
+    exit_code: 2,
+    stdout_bytes: 0,
+    stderr_bytes: 0,
+    ok: false,
+    ...runContext(),
+    prompt_digest: promptDigest(promptBuf),
+    shape: "subprocess-claude",
+    tool_id: "claude",
+    argv_schema_version: argvSchemaVersion(),
+    cwd: worktreeValid ? worktreeReal : AGENT_ROOT,
+    output_digest: null,
+    settings_note: sentence,
+  });
+  process.stderr.write(`[dispatch-claude] ${sentence}\n`);
+  process.exit(2);
+}
+function askFirstList() {
+  try {
+    return require("./mc/permissions/sets").askFirstAllow();
+  } catch {
+    return [];
+  }
+}
+let settingsNote = null;
+if (isBuildChainRole(role)) {
+  const rules = readConfirmed(AGENT_ROOT);
+  const { texts, copies, baseMissing } = committedSettings();
+  if (baseMissing) {
+    refuseBuilder("the builder was not started: no committed settings could be read for -w, use --worktree <path>");
+  }
+  const extra = rulesToAsk(texts, rules ? rules.allow : askFirstList());
+  const COPY_ONLY = "so the builder got only the rules in its own copy";
+  let why = null;
+  const lacking = Boolean(rules) && copyLacksRules(copies, rules);
+  if (!rules) {
+    why = "the project's settings could not be read";
+  } else {
+    rules.ask = [...new Set([...rules.ask, ...extra])];
+    if (rules.allow.length || rules.deny.length || rules.ask.length) {
+      const text = JSON.stringify({ permissions: rules });
+      const tool = safeSpawn && !process.env.DISPATCH_CLAUDE_BIN ? safeSpawn.resolveTool("claude") : null;
+      const fits =
+        safeSpawn &&
+        safeSpawn.isClaudePermissionSettings(text) &&
+        !(tool && tool.ok && safeSpawn.claudeSettingsNeedsNative("claude", ["--settings"], tool));
+      if (fits) claudeArgs.push("--settings", text);
+      else why = "the project's settings could not be handed over";
+    }
+  }
+  if (why && extra.length) {
+    refuseBuilder(`the builder was not started: its copy allows commands that are not confirmed for this project, and ${why}`);
+  }
+  if (why && lacking) {
+    refuseBuilder(`the builder was not started: the project has ask or deny rules its copy lacks, and ${why}`);
+  }
+  if (why) {
+    settingsNote = `${why}, ${COPY_ONLY}`;
+    process.stderr.write(`[dispatch-claude] ${settingsNote}
+`);
+  }
+}
 
 const TIMEOUT_MS = foregroundAwareTimeout(
   parseInt(process.env.DISPATCH_BUILDER_TIMEOUT_MS || `${DEFAULT_TIMEOUT_MS}`, 10),
@@ -396,7 +552,8 @@ if (usingSeam) {
   const spawnFailed = errCode === "ENOENT" || errCode === "EACCES" || errCode === "EPERM";
   if (timedOut && process.platform === "win32" && spawned.pid) {
     try {
-      spawnSync("taskkill", ["/T", "/F", "/PID", String(spawned.pid)], { timeout: 5000 });
+      const tk = require("./hooks/lib/tool-path").systemTool("taskkill");
+      if (tk) spawnSync(tk, ["/T", "/F", "/PID", String(spawned.pid)], { timeout: 5000 });
     } catch {
     }
   }
@@ -461,6 +618,7 @@ const ok = !reaped;
 const completedAt = new Date().toISOString();
 const elapsedMs = Date.now() - startedMs;
 
+const readerOutput = ok && require("./dispatch/reader-verdict").writerReaderRoles().has(role) ? { reviewOutput: stdoutBuf } : {};
 recordCompletion({
   dispatch_id: dispatchId,
   pid: process.pid,
@@ -486,7 +644,8 @@ recordCompletion({
   argv_schema_version: argvSchemaVersion(),
   cwd: runCwd,
   output_digest: outputDigest(stdoutBuf),
-});
+  ...(settingsNote ? { settings_note: settingsNote } : {}),
+}, readerOutput);
 
 if (reaped) {
   recordDeath({

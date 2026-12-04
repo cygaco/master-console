@@ -72,6 +72,18 @@ try {
   ]) {
     ok(`fresh install contains ${f}`, fs.existsSync(path.join(tmp, f)));
   }
+
+  {
+    const checker = path.join(tmp, "scripts", "checks", "doc-ref-integrity.js");
+    const env = { ...process.env, CLAUDE_PROJECT_DIR: tmp };
+    delete env.MC_REPO_ROLE;
+    delete env.WARPOS_REPO_ROLE;
+    const clean = spawnSync(process.execPath, [checker, "--enforce"], { cwd: tmp, env, encoding: "utf8", timeout: 120_000 });
+    ok("a fresh install's own shipped docs have zero broken refs (checker --enforce exits 0)", clean.status === 0, `code=${clean.status} ${tail(clean.stderr || clean.stdout)}`);
+    fs.writeFileSync(path.join(tmp, "NOTES.md"), "See `scripts/no-such.js` for details.\n");
+    const broken = spawnSync(process.execPath, [checker, "--enforce"], { cwd: tmp, env, encoding: "utf8", timeout: 120_000 });
+    ok("a product's own broken ref is still caught in the install (exit 1)", broken.status === 1, `code=${broken.status} ${tail(broken.stderr || broken.stdout)}`);
+  }
 } finally {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { }
 }

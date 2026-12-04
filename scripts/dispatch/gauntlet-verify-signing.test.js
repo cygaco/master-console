@@ -26,6 +26,7 @@ function wellFormed(overrides = {}) {
     completed_at: NOW.toISOString(),
     tool_id: "codex",
     cmdline_checksum: "abc123",
+    verdict: "pass",
     ...overrides,
   };
 }

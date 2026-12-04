@@ -13,8 +13,8 @@ Takes a completed `/karpathy:run <run-id>`, shows its winning diff against `main
 ## Phase 0 — Resolve paths
 
 ```bash
-KARPATHY_BASE=$(node -e "console.log(JSON.parse(require('fs').readFileSync('.claude/paths.json','utf8')).karpathyRuns)")
-EVENTS_FILE=$(node -e "console.log(JSON.parse(require('fs').readFileSync('.claude/paths.json','utf8')).eventsFile)")
+KARPATHY_BASE=$(node scripts/paths/get.js karpathyRuns)
+EVENTS_FILE=$(node scripts/paths/get.js eventsFile)
 RUN_ID="$ARGUMENTS"
 RUN_DIR="$KARPATHY_BASE/$RUN_ID"
 BRANCH="karpathy-run/$RUN_ID"

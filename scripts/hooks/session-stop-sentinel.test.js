@@ -28,6 +28,10 @@ function mkTempRepo() {
   execSync("git config user.email t@example.com", { cwd: dir });
   execSync("git config user.name t", { cwd: dir });
   fs.mkdirSync(path.join(dir, ".claude", "runtime"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, ".claude", "manifest.json"),
+    JSON.stringify({ mc: { sessionClipboard: false } }),
+  );
   fs.writeFileSync(path.join(dir, "seed.txt"), "seed\n");
   execSync("git add seed.txt", { cwd: dir });
   execSync("git commit -q -m seed", { cwd: dir });

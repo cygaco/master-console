@@ -53,6 +53,11 @@
     },
     "created_at": { "type": "string", "format": "date-time" },
     "updated_at": { "type": "string", "format": "date-time" },
+    "base_commit": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{40,64}$",
+      "description": "HEAD of the repo when the sprint was created. The sprint's own commits are base_commit..HEAD. Null or absent on stores that never recorded one."
+    },
     "source_request": { "type": "string" },
     "interpreted_intent": { "type": "string" },
     "plan_contract": {

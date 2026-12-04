@@ -8,6 +8,7 @@ const path = require("path");
 const os = require("os");
 const { spawnSync } = require("child_process");
 const hp = require("./hook-points");
+const mcEnv = require("../hooks/lib/mc-env");
 
 const REAL_REGISTRY = hp.load(path.resolve(__dirname, "..", "..", ".claude", "agents", "_org", "sprint-hook-points.json"));
 const REAL_ROLES = hp.loadRoles(path.resolve(__dirname, "..", "..", ".claude", "agents", "_org", "role-registry.json"));
@@ -185,6 +186,29 @@ console.log("\n(7) DISPATCH really spawns; no record without a real outcome:");
   ok("spawn error → spawned:false", rt.interpretSpawn({ error: new Error("ENOENT") }, { role: "r", route: rt.ROUTE.DISPATCH_AGENT }, true).spawned === false);
 
   {
+    let spawns = 0;
+    const builder = { role: "backend-builder", step: "build", route: rt.ROUTE.DISPATCH_CLAUDE, provider: "claude", model: "sonnet" };
+    const refused = rt.spawnAgent(builder, "SP-T", { run: () => { spawns++; return { status: 0, stdout: "x" }; }, promptFile: __filename });
+    ok("a builder with no worktree is never spawned", spawns === 0 && refused.spawned === false && refused.ok === false && refused.recorded === false && /^requires-orchestrator/.test(refused.reason) && refused.prompt_file === __filename, JSON.stringify(refused));
+    let argv = null;
+    const withTree = rt.spawnAgent(builder, "SP-T", { run: (_n, a) => { argv = a; return { status: 0, stdout: "x" }; }, promptFile: __filename, worktree: "W" });
+    ok("a builder given a worktree is spawned with --worktree last", withTree.spawned === true && argv && argv.slice(-2).join(" ") === "--worktree W", JSON.stringify(argv));
+  }
+
+  {
+    const o = rt.stepOutcome;
+    const okRun = { spawned: true, ok: true, recorded: true };
+    const handoff = { spawned: false, ok: false, recorded: false, reason: "requires-orchestrator: x" };
+    ok("stepOutcome: plan-only", o({ dispatched: [] }, false) === "plan_only");
+    ok("stepOutcome: no dispatched array fails closed", o({}, true) === "failed" && o(null, true) === "failed" && o({ dispatched: "x" }, true) === "failed");
+    ok("stepOutcome: a spawn that did not pass fails", o({ dispatched: [{ ...okRun, ok: false }] }, true) === "failed");
+    ok("stepOutcome: an unresolved route fails", o({ dispatched: [{ spawned: false, ok: false, reason: "unresolved route (no role-registry row)" }] }, true) === "failed");
+    ok("stepOutcome: a failure beats a hand-off", o({ dispatched: [handoff, { ...okRun, ok: false }] }, true) === "failed");
+    ok("stepOutcome: a hand-off", o({ dispatched: [okRun, handoff] }, true) === "handed_off");
+    ok("stepOutcome: all spawned ok, or no agents", o({ dispatched: [okRun] }, true) === "dispatched" && o({ dispatched: [] }, true) === "dispatched");
+  }
+
+  {
     const LABEL = "pass — reviewed by Claude only — no second lab";
     const plan = { role: "security-reviewer", step: "gauntlet", route: rt.ROUTE.DISPATCH_AGENT, provider: "gemini", model: "x" };
     const runnerOut = (o) => ({ status: 0, stdout: "a progress line\n" + JSON.stringify({ ok: true, role: "security-reviewer", ...o }) + "\n" });
@@ -234,7 +258,7 @@ console.log("\n(7) DISPATCH really spawns; no record without a real outcome:");
 
 console.log("\n(7b) in-process dispatch records are evidence-bound:");
 {
-  const tmp = path.join(os.tmpdir(), `epsilon-ip-${process.pid}`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "epsilon-ip-"));
   const led = path.join(tmp, "ledger");
   fs.mkdirSync(led, { recursive: true });
   const prevLedger = process.env.DISPATCH_LEDGER_DIR;
@@ -268,6 +292,9 @@ console.log("\n(7b) in-process dispatch records are evidence-bound:");
 
   const wrong = rt.recordInProcessCompletion({ role: "qa-reviewer", step: "gauntlet", route: rt.ROUTE.DISPATCH_AGENT, provider: "openai" }, "SP-T", { evidenceFile: evFile });
   ok("CLI-route role via record-inprocess → REFUSE (wrong tool)", wrong.recorded === false && /in-process routes only/.test(wrong.reason));
+  const secWrong = rt.recordInProcessCompletion({ role: "security-reviewer", step: "gauntlet", route: rt.ROUTE.DISPATCH_AGENT, provider: "antigravity" }, "SP-T", { evidenceFile: evFile });
+  ok("security-reviewer via record-inprocess → still REFUSE and names security_claude_hunter", secWrong.recorded === false && /security_claude_hunter/.test(secWrong.reason) && /--packet/.test(secWrong.reason));
+  ok("other CLI roles' refusal does not mention security_claude_hunter", !/security_claude_hunter/.test(wrong.reason));
 
   if (prevLedger === undefined) delete process.env.DISPATCH_LEDGER_DIR;
   else process.env.DISPATCH_LEDGER_DIR = prevLedger;
@@ -281,11 +308,11 @@ console.log("\n(7c) the security_claude_hunter record is verdict-from-evidence a
   const mcEnvLocal = require("../hooks/lib/mc-env");
   const pvLocal = require("../dispatch/provenance-verifier");
   const { verifyRecord } = require("../dispatch/attest-signing");
-  const tmp = path.join(os.tmpdir(), `epsilon-hunter-${process.pid}`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "epsilon-hunter-"));
   const led = path.join(tmp, "ledger");
   fs.mkdirSync(led, { recursive: true });
   const prevLedger = process.env.DISPATCH_LEDGER_DIR;
-  const prevSecret = process.env.MC_ATTEST_SECRET_FILE;
+  const prevSecret = mcEnv.readEnv("ATTEST_SECRET_FILE");
   const snapSecret = mcEnvLocal.snapshotEnv("ATTEST_SECRET_FILE");
   const snapRun = mcEnvLocal.snapshotEnv("PANEL_RUN_ID");
   process.env.DISPATCH_LEDGER_DIR = led;
@@ -470,6 +497,18 @@ console.log("\n(13) conductGauntletStep — stage-ordered, package-scoped:");
     const out = rt.conductGauntletStep(COMP, "SP-GP-1B", makeDecision(), { ...GP_SEAMS, run, dispatch: true });
     const sr = out.stage_results.find((r) => r.stage === 1);
     ok("a failed stage's captured output rides on its stage result", !!sr && typeof sr.output === "string" && sr.output.includes("boom-stdout") && sr.output.includes("boom-stderr"), JSON.stringify(out.stage_results));
+  }
+
+  {
+    const base = "b".repeat(40);
+    const calls = [];
+    const run = (bin, args) => { calls.push(args); return { status: 0, stdout: "" }; };
+    const dec = { ...makeDecision(), base, stages: makeDecision().stages.map((st) => (st.name === "smoke" ? { ...st, files: ["scripts/sprint/touchpoint.test.js"] } : st)) };
+    rt.conductGauntletStep(COMP, "SP-GP-1C", dec, { ...GP_SEAMS, run, dispatch: false });
+    const rtCalls = calls.filter((a) => /run-tests.js/.test(a[0]));
+    ok("the stage-1 run-tests command carries --base <decision.base>", rtCalls.some((a) => a.includes("--base") && a[a.indexOf("--base") + 1] === base && a.includes("scripts/sprint/x.test.js")), JSON.stringify(rtCalls));
+    ok("the stage-2 run-tests command carries --base <decision.base>", rtCalls.some((a) => a.includes("--base") && a[a.indexOf("--base") + 1] === base && a.includes("scripts/sprint/touchpoint.test.js")), JSON.stringify(rtCalls));
+    ok("exactly the stage-1 and stage-2 test commands ran, both with the same --base", rtCalls.length === 2 && rtCalls.every((a) => a[a.indexOf("--base") + 1] === base), JSON.stringify(rtCalls));
   }
 
   {

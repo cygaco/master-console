@@ -2,15 +2,22 @@
 
 const fs = require("fs");
 const path = require("path");
+const { PATHS } = require("./lib/paths");
+let journalOff = () => false;
+try {
+  journalOff = require("./lib/journal-switch").journalOff;
+} catch {
+}
 
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
   try {
+    if (journalOff()) process.exit(0);
     const event = JSON.parse(input);
     const cwd = process.env.CLAUDE_PROJECT_DIR || event.cwd;
     const claudeDir = path.join(cwd, ".claude");
-    const summaryPath = path.join(claudeDir, ".compact-summary.md");
+    const summaryPath = (process.env.CLAUDE_PROJECT_DIR && PATHS.compactSummary) || path.join(claudeDir, ".compact-summary.md");
 
     const summary =
       event.tool_response?.summary ||

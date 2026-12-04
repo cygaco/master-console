@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 
 const { PROJECT, PATHS, relPath } = require("./lib/paths");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("./lib/network-path");
 
 const STRICT = process.env.STEP_REGISTRY_GUARD_STRICT !== "0";
 
@@ -249,6 +250,17 @@ process.stdin.on("end", () => {
   }
 
   const filePath = event.tool_input?.file_path || "";
+
+  if (isNetworkPath(filePath)) {
+    console.log(
+      JSON.stringify({
+        decision: "block",
+        reason: REFUSAL_MESSAGE(`${toolName} file_path`),
+      }),
+    );
+    process.exit(0);
+  }
+
   const rel = relPath(filePath).replace(/\\/g, "/");
 
   if (rel.endsWith("_requirements/00-canonical/STEPS.json")) {

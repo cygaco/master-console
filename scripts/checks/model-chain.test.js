@@ -290,25 +290,25 @@ test("H: a NON-Claude role's effort line is the in-process answer (spec sync own
   assert.ok(has(evaluateModelChain({ reg, specs: specs2 }), "provider_reasoning_effort"));
 });
 
-test("H2: cross-provider spec provider_model drift (stale gpt-5.5) → DRIFT", () => {
+test("cross-provider spec provider_model drift (stale gpt-5.5) → DRIFT", () => {
   const reg = cleanReg();
   const specs = { "qa-reviewer": { exists: true, hasProviderModelKey: true, providerModel: "gpt-5.5", path: "x/qa.md" } };
   const errs = evaluateModelChain({ reg, specs });
   assert.ok(has(errs, "[DRIFT]") && has(errs, "provider_model"), errs.join(" | "));
 });
-test("H2: cross-provider spec MISSING provider_model → DRIFT (cosmetic-flip)", () => {
+test("cross-provider spec MISSING provider_model → DRIFT (cosmetic-flip)", () => {
   const reg = cleanReg();
   const specs = { "qa-reviewer": { exists: true, hasProviderModelKey: false, path: "x/qa.md" } };
   const errs = evaluateModelChain({ reg, specs });
   assert.ok(has(errs, "[DRIFT]") && has(errs, "NO provider_model"), errs.join(" | "));
 });
-test("H2: cross-provider spec provider_model matching registry → no finding", () => {
+test("cross-provider spec provider_model matching registry → no finding", () => {
   const reg = cleanReg();
   const specs = { "qa-reviewer": { exists: true, hasProviderModelKey: true, providerModel: "gpt-5.6-terra", path: "x/qa.md" } };
   const errs = evaluateModelChain({ reg, specs });
   assert.ok(!has(errs, "provider_model"), errs.join(" | "));
 });
-test("H2: a claude role with no provider_model → NOT flagged (claude carries none)", () => {
+test("a claude role with no provider_model → NOT flagged (claude carries none)", () => {
   const reg = cleanReg();
   const specs = { "backend-builder": { exists: true, hasProviderModelKey: false, path: "x/bb.md" } };
   const errs = evaluateModelChain({ reg, specs });

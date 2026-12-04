@@ -29,11 +29,11 @@ check("providers.js", () => {
     throw new Error("could not locate the codex exec argv array");
   if (/--full-auto/.test(codexArgv[0]))
     throw new Error("codex argv still uses DEPRECATED --full-auto");
-  if (!/"--sandbox", "workspace-write"/.test(codexArgv[0]))
-    throw new Error("codex argv missing --sandbox workspace-write");
+  if (!/\.\.\.sandboxArgs/.test(codexArgv[0]) || !/sandboxArgs = codexSandboxArgs\(opts\)/.test(src))
+    throw new Error("codex argv does not take its sandbox from codexSandboxArgs");
   if (!/safeSpawn\.safeSpawnSync\(toolId, argv/.test(src))
     throw new Error("providers.js no longer routes dispatch through the safe-spawn kernel");
-  ok("codex argv uses --sandbox workspace-write through safe-spawn (not --full-auto)");
+  ok("codex argv picks its sandbox per role and goes through safe-spawn (not --full-auto)");
   if (!/opts\.provider\b/.test(src))
     throw new Error("runProvider lost the opts.provider override");
   if (/GEMINI_DEFAULT|loadGeminiApiKey|GEMINI_CLI_TRUST_WORKSPACE/.test(src))

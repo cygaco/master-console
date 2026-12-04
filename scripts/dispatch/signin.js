@@ -72,7 +72,7 @@ function runBounded(bin, args, o = {}) {
     try {
       child = spawn(bin, args, {
         cwd: o.cwd,
-        env: o.env || process.env,
+        env: { ...(o.env || process.env), NoDefaultCurrentDirectoryInExePath: "1" },
         stdio: ["ignore", "pipe", "pipe"],
         shell: false,
         windowsHide: true,
@@ -363,20 +363,34 @@ function humanAge(ms) {
   return `${d} days ago`;
 }
 
-function describe(record) {
+function readOptIn(opts) {
+  if (opts && typeof opts.claudeOnlyOptIn === "boolean") return opts.claudeOnlyOptIn;
+  try {
+    return require("./security-choice").claudeOnlyOptIn({ projectRoot: opts && opts.projectRoot });
+  } catch {
+    return false;
+  }
+}
+
+function describe(record, ctx = {}) {
+  const T = require("./claude-only-text");
   const { claude, openai, antigravity } = record.providers;
   const lines = [];
   const UNKNOWN = "could not check (it did not answer, or its answer could not be read) — treated as signed in, so its roles keep their first choice";
+  const presence = (p) => T.labPresence(p, { resolveTool: ctx.resolveTool });
+  const unreadable = (p) =>
+    `${T.labStatusLine(p, null, presence(p))} For routing it is treated as signed in, so its roles keep their first choice.`;
   if (claude.signedIn === true) lines.push("Claude: signed in");
-  else if (claude.signedIn === null) lines.push(`Claude: ${UNKNOWN}`);
-  else lines.push("Claude: not signed in or not installed — run `claude auth login` to sign in");
+  else if (claude.signedIn !== false) lines.push(`Claude: ${UNKNOWN}`);
+  else lines.push("Claude: not signed in, or Claude command-line tool not found (needed later for builders) — if the `claude` command is missing, first install the Claude command-line tool (follow the Set up Claude Code page in Anthropic's Claude Code documentation), then run `claude auth login` to sign in");
   if (openai.signedIn === true) lines.push("Codex (OpenAI): signed in");
-  else if (openai.signedIn === null) lines.push(`Codex (OpenAI): ${UNKNOWN}`);
-  else lines.push("Codex (OpenAI): not signed in or not installed — install it (npm i -g @openai/codex), then run `codex login` to add it");
+  else if (openai.signedIn !== false) lines.push(unreadable("openai"));
+  else lines.push(T.labStatusLine("openai", false, presence("openai")));
   const n = Array.isArray(antigravity.served) ? antigravity.served.length : 0;
   if (antigravity.signedIn === true) lines.push(`Gemini (agy): signed in — ${n} model${n === 1 ? "" : "s"} listed`);
-  else if (antigravity.signedIn === null) lines.push(`Gemini (agy): ${UNKNOWN}`);
-  else lines.push("Gemini (agy): not installed — install the Antigravity agy tool and sign in to it to add it");
+  else if (antigravity.signedIn !== false) lines.push(unreadable("antigravity"));
+  else lines.push(T.labStatusLine("antigravity", false, presence("antigravity")));
+  lines.push(ctx.optIn === true ? T.ON_NOTICE : T.OFF_NOTICE);
   return lines;
 }
 
@@ -429,7 +443,7 @@ async function main(argv = [], opts = {}) {
     }
     out(JSON.stringify({ source, age_seconds: Math.round(ageMs / 1000), saved, record: reduced }, null, 2) + "\n");
   } else {
-    const lines = describe(record);
+    const lines = describe(record, { optIn: readOptIn(opts), resolveTool: opts.resolveTool });
     if (note) lines.unshift(note);
     lines.push(source === "saved" ? `Last checked ${humanAge(ageMs)}. Run with --refresh to check again.` : "Checked just now.");
     lines.push(NOTE_LINE);
@@ -451,6 +465,7 @@ module.exports = {
   COMMANDS,
   _runBounded: runBounded,
   _invocationFor: invocationFor,
+  _describe: describe,
 };
 
 if (require.main === module) {

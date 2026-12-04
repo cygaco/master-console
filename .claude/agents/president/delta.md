@@ -56,7 +56,7 @@ Each cycle follows:
    ROLES=$(node -e "process.stdout.write(require('$CLAUDE_PROJECT_DIR/scripts/dispatch/org-roles').expectedGauntletRoles(JSON.parse(process.argv[1])).join(','))" '["frontend","backend"]')
    node scripts/dispatch/gauntlet-verify.js --roles "$ROLES" --since <cycle-gauntlet-start-ISO> --until <now-ISO>
    ```
-   Absence of an `ok:true` record in `paths.dispatchCompletionsFile` = the lane silently died (`no-record`), NOT a pass — never trust orchestrator prose over the completion log. Any required role `no-record` ⇒ the features it covers were not reviewed (`GAUNTLET_LANE_NO_DISPATCH_RECORD`): re-dispatch that reader; those features wait, the others go on. The `security-reviewer` `fell-back` to claude is acceptable.
+   Absence of an `ok:true` record in `paths.dispatchCompletionsFile` = the lane silently died (`no-record`), NOT a pass — never trust orchestrator prose over the completion log. Any required role `no-record` ⇒ the features it covers were not reviewed (`GAUNTLET_LANE_NO_DISPATCH_RECORD`): re-dispatch that reader; those features wait, the others go on. A Claude-only `security-reviewer` review counts only under the project's opt-in (`mc.securityClaudeOnlyFallback`) with both other labs signed out, as the review runner's `claude-only` result, and always carries its label "reviewed by Claude only — no second lab"; a `security-reviewer` `fell-back` record never counts on its own (`fell-back-refused`).
 6. Review and fix per `paths.decisionPolicy` § Review and hold rules: a hold-class finding (outsider-usable security hole, data loss, false claim about a user's data) holds only its feature → unified fix brief → fix agent → check the fix against the finding only. Two rounds at most. Every other finding is a known-issues row in `store.json` and the result's `risks_remaining`; personal content, the security read before anything goes public, and passing tests are never deferred.
 7. Calculate points, XP, ranks, achievements
 8. Run learner analysis — learner output now includes `class: A|B|C` per proposed change. Class A auto-applies (within 3-per-cycle limit). Class B writes an ADR file to `paths.policy/adr/NNNN-slug.md`. Class C is recorded in `store.json` for a human; the run goes on without it.
@@ -81,6 +81,34 @@ Each cycle follows:
 >
 > The `Agent` tool remains fine for research roles (`Explore`, `Plan`, `general-purpose`) and for `beta` / user-facing consultation. Only the 7 build-chain roles are forbidden.
 
+**Review inputs — before any reviewer.** The reviewer specs (`frontend-reviewer`, `backend-reviewer`,
+`qa-reviewer`, `security-reviewer`) list no shell; it takes effect in a session whose role files carry
+this change. You are the conductor, so BEFORE you dispatch any of them you run the change's tests and the
+git/npm commands yourself, write three files (diff, test results, repo facts) and name them in each brief:
+
+```
+--- REVIEW INPUTS (written by the conductor; you have no shell) ---
+root: <absolute path of the checkout under review>
+branch: <branch name, or "detached">
+head: <full commit id under review>
+base: <full commit id the change is compared against>
+diff file: <absolute path>  (git diff base...head)
+test result file: <absolute path>  (the conductor's own test runs: each command, its exit code, the tail of its output)
+repo facts file: <absolute path, or "none">  (git worktree list; git ls-files; npm audit --json when a lockfile exists)
+--- END REVIEW INPUTS ---
+```
+
+- The test result file is your record (each command, its exit code, the tail of its output). Anything that
+  counts "tests passed" reads that file, never a sentence in a review.
+- A command-line lab route (GPT or Gemini) has no file access: put the block AND the three files' contents
+  inline, under `--- DIFF ---`, `--- TEST RESULTS ---` and `--- REPO FACTS ---`. If that does not fit the
+  route's prompt limit, do not dispatch and say why (`review_inputs_too_large`, size and limit). Never cut
+  content silently. The security panel's own packet path is unchanged.
+- A reviewer that reports `cannot-assess` is telling you which fact to supply.
+
+The `scripts/delta-build-*.js` prompt builders may not add this block: if a built reviewer prompt has
+none, append it (and, for a command-line lab, the three files' contents) before you dispatch.
+
 Delta dispatches agents via Bash, routing by provider. Read `manifest.agentProviders[<role>]` to know which CLI to use.
 
 ```bash
@@ -93,6 +121,7 @@ Delta dispatches agents via Bash, routing by provider. Read `manifest.agentProvi
 PROMPT_FILE=$(mktemp "$CLAUDE_PROJECT_DIR/.claude/runtime/.delta-prompt.XXXXXX")
 cat > "$PROMPT_FILE" << 'EOF'
 <full agent prompt + inputs + expected output schema>
+<for a reviewer: the REVIEW INPUTS block, then the diff, test results and repo facts inline>
 
 --- BEGIN file: <path> ---
 <inlined content>

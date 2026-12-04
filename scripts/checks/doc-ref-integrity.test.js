@@ -252,5 +252,104 @@ ok("LIVE-PLANTED: a dead markdown link in a sealed repo is caught end-to-end", (
   assert.strictEqual(r2.status, 1, "--enforce blocks on a broken ref");
 });
 
+const INSTALL_ABSENT = {
+  pathPrefixes: ["scripts/open-source/", "scripts/public-repo/"],
+  literals: ["trackers/ROADMAP-ARCHIVE.md"],
+};
+const NO_ALLOW = { pathPrefixes: [], literals: [] };
+
+ok("INSTALL-ABSENT: a product install allows an absent framework-source ref, counted, still ok", () => {
+  const refs = [
+    { file: ".claude/commands/warp/check.md", line: 27, target: "scripts/open-source/mc-alias-map.json", exists: false },
+    { file: ".claude/commands/roadmap/add.md", line: 29, target: "trackers/ROADMAP-ARCHIVE.md", exists: false },
+  ];
+  const r = mod.evaluate({ refs, allowlist: NO_ALLOW, installAbsent: INSTALL_ABSENT });
+  assert.strictEqual(r.findings.length, 0);
+  assert.strictEqual(r.allowedInstallAbsent, 2);
+  assert.ok(r.allowed.every((a) => /install-absent/.test(a.allowedBy)));
+});
+
+ok("ADVERSARIAL: the framework repo (class not switched on) still breaks on the same ref", () => {
+  const refs = [{ file: "X.md", line: 1, target: "scripts/open-source/mc-alias-map.json", exists: false }];
+  const r = mod.evaluate({ refs, allowlist: NO_ALLOW, installAbsent: null });
+  assert.strictEqual(r.findings.length, 1);
+  assert.strictEqual(r.allowedInstallAbsent, 0);
+});
+
+ok("ADVERSARIAL: a product doc citing a file nobody ships is still broken", () => {
+  const refs = [{ file: "NOTES.md", line: 1, target: "scripts/no-such.js", exists: false }];
+  const r = mod.evaluate({ refs, allowlist: NO_ALLOW, installAbsent: INSTALL_ABSENT });
+  assert.strictEqual(r.findings.length, 1);
+});
+
+ok("ADVERSARIAL: a product that deleted a shipped file (not on the list) is still broken", () => {
+  const refs = [{ file: "AGENTS.md", line: 3, target: "scripts/hooks/merge-guard.js", exists: false }];
+  const r = mod.evaluate({ refs, allowlist: NO_ALLOW, installAbsent: INSTALL_ABSENT });
+  assert.strictEqual(r.findings.length, 1);
+});
+
+function sealedProject(kind) {
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), `dri-${kind}-`));
+  fs.mkdirSync(path.join(proj, ".claude"), { recursive: true });
+  if (kind === "consumer") {
+    fs.writeFileSync(
+      path.join(proj, ".claude", "framework-installed.json"),
+      JSON.stringify({ $schema: "mc/framework-installed/1", source: "https://example.invalid/framework.git" }),
+    );
+  } else if (kind === "canonical") {
+    fs.writeFileSync(path.join(proj, ".claude", "manifest.json"), JSON.stringify({ repoRole: "canonical" }));
+  }
+  return proj;
+}
+function runCheck(proj, extraEnv) {
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: proj, ...(extraEnv || {}) };
+  if (!extraEnv) {
+    delete env.MC_REPO_ROLE;
+    delete env.WARPOS_REPO_ROLE;
+  }
+  const r = spawnSync("node", [CHECK, "--json", "--enforce"], { env, encoding: "utf8" });
+  return { status: r.status, out: JSON.parse(r.stdout) };
+}
+const FRAMEWORK_SOURCE_DOC = "see `scripts/open-source/mc-alias-map.json`\n";
+
+ok("INSTALL-ABSENT (disk): an installed product passes with the framework-source ref counted on its own line", () => {
+  const proj = sealedProject("consumer");
+  fs.writeFileSync(path.join(proj, "AGENTS.md"), FRAMEWORK_SOURCE_DOC);
+  const { status, out } = runCheck(proj);
+  assert.strictEqual(status, 0, JSON.stringify(out.problems));
+  assert.strictEqual(out.allowedInstallAbsent, 1);
+  assert.ok(out.notes.some((n) => /1 refs to framework files an install does not carry/.test(n)));
+});
+
+ok("ADVERSARIAL (disk): an installed product doc citing scripts/no-such.js is broken", () => {
+  const proj = sealedProject("consumer");
+  fs.writeFileSync(path.join(proj, "NOTES.md"), "see `scripts/no-such.js`\n");
+  const { status, out } = runCheck(proj);
+  assert.strictEqual(status, 1);
+  assert.ok(out.findings.some((f) => f.target === "scripts/no-such.js"));
+});
+
+ok("ADVERSARIAL (disk): the framework repo still breaks on a framework-source ref", () => {
+  const proj = sealedProject("canonical");
+  fs.writeFileSync(path.join(proj, "AGENTS.md"), FRAMEWORK_SOURCE_DOC);
+  const { status, out } = runCheck(proj);
+  assert.strictEqual(status, 1);
+  assert.strictEqual(out.allowedInstallAbsent, 0);
+});
+
+ok("ADVERSARIAL (disk): the role override variable set to consumer in the framework repo changes nothing", () => {
+  const proj = sealedProject("canonical");
+  fs.writeFileSync(path.join(proj, "AGENTS.md"), FRAMEWORK_SOURCE_DOC);
+  const { status } = runCheck(proj, { MC_REPO_ROLE: "consumer", WARPOS_REPO_ROLE: "consumer" });
+  assert.strictEqual(status, 1);
+});
+
+ok("ADVERSARIAL (disk): a tree with no role signals keeps the full check", () => {
+  const proj = sealedProject("unknown");
+  fs.writeFileSync(path.join(proj, "AGENTS.md"), FRAMEWORK_SOURCE_DOC);
+  const { status } = runCheck(proj);
+  assert.strictEqual(status, 1);
+});
+
 console.log(`\ndoc-ref-integrity: ${pass}/${pass + fail} pass`);
 process.exit(fail ? 1 : 0);

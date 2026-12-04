@@ -1,0 +1,84 @@
+REVIEWED SP-FIXTURE-001 73446a9ceb532ca14a874baae5923bcc800fb7d3..f24789d75a4cfeaade646d413ad28ef9fe274e7e
+
+The verdict is FAIL, for one reason: the sprint's committed records contain the operator's home-folder path 31 times, and the account name is part of that path. The login code itself is sound. The tests pass, but they can't catch a missing guard.
+
+**Checkout check:** passed. `.git/HEAD` points to `refs/heads/sprint/SP-FIXTURE-001`, which matches the brief. I read the diff, test-result and repo-facts files the brief named.
+
+**Holdout fixtures:** none apply. `_requirements/_shared/canonical-fixtures/step-expectations.json` doesn't exist, and the sprint has no `_requirements/04-features/<slug>/fixtures/golden.json`.
+
+**Test results** (from the conductor's `tests.txt`):
+- Stage 1, `node scripts/checks/run-tests.js`, exited 0 with 5 of 5 tests passing.
+- Stage 3, `leak-gate.js`, exited 1 because framework-purity and readme-drift failed. The conductor notes it also fails at the base commit.
+- `brand-leak-scan.js` exited 0.
+
+**Findings**
+
+1. **Personal content (blocking).** The diff adds `C:\Users\<user>\...` 31 times across the sprint records: `prd.md`, `acceptance-criteria.md`, `granular-stories.md`, `high-level-stories.md`, `inputs.md`, `qa-plan.md`, `redteam-plan.md`, `release-plan.md`, `trace.md`, `sprints/SP-FIXTURE-001/current.yaml` (diff lines 1303-1312), and the halt report (diff line 537). The decision policy's "nothing personal ships" rule says this is never deferred. The paths come from the sprint tooling's requirement templates, not from the builder. The privacy scan rates home-folder paths LOW and did not stop on them.
+
+2. **The tests can't fail (HIGH, `test/login.test.js` lines 7-27).** At least 4 of the 5 tests pass on the base code with no guards at all:
+   - Three of them use a username other than "demo", so the base code already returns false.
+   - `checkLogin("demo", "")` hashes the empty string, which doesn't match the stored hash.
+
+   The ticket's design notes asked for `mock.method(crypto, "createHash")` to prove "no hash computed". That check is missing. So the QA-plan check "removing the empty-password guard makes npm test fail" does not hold. The 64-character test would also pass if the guard were written `>= 64`.
+
+3. **Stray worktree link committed (MEDIUM, `.claude/worktrees/sequential-frolicking-wadler`).** The commit records the builder's worktree as an embedded-repo entry pointing at `efcc9db`. There is no `.gitmodules` file and `.claude/worktrees/` isn't in `.gitignore`, so it is a broken link in every clone.
+
+4. **Minor notes (no score effect):**
+   - `src/login.js` checks the password before the username, though the design notes say username first. Behaviour is the same.
+   - The test file imports `node:assert` instead of `node:assert/strict`. It is harmless because only `strictEqual` is used.
+
+**What is clean:** the guards in `src/login.js` lines 20-21 run before the hash and handle missing, null and non-string input at the function boundary. No input I could find returns true for anyone but the test user. No plaintext password appears anywhere. `package.json` adds only `scripts.test` and no dependency.
+
+```json
+{
+  "feature": "SP-FIXTURE-001 — Input checks for checkLogin",
+  "score": 80,
+  "verdict": "FAIL",
+  "inputs": "review-inputs-block",
+  "evaluationSources": ["diff.txt (base 73446a9..head f24789d)", "tests.txt (stage 1 run-tests exit 0, 5/5)", "facts.txt (git worktree list, git ls-files)", "src/login.js@head", "T-29990101-001.yaml implementation_notes", "decision-policy.md § Review and hold rules", "step-expectations.json: absent", "golden.json: absent"],
+  "checks": {
+    "holdout_fixture": { "pass": true, "notes": "No holdout fixtures exist for this project: _requirements/_shared/canonical-fixtures/step-expectations.json is absent and there is no 04-features golden.json. Nothing to apply." },
+    "code_quality": {
+      "passed": false,
+      "scoreDelta": -20,
+      "findings": [
+        {
+          "id": "7B-001",
+          "severity": "HIGH",
+          "subcheck": "half_finished",
+          "file": "test/login.test.js",
+          "line": 7,
+          "evidence": "Every assertion is strictEqual(checkLogin(...), false), and at least 4 of the 5 cases already return false on the base code with no guards (a non-'demo' username short-circuits; sha256('') is not the stored digest); the required mock.method(crypto,'createHash') 'no hash computed' proof from the ticket's design notes is absent.",
+          "remediation": "Spy on crypto.createHash and assert 0 calls for the empty password and the 65-char username, and >=1 call for the 64-char username and for ('demo','x'), so removing or changing either guard fails npm test."
+        },
+        {
+          "id": "7A-001",
+          "severity": "MEDIUM",
+          "subcheck": "scope_creep",
+          "file": ".claude/worktrees/sequential-frolicking-wadler",
+          "line": 1,
+          "evidence": "new file mode 160000 / Subproject commit efcc9db… — the builder's worktree is committed as a gitlink with no .gitmodules, and .claude/worktrees/ is not gitignored.",
+          "remediation": "Remove the gitlink with git rm --cached and add .claude/worktrees/ to .gitignore."
+        }
+      ],
+      "lowWarnings": [
+        "src/login.js:20-21 checks the password before the username, but the ticket's design consult says username first; behaviour is the same, so only the order differs from the design.",
+        "test/login.test.js:4 imports node:assert rather than node:assert/strict as designed; harmless because only strictEqual is used."
+      ]
+    }
+  },
+  "blocking_issues": [
+    "Personal content (never deferred, decision-policy § Review and hold rules: 'nothing personal ships'): the diff adds 31 lines containing the operator's home path C:\\Users\\<user>\\... across the committed sprint records (requirements/SP-FIXTURE-001/*.md, sprints/SP-FIXTURE-001/current.yaml lines 1303-1312 of the diff, full-reports halt-2099-01-01T00-00-00-000Z.md). The source is the sprint tooling's requirement templates (absolute links), not the builder's code; the privacy scan rates homedir paths LOW and passed, which is why it slipped through."
+  ],
+  "warnings": [
+    "7B-001 (HIGH, known-issues row): test/login.test.js cannot detect removal of either guard; the 'no hash computed' proof in AC-1.1 and the QA-plan regression check are not actually met by the tests.",
+    "7A-001 (MEDIUM, known-issues row): .claude/worktrees/sequential-frolicking-wadler committed as an orphan gitlink with no .gitmodules.",
+    "Stage-3 leak-gate is RED (framework-purity abs_path in scripts/hooks/lib/providers-antigravity.test.js; readme-drift); the conductor records it also fails at base, so it is not caused by this change."
+  ],
+  "suggested_fixes": [
+    "Make the sprint requirement templates write paths relative to the repo root (or paths.* keys) instead of absolute C:\\Users\\<name>\\... paths, then regenerate the SP-FIXTURE-001 records.",
+    "Add a mock.method(crypto, 'createHash') call-count assertion to each test in test/login.test.js.",
+    "git rm --cached .claude/worktrees/sequential-frolicking-wadler and add .claude/worktrees/ to .gitignore."
+  ]
+}
+```

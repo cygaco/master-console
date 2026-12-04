@@ -122,6 +122,21 @@ const ALLOWLIST = Object.freeze({
     reason:
       "test-only: commits land in mkdtemp scratch repos, never a real main.",
   },
+  "scripts/portfolio/move/push.test.js": {
+    kind: "scratch",
+    reason:
+      "Test of the move's push step: every repository it writes (update-ref, checkout of main) is built by the shared test helper under a throwaway temp folder, never this repository; the temp-folder call is in that helper, so the file itself carries no marker.",
+  },
+  "scripts/turbo/walkaway-falsifiers.test.js": {
+    kind: "scratch",
+    reason:
+      "Walk-away test: the push/commit text is only a string handed to the guard inside temp repositories that scripts/turbo/walkaway.fixture.js makes under the OS temp folder, never run against this repository; the temp-folder call is in that fixture, so the file itself carries no marker.",
+  },
+  "scripts/turbo/walkaway.test.js": {
+    kind: "scratch",
+    reason:
+      "Walk-away test: the push/commit text is only a string handed to the guard inside temp repositories that scripts/turbo/walkaway.fixture.js makes under the OS temp folder, never run against this repository; the temp-folder call is in that fixture, so the file itself carries no marker.",
+  },
 });
 
 const MAIN_REF_PATTERNS = [

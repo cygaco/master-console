@@ -26,7 +26,7 @@ function rec(overrides = {}) {
   return {
     role: ROLE, ok: true, provider: "openai", model: "gpt-5.5",
     completed_at: NOW.toISOString(), tool_id: "codex", cmdline_checksum: "abc123",
-    sprint_id: SPRINT, ...overrides,
+    sprint_id: SPRINT, verdict: "pass", ...overrides,
   };
 }
 function signed(o = {}) { const r = rec(o); r.attest_sig = signRecord(r); return r; }

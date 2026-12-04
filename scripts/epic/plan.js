@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
+if (require.main === module) require("../sprint/project-root").requireProjectRoot("epic-plan");
 const fs = require("fs");
 const path = require("path");
 const {

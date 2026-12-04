@@ -27,8 +27,8 @@ test("mc-setup: a sign-in script already present in the target is kept but never
   }
 });
 
-test("install.ps1: the sign-in step points at the installer's own copy", () => {
+test("install.ps1 runs the installer's own mc-setup.js, never a copy inside the target", () => {
   const ps = fs.readFileSync(path.join(ROOT, "install.ps1"), "utf8");
-  assert.match(ps, /\$SigninScript = Join-Path \$Source "scripts\\dispatch\\signin\.js"/);
-  assert.doesNotMatch(ps, /\$SigninScript = Join-Path \$Target/);
+  assert.match(ps, /Join-Path \$Source "scripts\\mc-setup\.js"/);
+  assert.doesNotMatch(ps, /Join-Path \$Target "scripts/);
 });

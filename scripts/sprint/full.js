@@ -10,6 +10,7 @@ const crypto = require("crypto");
 const { spawnSync, execSync, execFileSync } = require("child_process");
 
 const SPRINT = require("./paths");
+const { toRepoRelative } = require("../hooks/lib/paths");
 const {
   readYamlMaybe,
   writeYaml,
@@ -48,6 +49,13 @@ function resolveGauntletDecision(sprintId, composition, opts = {}) {
   return gauntletDecision.resolveGauntletDecision(sprintId, composition, opts);
 }
 
+function securityHandoffOpt(opts) {
+  return opts && typeof opts.securityHandoff === "string" && opts.securityHandoff ? { securityHandoff: path.resolve(opts.securityHandoff) } : {};
+}
+
+const SECURITY_HUNTER_HALTS = Object.freeze(["security_hunter_required", "security_handoff_refused"]);
+const SECURITY_REVIEW_HELD = epsilonRuntime.SECURITY_REVIEW_HELD;
+
 function rosterRoles(decision) {
   const roles = new Set();
   for (const st of (decision && Array.isArray(decision.stages)) ? decision.stages : []) {
@@ -61,7 +69,9 @@ function gauntletConductProblems(result) {
   const problems = [];
   if (result.halt_reason) problems.push({ kind: result.halt_reason, detail: `gauntlet step halted: ${result.halt_reason}` });
   if (result.verify && result.verify.ok === false) {
-    problems.push({ kind: "gauntlet_verify_failed", detail: result.verify.halt_reason || result.verify.error || "gauntlet-verify reported ok:false" });
+    const held = (Array.isArray(result.verify.roles) ? result.verify.roles : []).filter((r) => r && r.status === "not-passed" && typeof r.reason === "string" && r.reason);
+    const base = result.verify.halt_reason || result.verify.error || "gauntlet-verify reported ok:false";
+    problems.push({ kind: "gauntlet_verify_failed", detail: held.length ? `${base} (${held.map((r) => `${r.role}: ${r.reason}`).join("; ")})` : base });
   }
   for (const d of Array.isArray(result.dispatched) ? result.dispatched : []) {
     if (d && d.reason === "empty_review_scope_refused") {
@@ -80,6 +90,56 @@ function gauntletConductProblems(result) {
   return { problems, focusedTestsZero };
 }
 
+function savedTraceRows(sprintId) {
+  try {
+    return fs.readFileSync(require("./routing").tracePath(), "utf8").split(/\r?\n/).filter(Boolean)
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+      .filter((r) => r && r.sprint_id === sprintId);
+  } catch {
+    return [];
+  }
+}
+
+function recordRoutingTrace(row) {
+  try {
+    const result = require("./routing").recordTrace({
+      model: mcEnv.readEnv("RECORDING_MODEL") || "claude:claude-opus-4-8",
+      recorded_by: "/sprint:full",
+      allow_single_vendor: true,
+      auto_override: true,
+      ...row,
+    });
+    if (!result.ok) process.stderr.write(`routing-trace: ${result.message}\n`);
+    return !!result.ok;
+  } catch (err) {
+    process.stderr.write(`routing-trace: skipped (${err.message})\n`);
+    return false;
+  }
+}
+
+function recordExecutionTraces(sprintId) {
+  const cur = readSprintCurrent(sprintId);
+  const lane = (k) => (cur.tickets && Array.isArray(cur.tickets[k]) ? cur.tickets[k] : []);
+  if (lane("done").length === 0 || HELD_LANES.some((k) => lane(k).length > 0)) return;
+  const have = new Set(savedTraceRows(sprintId).filter((r) => r.phase === "execution").map((r) => r.artifact_id));
+  for (const ticket of lane("done")) {
+    if (have.has(ticket)) continue;
+    recordRoutingTrace({ phase: "execution", artifact_id: ticket, ticket_id: ticket, sprint: sprintId, notes: "recorded by /sprint:full: the ticket is done after the build step" });
+  }
+}
+
+function recordGauntletTraces(sprintId, result) {
+  const runId = result && typeof result.gauntlet_run_id === "string" ? result.gauntlet_run_id : "";
+  // liveness-verified: neither .ok read here is a ledger row. `result` is conductStep's in-memory gauntlet result:
+  if (!runId || !result.verify || result.verify.ok !== true || Number.isInteger(result.halted_at_stage) || result.halt_reason) return;
+  const roles = [...new Set((Array.isArray(result.dispatched) ? result.dispatched : []).filter((d) => d && d.spawned === true && d.ok === true && d.role).map((d) => d.role))];
+  const have = savedTraceRows(sprintId);
+  for (const phase of ["qa", "redteam"]) {
+    if (have.some((r) => r.phase === phase && typeof r.notes === "string" && r.notes.includes(runId))) continue;
+    recordRoutingTrace({ phase, artifact_id: runId, sprint: sprintId, notes: `gauntlet run ${runId} verified as passed; roles: ${roles.join(", ") || "(none recorded)"}` });
+  }
+}
+
 function emitPhaseConsults(sprintId, phase, opts = {}) {
   const steps = PHASE_TO_HOOK_STEPS[phase] || [];
   if (!steps.length) return { ok: true };
@@ -93,39 +153,81 @@ function emitPhaseConsults(sprintId, phase, opts = {}) {
   let gauntletResult = null;
   const extraFindings = [];
   let conductingStep = null;
+  const conducted = opts.conducted && typeof opts.conducted.ran === "function" ? opts.conducted : null;
+  let gauntletStartHead = null;
+  let buildConducted = false;
   try {
     const composition = sprintComposition(sprintId);
     if (opts.epsilon) {
       for (const step of steps) {
         conductingStep = step;
+        const prior = conducted && step !== "gauntlet" ? conducted.ran(step, !!opts.epsilonDispatch) : null;
+        if (prior) {
+          process.stderr.write(prior.outcome === "handed_off"
+            ? `[full.js] the ${step} step was handed to the conductor for sprint ${sprintId} (recorded ${prior.at || "earlier"}); not conducting it again.\n`
+            : `[full.js] the ${step} step already ran for sprint ${sprintId} (recorded ${prior.at || "earlier"}); not conducting it again.\n`);
+          if (step === "build") buildConducted = true;
+          continue;
+        }
+        if (step === "gauntlet" && buildConducted) recordExecutionTraces(sprintId);
         if (step === "gauntlet") {
+          if (conducted && conducted.resumed) {
+            process.stderr.write(`[full.js] the gauntlet step runs again on resume: a saved note that it ran is not proof that it passed (sprint ${sprintId}).\n`);
+          }
+          if (conducted && typeof conducted.head === "function") gauntletStartHead = conducted.head();
           if (opts.gauntletPackage === "full") {
             process.stderr.write(`[full.js] gauntlet-package: "full" escape hatch — skipping the lean selector, forcing the verified FULL package (sprint ${sprintId}).\n`);
             const forced = gauntletDecision.resolveGauntletDecision(sprintId, composition, { root: opts.root, packageMode: "full" });
             if (!forced.decision) {
               const kind = `gauntlet_resolution_refused:${forced.halt_reason || "selection_threw"}`;
-              return { ok: false, halt_reason: kind, message: forced.error || kind, findings: [{ kind: forced.halt_reason || "selection_threw", detail: forced.error || kind, override: "full" }] };
+              return { ok: false, halt_reason: kind, message: forced.error || kind, ...(forced.next_step ? { next_human_action: forced.next_step } : {}), findings: [{ kind: forced.halt_reason || "selection_threw", detail: forced.error || kind, override: "full" }] };
             }
             (typeof opts.emit === "function" ? opts.emit : emit)("gauntlet-package-full-override", { sprint: sprintId, package: forced.decision.package, roles: rosterRoles(forced.decision) });
-            gauntletResult = epsilonRuntime.conductStep(step, composition, sprintId, { dispatch: !!opts.epsilonDispatch, gauntletDecision: forced.decision });
+            gauntletResult = epsilonRuntime.conductStep(step, composition, sprintId, { dispatch: !!opts.epsilonDispatch, gauntletDecision: forced.decision, ...securityHandoffOpt(opts) });
             continue;
           }
           const { decision, error } = resolveGauntletDecision(sprintId, composition, { root: opts.root });
           if (decision) {
-            gauntletResult = epsilonRuntime.conductStep(step, composition, sprintId, { dispatch: !!opts.epsilonDispatch, gauntletDecision: decision });
+            gauntletResult = epsilonRuntime.conductStep(step, composition, sprintId, { dispatch: !!opts.epsilonDispatch, gauntletDecision: decision, ...securityHandoffOpt(opts) });
           } else {
             process.stderr.write(`[full.js] gauntlet-package: selector unavailable this run (${error}) — forcing the FULL roster (never falling open to a narrower gauntlet) (sprint ${sprintId}).\n`);
             const forcedFull = gauntletDecision.resolveGauntletDecision(sprintId, composition, { root: opts.root, packageMode: "full" });
             if (!forcedFull.decision) {
               const kind = `gauntlet_resolution_refused:${forcedFull.halt_reason || "selection_threw"}`;
-              return { ok: false, halt_reason: kind, message: forcedFull.error || kind, findings: [{ kind: forcedFull.halt_reason || "selection_threw", detail: forcedFull.error || kind, override: "full" }] };
+              return { ok: false, halt_reason: kind, message: forcedFull.error || kind, ...(forcedFull.next_step ? { next_human_action: forcedFull.next_step } : {}), findings: [{ kind: forcedFull.halt_reason || "selection_threw", detail: forcedFull.error || kind, override: "full" }] };
             }
             (typeof opts.emit === "function" ? opts.emit : emit)("gauntlet-package-full-override", { sprint: sprintId, package: forcedFull.decision.package, roles: rosterRoles(forcedFull.decision) });
-            gauntletResult = epsilonRuntime.conductStep(step, composition, sprintId, { dispatch: !!opts.epsilonDispatch, gauntletDecision: forcedFull.decision });
+            gauntletResult = epsilonRuntime.conductStep(step, composition, sprintId, { dispatch: !!opts.epsilonDispatch, gauntletDecision: forcedFull.decision, ...securityHandoffOpt(opts) });
           }
           continue;
         }
-        epsilonRuntime.conductStep(step, composition, sprintId, { dispatch: !!opts.epsilonDispatch });
+        const stepResult = epsilonRuntime.conductStep(step, composition, sprintId, { dispatch: !!opts.epsilonDispatch });
+        const outcome = epsilonRuntime.stepOutcome(stepResult, !!opts.epsilonDispatch);
+        const entries = stepResult && Array.isArray(stepResult.dispatched) ? stepResult.dispatched : [];
+        const needsConductor = (d) => d && d.spawned !== true && String(d.reason || "").startsWith("requires-orchestrator");
+        if (outcome === "failed") {
+          // liveness-verified: `d` is not a ledger row. It is an entry of conductStep's own `dispatched` list for this
+          const bad = entries.find((d) => d && (d.spawned === true ? d.ok !== true : !needsConductor(d))) || null;
+          const who = bad && bad.role ? bad.role : `a ${step} role`;
+          const why = !bad ? "no result came back" : bad.reason ? bad.reason : Number.isInteger(bad.exit_code) ? `exit ${bad.exit_code}` : "it did not finish";
+          const kind = `step_not_conducted:${step}`;
+          const detail = `${who} did not run (${why}). Nothing was recorded as built.`;
+          return { ok: false, halt_reason: kind, message: detail, next_human_action: `${detail} Fix that, then run /sprint:full --sprint ${sprintId} --resume.`, findings: [{ kind, detail }] };
+        }
+        if (outcome === "handed_off") {
+          const handed = entries.filter(needsConductor);
+          const roles = handed.map((d) => d.role);
+          if (conducted) conducted.record(step, !!opts.epsilonDispatch, undefined, undefined, { outcome, roles, head: typeof conducted.head === "function" ? conducted.head() : null, ...(step === "release" && opts.releaseCheck ? { release_check: opts.releaseCheck } : {}) });
+          if (step === "build") {
+            const lines = handed.filter((d) => d.prompt_file).map((d) => `node scripts/dispatch-claude.js ${d.role} ${cliArg(d.prompt_file)} --model sonnet -w`);
+            const detail = `the build step was not run by the sprint: ${roles.join(", ") || "its builders"} must be started by the conductor`;
+            const next = `The sprint does not start builders itself. Start each builder: ${lines.length ? lines.join(" ; ") : "node scripts/dispatch-claude.js <role> <prompt file> --model sonnet -w"} . When it has committed real changes, bring its commits onto the sprint branch, then run /sprint:full --sprint ${sprintId} --resume. Before you resume, mark each ticket done: node scripts/sprint/ticket.js update --sprint ${sprintId} --id <ticket> --status done --add-commit <sha>`;
+            return { ok: false, halt_reason: "build_handed_to_conductor", message: detail, next_human_action: next, findings: [{ kind: "build_handed_to_conductor", detail }] };
+          }
+        } else if (conducted) {
+          conducted.record(step, !!opts.epsilonDispatch, undefined, undefined, { outcome, ...(step === "release" && opts.releaseCheck ? { release_check: opts.releaseCheck } : {}) });
+        }
+        if (step === "build") buildConducted = true;
       }
     } else {
       for (const step of steps) hookConsult.emitStepConsults(step, composition, sprintId);
@@ -146,8 +248,37 @@ function emitPhaseConsults(sprintId, phase, opts = {}) {
     const detail = "the gauntlet step produced no result (not conducted)";
     return { ok: false, halt_reason: "gauntlet_not_conducted", message: detail, findings: [{ kind: "gauntlet_not_conducted", detail }] };
   }
+  if (opts.epsilon && gauntletResult && SECURITY_HUNTER_HALTS.includes(gauntletResult.halt_reason)) {
+    const stoppedForHunter = gauntletResult.halt_reason === "security_hunter_required";
+    const detail = (gauntletResult.message || gauntletResult.halt_reason) + (stoppedForHunter ? " This stop wrote nothing into the checkout. Do not commit before you resume." : "");
+    const handoff = gauntletResult.security_handoff && gauntletResult.security_handoff.file;
+    const resume = handoff && gauntletResult.halt_reason === "security_hunter_required" ? { resume_command: securityHandoffResumeCommand(sprintId, handoff) } : {};
+    return { ok: false, halt_reason: gauntletResult.halt_reason, message: detail, findings: [{ kind: gauntletResult.halt_reason, detail, ...(handoff ? { handoff } : {}) }], ...resume };
+  }
+  if (opts.epsilon && gauntletResult && gauntletResult.halt_reason === SECURITY_REVIEW_HELD) {
+    const detail = gauntletResult.message || gauntletResult.halt_reason;
+    const next = typeof gauntletResult.claude_only_next_step === "string" && gauntletResult.claude_only_next_step ? { next_human_action: gauntletResult.claude_only_next_step } : {};
+    return { ok: false, halt_reason: gauntletResult.halt_reason, message: detail, findings: [{ kind: gauntletResult.halt_reason, detail }], ...next };
+  }
+  if (opts.epsilon && gauntletResult && gauntletResult.halt_reason === "inprocess_readers_not_recorded") {
+    const detail = gauntletResult.message || gauntletResult.halt_reason;
+    const next = typeof gauntletResult.next_human_action === "string" && gauntletResult.next_human_action ? { next_human_action: gauntletResult.next_human_action } : {};
+    return { ok: false, halt_reason: gauntletResult.halt_reason, message: detail, findings: [{ kind: gauntletResult.halt_reason, detail }], ...next };
+  }
+  const heldReaders = gauntletResult && !gauntletResult.halt_reason && gauntletResult.verify && gauntletResult.verify.ok === false && Array.isArray(gauntletResult.verify.roles)
+    ? gauntletResult.verify.roles.filter((r) => r && r.status === "not-passed" && r.role !== require("../dispatch/provenance-verifier").PANEL_ROLE && typeof r.reason === "string" && r.reason)
+    : [];
+  if (opts.epsilon && heldReaders.length) {
+    const detail = `${heldReaders.map((r) => r.reason).join("; ")}. Fix what the reader found, then run the gauntlet step again.`;
+    return { ok: false, halt_reason: "gauntlet_reader_verdict_held", message: detail, findings: [{ kind: "gauntlet_reader_verdict_held", detail }], next_human_action: `Fix what ${heldReaders.map((r) => r.role).join(", ")} found, then run the gauntlet step again.` };
+  }
+  if (opts.epsilon && gauntletResult && gauntletResult.halt_reason === "inprocess_reader_verdict_held") {
+    const detail = gauntletResult.message || gauntletResult.halt_reason;
+    const next = typeof gauntletResult.next_human_action === "string" && gauntletResult.next_human_action ? { next_human_action: gauntletResult.next_human_action } : {};
+    return { ok: false, halt_reason: gauntletResult.halt_reason, message: detail, findings: [{ kind: gauntletResult.halt_reason, detail }], ...next };
+  }
   // liveness-verified: gauntletResult.verify is the AGGREGATE return of conductGauntletStep's gauntlet-verify
-  if (opts.epsilon && opts.epsilonDispatch && gauntletResult && !(gauntletResult.verify && gauntletResult.verify.ok === true)) {
+  if (opts.epsilon && opts.epsilonDispatch && gauntletResult && !Number.isInteger(gauntletResult.halted_at_stage) && !(gauntletResult.verify && gauntletResult.verify.ok === true)) {
     const detail = "the dispatched gauntlet step returned no passing gauntlet-verify result (verify.ok !== true; not verified)";
     return { ok: false, halt_reason: "gauntlet_not_verified", message: detail, findings: [{ kind: "gauntlet_not_verified", detail }] };
   }
@@ -168,6 +299,18 @@ function emitPhaseConsults(sprintId, phase, opts = {}) {
       message: problems.map((p) => p.detail).join("; "),
       findings: problems,
     };
+  }
+  for (const l of gauntletResult && Array.isArray(gauntletResult.labels) ? gauntletResult.labels : []) {
+    if (l && typeof l.text === "string" && l.text) extraFindings.push({ kind: l.kind === "readers_claude_only" ? "reader_claude_only" : "security_review_claude_only", detail: l.text, ...(l.role ? { role: l.role } : {}) });
+  }
+  for (const rf of gauntletResult && Array.isArray(gauntletResult.reader_findings) ? gauntletResult.reader_findings : []) {
+    const items = Array.isArray(rf.items) ? rf.items.filter((x) => typeof x === "string" && x) : [];
+    if (!items.length) extraFindings.push({ kind: "reader_warn", role: rf.role, detail: `${rf.role} answered warn; its findings could not be read from its reply` });
+    for (const it of items) extraFindings.push({ kind: "reader_warn", role: rf.role, detail: it });
+  }
+  if (opts.epsilon && opts.epsilonDispatch && steps.includes("gauntlet") && gauntletResult) recordGauntletTraces(sprintId, gauntletResult);
+  if (conducted && opts.epsilon && steps.includes("gauntlet") && gauntletResult) {
+    conducted.record("gauntlet", !!opts.epsilonDispatch, extraFindings.filter((f) => f.kind === "security_review_claude_only" || f.kind === "reader_claude_only" || f.kind === "reader_warn"), gauntletStartHead);
   }
   return extraFindings.length ? { ok: true, findings: extraFindings } : { ok: true };
 }
@@ -215,6 +358,9 @@ function parseArgs(argv) {
     mode: null,
     sprint: null,
     resume: false,
+    closeOnMain: null,
+    branch: null,
+    evidence: null,
     allowMain: false,
     costAcknowledged: false,
     help: false,
@@ -227,10 +373,15 @@ function parseArgs(argv) {
     _epsilonExplicit: false,
     _epsilonDispatchExplicit: false,
     gauntletPackage: "auto",
+    securityHandoff: null,
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
+    const value = () => (argv[i + 1] !== undefined && !argv[i + 1].startsWith("-") ? argv[++i] : "");
     if (a === "--help" || a === "-h") out.help = true;
+    else if (a === "--close-on-main") out.closeOnMain = value();
+    else if (a === "--branch") out.branch = value();
+    else if (a === "--evidence") out.evidence = value();
     else if (a === "--autonomy") out.autonomy = argv[++i];
     else if (a === "--scope") out.scope = argv[++i];
     else if (a === "--documentation-scale") out.documentationScale = argv[++i];
@@ -253,6 +404,11 @@ function parseArgs(argv) {
       } else {
         out.gauntletPackageError = `--gauntlet-package ${JSON.stringify(v === undefined ? "" : v)} is not a known value; use "auto" (default) or "full".`;
       }
+    }
+    else if (a === "--security-handoff") {
+      const v = argv[++i];
+      if (typeof v === "string" && v.trim() && !v.startsWith("--")) out.securityHandoff = v;
+      else out.securityHandoffError = "--security-handoff requires the hand-off file the gauntlet step wrote";
     }
     else if (a === "--epsilon") { out.epsilon = true; out._epsilonExplicit = true; }
     else if (a === "--epsilon-dispatch") {
@@ -277,6 +433,7 @@ function printHelp() {
 
 Usage:
   node scripts/sprint/full.js "<request>" [flags]
+  node scripts/sprint/full.js --close-on-main <sha> --sprint <id> (--branch <ref> | --evidence <path>)
 
 Flags:
   --autonomy <preset>           conservative | moderate (default) | aggressive
@@ -285,6 +442,16 @@ Flags:
   --mode <m>                    solo | adhoc (default: current session mode)
   --sprint <SP-id>              target a specific sprint (default: new sprint)
   --resume                      resume an in-progress run; requires --sprint
+  --close-on-main <sha>         close a sprint whose work is already on origin/main: no phases
+                                1-4, no release record, no approval, no push; only the retro
+                                step and its store update. <sha> is a commit id reachable from
+                                origin/main. This does not fetch: run \`git fetch origin\` first.
+                                Needs --sprint, and proof that ties the commit to the sprint:
+  --branch <ref>                the sprint's lane branch (a branch lane recorded in the store
+                                is checked too); every commit on it must already be on
+                                origin/main by patch (git cherry shows no "+" line)
+  --evidence <path>             required when there is no lane branch: an existing file, such
+                                as the lane's done or landing record; its sha256 is stored
   --allow-main                  override branch-protection (requires aggressive)
   --cost-acknowledged           raise cost threshold 2x for this run only
   --cost-gate <on|off>          override the cost-estimate halt for this run
@@ -297,6 +464,8 @@ Flags:
                                 consults (ADR-0009; additive — default is the script path)
   --epsilon-dispatch            as --epsilon, and ALSO write a real per-agent completion
                                 record per dispatched agent (the liveness ledger)
+  --security-handoff <file>     resume the gauntlet step with the hand-off it wrote when it
+                                stopped for the Claude security hunter (record the hunter first)
   --help, -h                    show this message
 
 Hard ceilings (never bypassable by any preset):
@@ -444,14 +613,41 @@ function runHelper(scriptRel, args, opts = {}) {
   };
 }
 
-function writeHaltReport(state, halt) {
-  const dir = path.join(REPO_ROOT, PATHS.sprintFullReports, state.sprintId);
+function offTreeHaltDir(sprintId) {
+  return path.join(path.dirname(heartbeat.heartbeatPath(sprintId)), "halts");
+}
+
+function relativizeProjectRoot(text) {
+  if (typeof text !== "string" || text === "") return text;
+  const root = path.resolve(REPO_ROOT);
+  const fwd = root.split("\\").join("/");
+  const forms = new Set([fwd, root, root.split("\\").join("\\\\")]);
+  const m = /^([A-Za-z]):\//.exec(fwd);
+  if (m) forms.add("/" + m[1].toLowerCase() + "/" + fwd.slice(3));
+  let out = text;
+  for (const form of [...forms].sort((a, b) => b.length - a.length)) {
+    const esc = form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(esc + "(?:\\\\\\\\|[\\\\/])+", "gi"), "").replace(new RegExp(esc + "(?![A-Za-z0-9._-])", "gi"), ".");
+  }
+  return out;
+}
+
+function portableReportText(text) {
+  let out = relativizeProjectRoot(text);
+  for (const re of require("../check/privacy").machineHomeMatchers()) {
+    out = out.replace(new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g"), "~");
+  }
+  return out;
+}
+
+function writeHaltReport(state, halt, dirOverride) {
+  const dir = dirOverride || path.join(REPO_ROOT, PATHS.sprintFullReports, state.sprintId);
   ensureDir(dir);
   const ts = nowIso();
   const safeTs = ts.replace(/[:.]/g, "-");
   const filename = `halt-${safeTs}.md`;
   const filePath = path.join(dir, filename);
-  const body = `# /sprint:full halt — ${state.sprintId}
+  const body = portableReportText(`# /sprint:full halt — ${state.sprintId}
 
 **Phase:** ${state.currentPhase}
 **Halt reason:** ${halt.halt_reason}
@@ -471,7 +667,7 @@ ${halt.message || "(no additional details)"}
 - Current sprint: paths.sprintSprints/${state.sprintId}/current.yaml
 - Progress: paths.sprintSprints/${state.sprintId}/progress.yaml
 - Run timeline so far: see events.jsonl filter kind=sprint_full_*
-`;
+`);
   writeText(filePath, body, { force: true });
   emit("sprint_full_halt", {
     sprint_id: state.sprintId,
@@ -485,6 +681,106 @@ ${halt.message || "(no additional details)"}
   return filePath;
 }
 
+function securityReviewLines(state) {
+  const labels = (Array.isArray(state && state.findings) ? state.findings : []).filter((f) => f && f.kind === "security_review_claude_only" && typeof f.detail === "string");
+  return labels.map((f) => `Security review: ${f.detail}\n`).join("");
+}
+
+const GAPS_EXIT = 3;
+
+const HELD_LANES = Object.freeze([
+  "proposed", "planned", "designed", "ready_for_execution", "in_progress", "blocked", "waiting_on_human",
+  "waiting_on_external_service", "in_review", "qa_failed", "redteam_failed", "reopened",
+]);
+
+const FINISHED_LANES = Object.freeze(["done", "released", "superseded"]);
+
+function readSprintCurrent(sprintId) {
+  return readYamlMaybe(path.join(REPO_ROOT, ".claude", "project", "sprint", "sprints", sprintId, "current.yaml")) || {};
+}
+
+function readHaltFiles(sprintId) {
+  const out = [];
+  for (const dir of [path.join(REPO_ROOT, PATHS.sprintFullReports, sprintId), offTreeHaltDir(sprintId)]) {
+    let names = [];
+    try { names = fs.readdirSync(dir).filter((f) => /^halt-.*\.md$/.test(f)); } catch { continue; }
+    for (const f of names) {
+      let text = "";
+      try { text = fs.readFileSync(path.join(dir, f), "utf8"); } catch { continue; }
+      const field = (label) => { const m = text.match(new RegExp(`^\\*\\*${label}:\\*\\*[ \\t]*(.*)$`, "m")); return m ? m[1].trim() : ""; };
+      out.push({ at: field("Timestamp") || f.replace(/^halt-/, "").replace(/\.md$/, ""), phase: field("Phase") || "unknown", reason: field("Halt reason") || "unknown", file: f });
+    }
+  }
+  return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+}
+
+function gauntletRecordFindings(sprintId) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(conductedStepsPath(sprintId), "utf8"));
+    const entry = parsed && Array.isArray(parsed.steps) ? parsed.steps.find((e) => e && e.step === "gauntlet") : null;
+    return entry && Array.isArray(entry.findings) ? entry.findings.filter((f) => f && typeof f.kind === "string" && f.kind !== "security_review_claude_only") : [];
+  } catch {
+    return [];
+  }
+}
+
+function openEscalations(state) {
+  const open = new Set(readEscalatedBoundaries(state.sprintId));
+  for (const d of Array.isArray(state.betaDirectives) ? state.betaDirectives : []) {
+    if (d && d.waits_for_operator) open.add(d.boundary || "unknown boundary");
+  }
+  for (const c of Array.isArray(state.betaConsultations) ? state.betaConsultations : []) {
+    if (!c) continue;
+    if (c.verdict === "ESCALATE") open.add(c.phase_boundary);
+    else open.delete(c.phase_boundary);
+  }
+  return [...open];
+}
+
+function closeFacts(state, current) {
+  const cur = current || readSprintCurrent(state.sprintId);
+  const lane = (k) => (cur.tickets && Array.isArray(cur.tickets[k]) ? cur.tickets[k] : []);
+  const done = lane("done");
+  const deferred = lane("deferred");
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const gaps = [];
+  if (typeof state.outcome === "string" && state.outcome.startsWith("halted:")) {
+    return { outcome: state.outcome, gaps: [], exit_code: 1 };
+  }
+  if (done.length === 0) {
+    gaps.push(`nothing shipped: 0 tickets done${deferred.length ? `, ${deferred.length} set aside` : ""}`);
+  } else if (deferred.length) {
+    gaps.push(`${plural(deferred.length, "ticket")} set aside: ${deferred.join(", ")}`);
+  }
+  for (const k of Object.keys(cur.tickets || {})) {
+    const ids = lane(k);
+    if (ids.length === 0 || k === "deferred" || FINISHED_LANES.includes(k)) continue;
+    gaps.push(`${plural(ids.length, "ticket")} ${k.split("_").join(" ")}: ${ids.join(", ")}`);
+  }
+  const waiting = openEscalations(state);
+  if (waiting.length) gaps.push(`a decision is still waiting for the operator (${waiting.join(", ")})`);
+  const rc = state.releaseCheck;
+  if (!rc) gaps.push("the release check did not run in this sprint");
+  else if (rc.result === "refused") gaps.push(`the release check refused: ${rc.reason || "no reason given"}`);
+  else if (rc.result === "incomplete") gaps.push(`the release check did not fully run: ${rc.reason || "no reason given"}`);
+  else if (rc.result !== "passed" && rc.result !== "not_needed") gaps.push(`the release check did not pass (${rc.result})`);
+  if (Array.isArray(state.halts) && state.halts.length) gaps.push(`the run ended with a halt: ${state.halts[state.halts.length - 1].halt_reason}`);
+  return gaps.length ? { outcome: "closed with gaps", gaps, exit_code: GAPS_EXIT } : { outcome: "done", gaps: [], exit_code: 0 };
+}
+
+function retroLine(state) {
+  const r = state.retro || {};
+  if (!r.written) return "Retro: retro.md was not written" + (r.detail ? ` (${r.detail})` : "") + ".";
+  return r.skeleton ? "Retro: retro.md was written but is still a skeleton (no one has filled it in)." : "Retro: retro.md was written.";
+}
+
+function releaseCheckLine(state) {
+  const rc = state.releaseCheck;
+  if (!rc) return "Release check: did not run in this sprint.";
+  if (rc.result === "not_needed") return `Release check: not needed (${rc.reason || "work already on the main line"}).`;
+  return `Release check: ${rc.result}${rc.release_id ? ` for ${rc.release_id}` : ""}${rc.reason ? ` — ${rc.reason}` : ""}.`;
+}
+
 function writeFinalReport(state) {
   const dir = path.join(REPO_ROOT, PATHS.sprintFullReports, state.sprintId);
   ensureDir(dir);
@@ -494,16 +790,7 @@ function writeFinalReport(state) {
       ? (Date.now() - new Date(state.startedAt).getTime()) / 1000
       : 0;
 
-  const currentPath = path.join(
-    REPO_ROOT,
-    ".claude",
-    "project",
-    "sprint",
-    "sprints",
-    state.sprintId,
-    "current.yaml",
-  );
-  const current = readYamlMaybe(currentPath) || {};
+  const current = readSprintCurrent(state.sprintId);
   const lane = (k) =>
     (current.tickets && Array.isArray(current.tickets[k])
       ? current.tickets[k]
@@ -512,6 +799,9 @@ function writeFinalReport(state) {
   const deferredTickets = lane("deferred");
   const abandonedTickets = lane("abandoned");
   const releasedTickets = lane("released");
+  const facts = closeFacts(state, current);
+  const haltFiles = readHaltFiles(state.sprintId);
+  const knownIssues = gauntletRecordFindings(state.sprintId);
   const waiting = (Array.isArray(state.betaDirectives) ? state.betaDirectives : []).filter(
     (d) => d && d.waits_for_operator,
   );
@@ -524,12 +814,14 @@ function writeFinalReport(state) {
 
 **Title:** ${state.sprintTitle || "(unknown)"}
 **Preset:** ${state.preset.preset_name}
-**Started:** ${state.startedAt}
+**Started:** ${state.startedAt} (this leg only)
 **Completed:** ${nowIso()}
-**Total duration:** ${dur.toFixed(1)}s
-**Cost estimate:** $${state.cost.cumulative.toFixed(2)} (threshold $${state.cost.threshold.toFixed(2)}${state.cost.bumpedByAck ? ", bumped 2× via --cost-acknowledged" : ""})
-**Outcome:** ${state.outcome || "done"}
-${waitingBlock}
+**Total duration:** ${dur.toFixed(1)}s (this leg only)
+**Cost estimate:** $${state.cost.cumulative.toFixed(2)} (this leg only; threshold $${state.cost.threshold.toFixed(2)}${state.cost.bumpedByAck ? ", bumped 2× via --cost-acknowledged" : ""})
+**Outcome:** ${facts.outcome}
+${facts.gaps.map((g) => `- ${g}\n`).join("")}${releaseCheckLine(state)}
+${retroLine(state)}
+${securityReviewLines(state)}${waitingBlock}
 ## Phase timeline
 
 | # | Phase | Duration | Exit | Auto-approvals | Notes |
@@ -573,16 +865,22 @@ ${
 ## Halts (recoverable)
 
 ${
-  state.halts.length === 0
-    ? "(none — clean run)"
-    : state.halts
-        .map((h) => `- ${h.phase}: ${h.halt_reason} → ${h.resume_command}`)
-        .join("\n")
+  haltFiles.length > 0
+    ? haltFiles.map((h) => `- ${h.at}: ${h.phase}: ${h.reason}`).join("\n")
+    : state.halts.length > 0
+      ? state.halts.map((h) => `- ${h.phase}: ${h.halt_reason} → ${h.resume_command}`).join("\n")
+      : facts.outcome === "done" ? "(none — clean run)" : "(no halts recorded)"
 }
-`;
-  writeText(filePath, body, { force: true });
+${
+  knownIssues.length
+    ? `\n## Known issues from the gauntlet\n\n${knownIssues.map((f) => `- ${f.kind}${f.detail ? `: ${f.detail}` : ""}${f.role ? ` (${f.role})` : ""}`).join("\n")}\n`
+    : ""
+}`;
+  writeText(filePath, portableReportText(body), { force: true });
   emit("sprint_full_done", {
     sprint_id: state.sprintId,
+    outcome: facts.outcome,
+    gaps: facts.gaps,
     total_duration_ms: dur * 1000,
     tickets_done: doneTickets.length,
     tickets_released: releasedTickets.length,
@@ -596,8 +894,13 @@ ${
   return filePath;
 }
 
-function checkpoint(state, status, nextAction, resumeNotes) {
-  runHelper("scripts/sprint/checkpoint.js", [
+function checkpoint(state, status, nextAction, resumeNotes, resumeCommand, outDir) {
+  runHelper("scripts/sprint/checkpoint.js", checkpointArgs(state, status, nextAction, resumeNotes, resumeCommand, outDir));
+}
+
+function checkpointArgs(state, status, nextAction, resumeNotes, resumeCommand, outDir) {
+  return [
+    ...(outDir ? ["--out-dir", outDir] : []),
     "--sprint",
     state.sprintId,
     "--phase",
@@ -611,13 +914,13 @@ function checkpoint(state, status, nextAction, resumeNotes) {
     "--next-action",
     nextAction || `Continue /sprint:full --sprint ${state.sprintId} --resume`,
     "--resume-command",
-    `/sprint:full --sprint ${state.sprintId} --resume`,
+    resumeCommand || `/sprint:full --sprint ${state.sprintId} --resume`,
     "--resume-notes",
     resumeNotes ||
       `phase=${state.currentPhase} status=${status} preset=${state.preset.preset_name}`,
     "--safe-to-continue",
     "true",
-  ]);
+  ];
 }
 
 const BETA_VERDICTS = Object.freeze(["DECIDE", "DIRECTIVE", "ESCALATE"]);
@@ -649,17 +952,28 @@ function readClearedBetaBoundaries(sprintId) {
   }
 }
 
-function recordClearedBetaBoundary(sprintId, boundary) {
+function readEscalatedBoundaries(sprintId) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(betaBoundariesPath(sprintId), "utf8"));
+    const arr = parsed && Array.isArray(parsed.escalated) ? parsed.escalated : [];
+    return arr.filter((b) => PHASES.some((p) => `before_${p}` === b));
+  } catch {
+    return [];
+  }
+}
+
+function recordClearedBetaBoundary(sprintId, boundary, verdict) {
   try {
     const cleared = readClearedBetaBoundaries(sprintId);
-    if (cleared.includes(boundary)) return;
-    cleared.push(boundary);
+    const escalated = readEscalatedBoundaries(sprintId).filter((b) => b !== boundary || !verdict);
+    if (verdict === "ESCALATE") escalated.push(boundary);
+    if (!cleared.includes(boundary)) cleared.push(boundary);
     const fp = betaBoundariesPath(sprintId);
     ensureDir(path.dirname(fp));
     fs.writeFileSync(
       fp,
       JSON.stringify(
-        { schema: "mc/sprint-full/beta-boundaries/v1", sprint: sprintId, cleared, updated_at: nowIso() },
+        { schema: "mc/sprint-full/beta-boundaries/v1", sprint: sprintId, cleared, escalated, updated_at: nowIso() },
         null,
         2,
       ) + "\n",
@@ -667,6 +981,125 @@ function recordClearedBetaBoundary(sprintId, boundary) {
     );
   } catch {
   }
+}
+
+const CONDUCTED_STEPS = Object.freeze([...new Set(Object.values(PHASE_TO_HOOK_STEPS).flat())]);
+
+function conductedStepsPath(sprintId) {
+  return path.join(REPO_ROOT, PATHS.sprintFullReports, sprintId, "conducted-steps.json");
+}
+
+function gitHead(root) {
+  try {
+    const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, stdio: ["ignore", "pipe", "ignore"], encoding: "utf8" }).trim();
+    return /^[0-9a-f]{40,64}$/.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
+const toSlashes = (p) => String(p).split("\\").join("/");
+const SPRINT_RECORD_PREFIXES = [`${toSlashes(PATHS.sprintRoot).replace(/\/+$/, "")}/`, "TRACKER.md", "trackers/"];
+
+function gitFilesChanged(root, from, to) {
+  try {
+    const out = execFileSync("git", ["log", "-z", "--name-only", "--format=", `${from}..${to}`], { cwd: root, stdio: ["ignore", "pipe", "ignore"], encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    return out.split(String.fromCharCode(0)).map((l) => l.replace(/^\n+/, "")).filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
+function conductedStepsLedger(sprintId, opts = {}) {
+  const file = opts.file || conductedStepsPath(sprintId);
+  const headOf = typeof opts.head === "function" ? opts.head : () => gitHead(REPO_ROOT);
+  const filesChanged = typeof opts.filesChanged === "function" ? opts.filesChanged : (from, to) => gitFilesChanged(REPO_ROOT, from, to);
+  const buildLanded = (from) => {
+    const now = headOf();
+    if (!from || !now || now === from) return false;
+    const files = filesChanged(from, now);
+    if (!Array.isArray(files)) return false;
+    return files.some((f) => !SPRINT_RECORD_PREFIXES.some((pre) => toSlashes(f).startsWith(pre)));
+  };
+  let entries = [];
+  if (opts.resume) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (parsed && parsed.sprint === sprintId && Array.isArray(parsed.steps)) {
+        entries = parsed.steps.filter((e) => e && CONDUCTED_STEPS.includes(e.step) && typeof e.dispatch === "boolean");
+      }
+    } catch {
+      entries = [];
+    }
+  } else {
+    try { fs.rmSync(file, { force: true }); } catch { }
+  }
+  const write = () => {
+    try {
+      ensureDir(path.dirname(file));
+      fs.writeFileSync(file, JSON.stringify({ schema: "mc/sprint-full/conducted-steps/v1", sprint: sprintId, steps: entries, updated_at: nowIso() }, null, 2) + "\n", "utf8");
+    } catch {
+    }
+  };
+  const movedReason = (from, to) =>
+    `the gauntlet review started on commit ${from} but HEAD moved to ${to} before it ended, so it is not counted as a review of either commit`;
+  return {
+    file,
+    resumed: !!opts.resume,
+    head() {
+      return headOf();
+    },
+    ran(step, dispatch) {
+      for (const e of entries) {
+        if (e.step !== step || !(e.dispatch === true || e.dispatch === !!dispatch)) continue;
+        if (step === "build" && e.outcome === "handed_off" && !buildLanded(e.head)) continue;
+        if (step === "gauntlet") {
+          if (e.moved_to !== undefined) {
+            process.stderr.write(`[full.js] ${movedReason(e.head, e.moved_to)}; conducting the gauntlet again.\n`);
+            continue;
+          }
+          const head = headOf();
+          if (!head || e.head !== head) continue;
+        }
+        return e;
+      }
+      return null;
+    },
+    record(step, dispatch, findings, startHead, extra) {
+      if (!CONDUCTED_STEPS.includes(step)) return;
+      const entry = { step, dispatch: !!dispatch, at: nowIso() };
+      if (step !== "gauntlet" && extra && typeof extra === "object") {
+        if (typeof extra.outcome === "string") entry.outcome = extra.outcome;
+        if (Array.isArray(extra.roles)) entry.roles = extra.roles;
+        if (typeof extra.head === "string") entry.head = extra.head;
+        if (extra.release_check && typeof extra.release_check === "object") entry.release_check = { release_id: extra.release_check.release_id || null, result: extra.release_check.result, reason: extra.release_check.reason || null, at: extra.release_check.at || null };
+      }
+      if (step === "gauntlet") {
+        const head = headOf();
+        if (!head || typeof startHead !== "string" || !startHead) return;
+        entry.head = startHead;
+        if (head !== startHead) {
+          entry.moved_to = head;
+          process.stderr.write(`[full.js] ${movedReason(startHead, head)}.\n`);
+          entries = entries.filter((e) => e.step !== step).concat([entry]);
+          write();
+          return;
+        }
+      }
+      const kept = (Array.isArray(findings) ? findings : []).filter((f) => f && typeof f.kind === "string");
+      if (kept.length) entry.findings = kept;
+      entries = entries.filter((e) => e.step !== step).concat([entry]);
+      write();
+    },
+  };
+}
+
+function cliArg(s) {
+  return /^[A-Za-z0-9_\-.,:/\\@%+=]+$/.test(s) ? s : `"${String(s).replace(/(["$`])/g, "\\$1")}"`;
+}
+
+function securityHandoffResumeCommand(sprintId, handoffFile) {
+  return `/sprint:full --sprint ${sprintId} --resume --security-handoff ${cliArg(path.resolve(handoffFile))}`;
 }
 
 function maybeConsultBeta(state, boundary, args) {
@@ -1165,6 +1598,25 @@ function phase3Execute(state) {
     ready.length === 0 &&
     inProgress.length === 0 &&
     (done.length > 0 || deferred.length > 0);
+  if (ready.length === 0 && inProgress.length > 0) {
+    state.timeline.push({
+      idx: 3,
+      phase: "execute",
+      duration_ms: 0,
+      exit_code: 1,
+      notes: `${inProgress.length} ticket(s) still in progress, none ready — halting until they are marked done`,
+    });
+    const markDone = (t) => `node scripts/sprint/ticket.js update --sprint ${state.sprintId} --id ${t} --status done --add-commit <sha>`;
+    const message = `Phase 3 (execute) found ${inProgress.length} ticket(s) still in progress for sprint ${state.sprintId}, none ready: ${inProgress.join(", ")}.`;
+    return {
+      ok: false,
+      halt_reason: "tickets_in_progress",
+      message,
+      next_human_action:
+        `${message} When its commits are on the sprint branch, mark each ticket done: ${inProgress.map(markDone).join(" ; ")} . ` +
+        `Then resume with /sprint:full --sprint ${state.sprintId} --resume.`,
+    };
+  }
   if (ready.length === 0 && !allTicketsAccountedFor) {
     state.timeline.push({
       idx: 3,
@@ -1264,18 +1716,28 @@ function findExistingStagingRelease(sprintId, target) {
   }
 }
 
-function workOnOriginMain(root = REPO_ROOT, sinceIso = null) {
-  const since = sinceIso ? new Date(sinceIso) : null;
-  if (!since || !Number.isFinite(since.getTime())) return false;
-  const revList = (...extra) => {
-    const r = spawnSync("git", ["-C", root, "rev-list", `--since=${since.toISOString()}`, "HEAD", ...extra], {
+function workOnOriginMain(root = REPO_ROOT, sinceIso = null, baseCommit = null) {
+  const git = (...argv) =>
+    spawnSync("git", ["-C", root, ...argv], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
     });
-    return r.status === 0 ? r.stdout.split(/\s+/).filter(Boolean) : null;
-  };
   try {
+    let range;
+    if (baseCommit) {
+      if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(String(baseCommit))) return false;
+      if (git("merge-base", "--is-ancestor", baseCommit, "HEAD").status !== 0) return false;
+      range = [`${baseCommit}..HEAD`];
+    } else {
+      const since = sinceIso ? new Date(sinceIso) : null;
+      if (!since || !Number.isFinite(since.getTime())) return false;
+      range = [`--since=${since.toISOString()}`, "HEAD"];
+    }
+    const revList = (...extra) => {
+      const r = git("rev-list", ...range, ...extra);
+      return r.status === 0 ? r.stdout.split(/\s+/).filter(Boolean) : null;
+    };
     const own = revList();
     if (!own || own.length === 0) return false;
     const notOnMain = revList("^origin/main");
@@ -1285,7 +1747,30 @@ function workOnOriginMain(root = REPO_ROOT, sinceIso = null) {
   }
 }
 
+function releaseRefusalReason(res) {
+  const text = portableReportText(`${res.stderr || ""}\n${res.stdout || ""}`);
+  const line = text.split(/\r?\n/).map((l) => l.trim()).find((l) => l) || `release.js check exited ${res.code}`;
+  return line.replace(/^\/sprint:release:\s*/, "").replace(/^refused\s*[—-]\s*/, "").replace(/\.$/, "");
+}
+
+function recordedCheckResult(releaseId) {
+  const record = readYamlMaybe(path.join(REPO_ROOT, PATHS.sprintReleases, `${releaseId}.yaml`));
+  if (record && record.last_check_result === "passed") return { result: "passed", reason: null };
+  const why = record ? record.last_check_reason || "the release record does not say it passed" : "the release record could not be read";
+  return { result: "incomplete", reason: portableReportText(String(why)) };
+}
+
+function runReleaseCheck(state, releaseId, run) {
+  const res = run("scripts/sprint/release.js", ["check", "--id", releaseId]);
+  const checked = res.code === 0 ? recordedCheckResult(releaseId) : { result: "refused", reason: releaseRefusalReason(res) };
+  state.releaseCheck = { release_id: releaseId, ...checked, at: nowIso() };
+  emit("sprint_full_release_check", { sprint_id: state.sprintId, release_id: releaseId, result: state.releaseCheck.result, reason: state.releaseCheck.reason });
+  return state.releaseCheck;
+}
+
 function phase4ReleasePrep(state, opts = {}) {
+  const run = typeof opts.runHelper === "function" ? opts.runHelper : runHelper;
+  const cp = typeof opts.checkpoint === "function" ? opts.checkpoint : checkpoint;
   state.currentPhase = "release-prep";
   mcEnv.setEnv("PHASE_ID", state.currentPhase);
   emit("sprint_full_phase_started", {
@@ -1328,7 +1813,8 @@ function phase4ReleasePrep(state, opts = {}) {
   }
 
   const onMain = typeof opts.onMain === "function" ? opts.onMain : workOnOriginMain;
-  if (onMain(REPO_ROOT, currentForCheck.created_at)) {
+  if (onMain(REPO_ROOT, currentForCheck.created_at, currentForCheck.base_commit)) {
+    state.releaseCheck = { release_id: null, result: "not_needed", reason: "work already on origin/main, so there is no release record to check", at: nowIso() };
     const dur = Date.now() - startTs;
     state.timeline.push({
       idx: 4,
@@ -1346,7 +1832,7 @@ function phase4ReleasePrep(state, opts = {}) {
       auto_approvals_recorded: 0,
       notes: "skipped: work already on origin/main",
     });
-    checkpoint(state, "running", "Phase 5: retrospective", "work already on origin/main — release-prep skipped");
+    cp(state, "running", "Phase 5: retrospective", "work already on origin/main — release-prep skipped");
     return { ok: true, skipped: true, reason: "on_main" };
   }
 
@@ -1367,6 +1853,7 @@ function phase4ReleasePrep(state, opts = {}) {
 
   const existingRelease = findExistingStagingRelease(state.sprintId, target);
   if (existingRelease) {
+    runReleaseCheck(state, existingRelease, run);
     emit("sprint_full_release_prep_resume_skip", {
       sprint_id: state.sprintId,
       release_id: existingRelease,
@@ -1380,7 +1867,7 @@ function phase4ReleasePrep(state, opts = {}) {
       duration_ms: dur,
       exit_code: 0,
       auto_approvals_recorded: 0,
-      notes: `resume: release record ${existingRelease} already prepared (target=${target}) — skipping`,
+      notes: `resume: release record ${existingRelease} already prepared (target=${target}) — skipping prepare; release check ${state.releaseCheck.result}`,
     });
     emit("sprint_full_phase_completed", {
       sprint_id: state.sprintId,
@@ -1390,7 +1877,7 @@ function phase4ReleasePrep(state, opts = {}) {
       auto_approvals_recorded: 0,
       notes: "skipped on resume (release record exists)",
     });
-    checkpoint(
+    cp(
       state,
       "running",
       "Phase 5: retrospective",
@@ -1402,7 +1889,7 @@ function phase4ReleasePrep(state, opts = {}) {
     return { ok: true, skipped: true };
   }
 
-  const prepRes = runHelper("scripts/sprint/release.js", [
+  const prepRes = run("scripts/sprint/release.js", [
     "prepare",
     "--title",
     state.sprintTitle || `Sprint ${state.sprintId}`,
@@ -1429,6 +1916,13 @@ function phase4ReleasePrep(state, opts = {}) {
       message: `release.js prepare exited ${prepRes.code}.\nstderr: ${prepRes.stderr}`,
     };
   }
+  const preparedIds = [...String(prepRes.stdout || "").matchAll(/^release prepared:[ \t]*(RL-\d{8}-\d{3,4})[ \t]*\r?$/gm)];
+  const releaseId = preparedIds.length ? preparedIds[preparedIds.length - 1][1] : findExistingStagingRelease(state.sprintId, target);
+  if (releaseId) {
+    runReleaseCheck(state, releaseId, run);
+  } else {
+    state.releaseCheck = { release_id: null, result: "refused", reason: "release.js prepare did not report a release id, so there was nothing to check", at: nowIso() };
+  }
 
   const dur = Date.now() - startTs;
   state.timeline.push({
@@ -1437,7 +1931,7 @@ function phase4ReleasePrep(state, opts = {}) {
     duration_ms: dur,
     exit_code: 0,
     auto_approvals_recorded: 0,
-    notes: `prepared for target=${target}; deploy is operator-invoked`,
+    notes: `prepared for target=${target}; release check ${state.releaseCheck.result}${state.releaseCheck.reason ? ` (${state.releaseCheck.reason})` : ""}; deploy is operator-invoked`,
   });
   emit("sprint_full_phase_completed", {
     sprint_id: state.sprintId,
@@ -1446,11 +1940,11 @@ function phase4ReleasePrep(state, opts = {}) {
     helper_exit_code: 0,
     auto_approvals_recorded: 0,
   });
-  checkpoint(
+  cp(
     state,
     "running",
     "Phase 5: retrospective",
-    `Release prepared (target=${target})`,
+    `Release prepared (target=${target}); release check ${state.releaseCheck.result}`,
   );
   return { ok: true };
 }
@@ -1496,6 +1990,14 @@ function phase5Retro(state) {
     "--no-synth",
   ]);
   state.cost.add("retro");
+  try {
+    const retroText = res.code === 0 ? fs.readFileSync(path.join(SPRINT.history, state.sprintId, "retro.md"), "utf8") : null;
+    state.retro = retroText === null
+      ? { written: false, skeleton: false, detail: `the retrospective exited ${res.code}` }
+      : { written: true, skeleton: retroText.includes("<TO FILL>") };
+  } catch {
+    state.retro = { written: false, skeleton: false, detail: "no retro.md on disk" };
+  }
   const dur = Date.now() - startTs;
   state.timeline.push({
     idx: 5,
@@ -1517,16 +2019,296 @@ function phase5Retro(state) {
   return { ok: true };
 }
 
+function runPhaseLoop(state, args, deps) {
+  const sprintId = state.sprintId;
+  const phaseFns = deps.phaseFns;
+  const pendingIdx = Number.isInteger(deps.pendingIdx) ? deps.pendingIdx : -1;
+  const io = {
+    writeHaltReport,
+    checkpoint,
+    heartbeat: (id, patch) => heartbeat.emit(id, patch),
+    ...(deps.io || {}),
+  };
+  const conducted = conductedStepsLedger(sprintId, { resume: !!args.resume, file: deps.conductedFile, head: deps.head });
+
+  const clearedBoundaries = args.resume ? readClearedBetaBoundaries(sprintId) : [];
+
+  for (let i = 0; i < phaseFns.length; i++) {
+    const boundary = `before_${PHASES[i]}`;
+    const alreadyCleared =
+      args.resume && clearedBoundaries.includes(boundary);
+    const beforePending = args.resume && pendingIdx !== -1 && i < pendingIdx;
+    const answersEscalation =
+      args.pendingPhase === boundary && !!args.betaVerdict && readEscalatedBoundaries(sprintId).includes(boundary);
+    if ((alreadyCleared || beforePending) && !answersEscalation) {
+    } else {
+      const consult = maybeConsultBeta(state, boundary, args);
+      if (!consult.ok) {
+        state.halts.push({
+          phase: state.currentPhase,
+          halt_reason: consult.halt_reason,
+          resume_command:
+            consult.resume_command || `/sprint:full --sprint ${sprintId} --resume`,
+        });
+        state.outcome = `halted:${consult.halt_reason}`;
+        io.heartbeat(sprintId, { phase: state.currentPhase, status: "halted", reason: consult.halt_reason });
+        const haltPath = io.writeHaltReport(state, consult);
+        process.stderr.write(
+          `/sprint:full halted (${consult.halt_reason}). See ${haltPath}\n`,
+        );
+        io.checkpoint(
+          state,
+          "halted",
+          consult.message || "halt",
+          `halt_reason=${consult.halt_reason}`,
+        );
+        return 1;
+      }
+      if (consult.verdict) {
+        recordClearedBetaBoundary(sprintId, boundary, consult.verdict);
+        clearedBoundaries.push(boundary);
+      }
+    }
+    io.heartbeat(sprintId, { phase: PHASES[i], status: "running" });
+    const result = phaseFns[i]();
+    if (!result.ok) {
+      state.halts.push({
+        phase: state.currentPhase,
+        halt_reason: result.halt_reason,
+        resume_command: `/sprint:full --sprint ${sprintId} --resume`,
+      });
+      state.outcome = `halted:${result.halt_reason}`;
+      io.heartbeat(sprintId, { phase: state.currentPhase, status: "halted", reason: result.halt_reason });
+      const haltPath = io.writeHaltReport(state, result);
+      process.stderr.write(
+        `/sprint:full halted (${result.halt_reason}). See ${haltPath}\n`,
+      );
+      io.checkpoint(
+        state,
+        "halted",
+        result.message || "halt",
+        `halt_reason=${result.halt_reason}`,
+      );
+      return 1;
+    }
+    const consultResult = emitPhaseConsults(sprintId, PHASES[i], { epsilon: state.epsilon, epsilonDispatch: state.epsilonDispatch, gauntletPackage: state.gauntletPackage, securityHandoff: state.securityHandoff, conducted, releaseCheck: state.releaseCheck || null });
+    if (consultResult && consultResult.ok === false) {
+      const resumeCommand = consultResult.resume_command || `/sprint:full --sprint ${sprintId} --resume`;
+      state.halts.push({
+        phase: state.currentPhase,
+        halt_reason: consultResult.halt_reason,
+        resume_command: resumeCommand,
+      });
+      state.outcome = `halted:${consultResult.halt_reason}`;
+      io.heartbeat(sprintId, { phase: state.currentPhase, status: "halted", reason: consultResult.halt_reason });
+      const offTree = SECURITY_HUNTER_HALTS.includes(consultResult.halt_reason) ? offTreeHaltDir(sprintId) : null;
+      const haltPath = offTree ? io.writeHaltReport(state, consultResult, offTree) : io.writeHaltReport(state, consultResult);
+      process.stderr.write(
+        `/sprint:full halted (${consultResult.halt_reason}). See ${haltPath}\n`,
+      );
+      io.checkpoint(
+        state,
+        "halted",
+        consultResult.message || "halt",
+        `halt_reason=${consultResult.halt_reason}`,
+        resumeCommand,
+        ...(offTree ? [offTree] : []),
+      );
+      return 1;
+    }
+    if (consultResult && Array.isArray(consultResult.findings) && consultResult.findings.length) {
+      state.findings = [...(Array.isArray(state.findings) ? state.findings : []), ...consultResult.findings];
+    }
+  }
+
+  return 0;
+}
+
+function laneBranchRef(root, ref) {
+  if (!ref || String(ref).startsWith("-") || /^(HEAD|@)$/i.test(String(ref))) return null;
+  const r = spawnSync("git", ["-C", root, "rev-parse", "--symbolic-full-name", String(ref)], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
+  });
+  const full = r.status === 0 ? r.stdout.trim() : "";
+  if (!/^refs\/(heads|remotes)\/\S+$/.test(full)) return null;
+  if (/^refs\/heads\/(main|master)$|^refs\/remotes\/[^/]+\/(main|master|HEAD)$/.test(full)) return null;
+  return full;
+}
+
+function closeOnMainProof(root, { sha, branch = null, recordedBranches = [], evidence = null }) {
+  const git = (...argv) =>
+    spawnSync("git", ["-C", root, ...argv], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    });
+  const refuse = (reason, message) => ({ ok: false, reason, message });
+
+  if (!/^[0-9a-f]{7,64}$/i.test(String(sha))) {
+    return refuse("sha_unresolved", `'${sha}' is not a commit id.`);
+  }
+  const parsed = git("rev-parse", "--verify", "--quiet", `${sha}^{commit}`);
+  if (parsed.status !== 0) return refuse("sha_unresolved", `commit '${sha}' does not resolve in ${root}.`);
+  const commit = parsed.stdout.trim();
+  if (git("merge-base", "--is-ancestor", commit, "origin/main").status !== 0) {
+    return refuse("not_on_origin_main", `commit ${commit} is not reachable from origin/main (run \`git fetch origin\` first if it landed recently).`);
+  }
+
+  const lanes = new Map();
+  let named = null;
+  if (branch !== null) {
+    const full = laneBranchRef(root, branch);
+    if (!full) return refuse("branch_unusable", `--branch '${branch}' is not a lane branch that resolves here (the main line, HEAD, tags and commit ids do not count).`);
+    lanes.set(full, branch);
+    named = branch;
+  }
+  for (const recorded of recordedBranches) {
+    const full = laneBranchRef(root, recorded);
+    if (!full) continue;
+    if (!lanes.has(full)) lanes.set(full, recorded);
+    if (named === null) named = recorded;
+  }
+  let plusCount = null;
+  for (const [full, name] of lanes) {
+    const cherry = git("cherry", "origin/main", full);
+    if (cherry.status !== 0) return refuse("cherry_failed", `git cherry origin/main ${name} failed.`);
+    const missing = cherry.stdout.split(/\r?\n/).filter((l) => l.startsWith("+")).length;
+    if (missing > 0) return refuse("branch_not_on_main", `${missing} commit(s) on branch '${name}' are not on origin/main.`);
+    plusCount = 0;
+  }
+
+  let evidencePath = null;
+  let evidenceSha256 = null;
+  if (evidence !== null) {
+    const abs = path.resolve(evidence || ".");
+    let bytes;
+    try {
+      bytes = fs.readFileSync(abs);
+    } catch {
+      return refuse("evidence_unreadable", `--evidence '${evidence}' is not a readable file.`);
+    }
+    evidenceSha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+    const rel = path.relative(root, abs);
+    evidencePath = (rel.startsWith("..") || path.isAbsolute(rel) ? abs : rel).replace(/\\/g, "/");
+  }
+  if (lanes.size === 0 && evidencePath === null) {
+    return refuse("no_branch_or_evidence", "no lane branch is recorded or named: pass --branch <ref>, or --evidence <path> naming the lane's done or landing record.");
+  }
+  return { ok: true, sha: commit, branch: named, evidencePath, evidenceSha256, cherryPlusCount: plusCount };
+}
+
+function closeSprintOnMain(args) {
+  const sprintId = args.sprint;
+  if (!sprintId || !args.closeOnMain) {
+    process.stderr.write("Usage: full.js --close-on-main <sha> --sprint <id> (--branch <ref> | --evidence <path>)\n");
+    return 2;
+  }
+  const entry = SPRINT.entry(sprintId);
+  if (!entry) {
+    process.stderr.write(`unknown sprint: ${sprintId}. See ${SPRINT.activeRegistry} for the live set.\n`);
+    return 2;
+  }
+  if (SPRINT.CLOSED_STATUSES.has(entry.status)) {
+    process.stdout.write(`${sprintId} is already ${entry.status}; nothing written.\n`);
+    return 0;
+  }
+  if (args.allowMain && args.autonomy !== "aggressive") {
+    process.stderr.write("--allow-main requires --autonomy aggressive.\n");
+    return 2;
+  }
+  const presetResult = loadPreset(args.autonomy);
+  if (!presetResult.ok) {
+    process.stderr.write(presetResult.error + "\n");
+    return 2;
+  }
+  const bp = checkBranchProtection(args, presetResult.preset, sprintId);
+  if (!bp.ok) {
+    process.stderr.write(bp.message + "\n");
+    return 1;
+  }
+
+  const files = SPRINT.forSprint(sprintId);
+  const recordedBranches = [entry.lane, (readYamlMaybe(files.current) || {}).lane]
+    .filter((l) => l && l.type === "branch" && l.value)
+    .map((l) => l.value);
+  const proof = closeOnMainProof(REPO_ROOT, {
+    sha: args.closeOnMain,
+    branch: args.branch,
+    recordedBranches,
+    evidence: args.evidence,
+  });
+  if (!proof.ok) {
+    process.stderr.write(`close on main refused (${proof.reason}): ${proof.message}\n`);
+    return 1;
+  }
+
+  mcEnv.setEnv("SPRINT_ID", sprintId);
+  const progress = fs.existsSync(files.progress) ? readYamlMaybe(files.progress) : { sprint: sprintId };
+  if (!progress) {
+    process.stderr.write(`close on main refused (progress_unreadable): ${files.progress}\n`);
+    return 1;
+  }
+  const closedTs = nowIso();
+  writeYaml(files.progress, {
+    ...progress,
+    updated_at: closedTs,
+    stop_reason: null,
+    closed_on_main: {
+      sha: proof.sha,
+      branch: proof.branch,
+      evidence_path: proof.evidencePath,
+      evidence_sha256: proof.evidenceSha256,
+      cherry_plus_count: proof.cherryPlusCount,
+      closed_ts: closedTs,
+    },
+  });
+  emit("sprint_full_close_on_main", {
+    sprint_id: sprintId,
+    sha: proof.sha,
+    note: "closed on main",
+    from_status: entry.status,
+  });
+
+  const state = {
+    sprintId,
+    currentPhase: "boot",
+    preset: presetResult.preset,
+    cost: makeCostCounter(presetResult.preset.cost_estimate_threshold_usd, false, false),
+    timeline: [],
+  };
+  phase5Retro(state);
+  const status = SPRINT.statusOf(sprintId);
+  if (!SPRINT.CLOSED_STATUSES.has(status)) {
+    process.stderr.write(`close on main failed: the registry still reads '${status}' for ${sprintId}.\n`);
+    return 1;
+  }
+  state.currentPhase = "retrospective";
+  checkpoint(state, "completed", "Sprint closed: its work is on origin/main", `closed on main: ${proof.sha}`);
+  const retroExit = state.timeline[0].exit_code;
+  process.stdout.write(
+    `${sprintId} closed on main (${proof.sha}); registry status: ${status}` +
+      `${retroExit === 0 ? "" : `; the retrospective was not written (exit ${retroExit})`}.\n`,
+  );
+  return 0;
+}
+
 function main() {
   const args = parseArgs(process.argv);
   if (args.help) {
     printHelp();
     return 0;
   }
+  if (args.securityHandoffError) {
+    process.stderr.write(`${args.securityHandoffError}\n`);
+    return 2;
+  }
   if (args.gauntletPackageError) {
     process.stderr.write(`${args.gauntletPackageError}\n`);
     return 2;
   }
+  if (args.closeOnMain !== null) return closeSprintOnMain(args);
   if (!args.resume && (!args.request || args.request.length < 10)) {
     process.stderr.write(
       'Usage: /sprint:full "<request>" [...]\n\nRun with --help for full options.\n',
@@ -1546,6 +2328,12 @@ function main() {
   if ((args.betaVerdict || args.pendingPhase) && !args.resume) {
     process.stderr.write(
       "--beta-verdict / --pending-phase are resume-only. Re-run with --resume (and --sprint <id>).\n",
+    );
+    return 2;
+  }
+  if (args.securityHandoff && !args.resume) {
+    process.stderr.write(
+      "--security-handoff continues a halted run. Re-run with --resume (and --sprint <id>).\n",
     );
     return 2;
   }
@@ -1649,6 +2437,7 @@ function main() {
     epsilon: !!args.epsilon,
     epsilonDispatch: !!args.epsilonDispatch,
     gauntletPackage: args.gauntletPackage || "auto",
+    securityHandoff: args.securityHandoff || null,
   };
 
   const bp = checkBranchProtection(args, preset, sprintId);
@@ -1674,101 +2463,36 @@ function main() {
     });
   }
 
-  const clearedBoundaries = args.resume ? readClearedBetaBoundaries(sprintId) : [];
+  const code = runPhaseLoop(state, args, {
+    pendingIdx,
+    phaseFns: [
+      () => phase1Plan(state, args),
+      () => phase2Design(state),
+      () => phase3Execute(state),
+      () => phase4ReleasePrep(state),
+      () => phase5Retro(state),
+    ],
+  });
+  if (code !== 0) return code;
 
-  const phaseFns = [
-    () => phase1Plan(state, args),
-    () => phase2Design(state),
-    () => phase3Execute(state),
-    () => phase4ReleasePrep(state),
-    () => phase5Retro(state),
-  ];
+  return finishSprint(state);
+}
 
-  for (let i = 0; i < phaseFns.length; i++) {
-    const boundary = `before_${PHASES[i]}`;
-    const alreadyCleared =
-      args.resume && clearedBoundaries.includes(boundary);
-    const beforePending = args.resume && pendingIdx !== -1 && i < pendingIdx;
-    if (alreadyCleared || beforePending) {
-    } else {
-      const consult = maybeConsultBeta(state, boundary, args);
-      if (!consult.ok) {
-        state.halts.push({
-          phase: state.currentPhase,
-          halt_reason: consult.halt_reason,
-          resume_command:
-            consult.resume_command || `/sprint:full --sprint ${sprintId} --resume`,
-        });
-        state.outcome = `halted:${consult.halt_reason}`;
-        heartbeat.emit(sprintId, { phase: state.currentPhase, status: "halted", reason: consult.halt_reason });
-        const haltPath = writeHaltReport(state, consult);
-        process.stderr.write(
-          `/sprint:full halted (${consult.halt_reason}). See ${haltPath}\n`,
-        );
-        checkpoint(
-          state,
-          "halted",
-          consult.message || "halt",
-          `halt_reason=${consult.halt_reason}`,
-        );
-        return 1;
-      }
-      if (consult.verdict) {
-        recordClearedBetaBoundary(sprintId, boundary);
-        clearedBoundaries.push(boundary);
-      }
-    }
-    heartbeat.emit(sprintId, { phase: PHASES[i], status: "running" });
-    const result = phaseFns[i]();
-    if (!result.ok) {
-      state.halts.push({
-        phase: state.currentPhase,
-        halt_reason: result.halt_reason,
-        resume_command: `/sprint:full --sprint ${sprintId} --resume`,
-      });
-      state.outcome = `halted:${result.halt_reason}`;
-      heartbeat.emit(sprintId, { phase: state.currentPhase, status: "halted", reason: result.halt_reason });
-      const haltPath = writeHaltReport(state, result);
-      process.stderr.write(
-        `/sprint:full halted (${result.halt_reason}). See ${haltPath}\n`,
-      );
-      checkpoint(
-        state,
-        "halted",
-        result.message || "halt",
-        `halt_reason=${result.halt_reason}`,
-      );
-      return 1;
-    }
-    const consultResult = emitPhaseConsults(sprintId, PHASES[i], { epsilon: state.epsilon, epsilonDispatch: state.epsilonDispatch, gauntletPackage: state.gauntletPackage });
-    if (consultResult && consultResult.ok === false) {
-      state.halts.push({
-        phase: state.currentPhase,
-        halt_reason: consultResult.halt_reason,
-        resume_command: `/sprint:full --sprint ${sprintId} --resume`,
-      });
-      state.outcome = `halted:${consultResult.halt_reason}`;
-      heartbeat.emit(sprintId, { phase: state.currentPhase, status: "halted", reason: consultResult.halt_reason });
-      const haltPath = writeHaltReport(state, consultResult);
-      process.stderr.write(
-        `/sprint:full halted (${consultResult.halt_reason}). See ${haltPath}\n`,
-      );
-      checkpoint(
-        state,
-        "halted",
-        consultResult.message || "halt",
-        `halt_reason=${consultResult.halt_reason}`,
-      );
-      return 1;
-    }
-  }
-
-  state.outcome = "done";
-  heartbeat.emit(sprintId, { phase: "retro", status: "done" });
+function finishSprint(state, io = {}) {
+  const facts = closeFacts(state);
+  state.outcome = facts.outcome;
+  const status = facts.exit_code === 0 ? "done" : facts.exit_code === GAPS_EXIT ? "closed_with_gaps" : "halted";
+  heartbeat.emit(state.sprintId, { phase: "retro", status });
   const reportPath = writeFinalReport(state);
-  process.stdout.write(`/sprint:full done. Report: ${reportPath}\n`);
-  checkpoint(state, "completed", "Sprint pipeline complete", `Outcome=done`);
-  return 0;
+  const cp = typeof io.checkpoint === "function" ? io.checkpoint : checkpoint;
+  if (facts.exit_code === 0) {
+    process.stdout.write(`/sprint:full done. Report: ${reportPath}\n`);
+    cp(state, "completed", "Sprint pipeline complete", `Outcome=done`);
+  } else {
+    process.stdout.write(`/sprint:full closed with gaps:\n${facts.gaps.map((g) => `  - ${g}\n`).join("")}Report: ${reportPath}\n`);
+    cp(state, status, `Sprint closed with gaps: ${facts.gaps.join("; ")}`, `Outcome=closed with gaps`);
+  }
+  return facts.exit_code;
 }
 
 if (require.main === module) {
@@ -1787,10 +2511,16 @@ module.exports = {
   checkBranchProtection,
   writeHaltReport,
   writeFinalReport,
+  GAPS_EXIT,
+  recordGauntletTraces,
+  closeFacts,
+  finishSprint,
+  readHaltFiles,
   phase2Design,
   phase3Execute,
   phase4ReleasePrep,
   workOnOriginMain,
+  closeOnMainProof,
   findExistingStagingRelease,
   flipActiveSprintsStatusForRetro,
   maybeConsultBeta,
@@ -1799,6 +2529,12 @@ module.exports = {
   readClearedBetaBoundaries,
   recordClearedBetaBoundary,
   betaBoundariesPath,
+  conductedStepsLedger,
+  gitFilesChanged,
+  conductedStepsPath,
+  securityHandoffResumeCommand,
+  checkpointArgs,
+  runPhaseLoop,
   emitPhaseConsults,
   gauntletConductProblems,
   resolveGauntletDecision,

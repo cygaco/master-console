@@ -9,10 +9,11 @@ Preflight gate composed by `scripts/mc/preflight.js`. Closes failure-mode F-1 (c
 Walks the same canonical-discovery lookup path as `/mc:update` itself, in order:
 
 1. `<REPO_ROOT>/framework/releases/<v>/release.json`
-2. `../MC/framework/releases/<v>/release.json`
-3. `../mc/framework/releases/<v>/release.json`
-4. `<manifest.json#mc.source>/framework/releases/<v>/`
-5. `<framework-installed.json#source>/framework/releases/<v>/`
+2. `../master-console/framework/releases/<v>/release.json`
+3. `../MC/framework/releases/<v>/release.json` (older clone name)
+4. `../mc/framework/releases/<v>/release.json` (older clone name)
+5. `<manifest.json#mc.source>/framework/releases/<v>/`
+6. `<framework-installed.json#source>/framework/releases/<v>/`
 
 If found and `release.json` parses → `status: green` (evidence carries `resolvedAt`).
 

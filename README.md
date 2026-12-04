@@ -2,17 +2,47 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.3.1
-**Status:** Public beta, released 2026-11-28 ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.3.1))
+**Version:** 2.4.0
+**Status:** Public beta, released 2026-12-04 ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.4.0))
 **Skills:** 239 slash commands
 **Hooks:** 71 automated hooks
 **License:** [AGPL-3.0](LICENSE)
+
+## New in 2.4.0
+
+The first public release since 2.3.1; it includes the private releases 2.3.2, 2.3.3 and 2.3.4. Full notes: [CHANGELOG.md](CHANGELOG.md).
+- **Setup.** `/mc:setup` is a guided setup for a new project or one you already have: it asks before it writes, drafts the project brief from an existing project without adding an app to it, runs one of the project's own scripts only after showing you the whole command, shows which of Claude Code, Codex and Gemini are installed and signed in, and ends by introducing Beta, the second-opinion judge. A new install asks before it acts; `/mc:permissions` shows one screen to allow edits inside the project, git and the builder, or to take that back.
+- **Walk-away mode.** At switch-on you name the exact push, publish or deploy commands the run may make without asking; a step you did not name is not allowed (the guard refuses the forms it recognises), and the list ends at switch-off, a new session or after 24 hours.
+- **Your journal.** `/mc:journal off` stops the session journal's new entries while every safety check keeps working.
+- **Updates keep what is yours,** a project folder can be moved with its history and the move undone (`/portfolio:move`), and new guides cover cold outreach (written for the United States), community distribution, a staging copy, and checking that a release is really live.
+
+**Updating from the public 2.3.1:** the public copy cannot update an existing install; install 2.4.0 into a fresh folder. The new installer refuses to run over an older install before it writes anything.
+
+**How it was reviewed.** Of the 616 shipped files that changed since 2.3.1, 93 were read by three labs (GPT, Gemini and Claude) at the version this release ships and 434 more by at least one other lab. Read by three labs; the two-family floor printed fail on 3 of 7 packets in the second and last round, every fail by GPT; no finding was confirmed hold-class, each is a listed known issue; released on the operator's decision. The Gemini read proves a live, signed-in read, not which model served it. Six later reads of the files changed after that round found eight items we treated as hold-class, each fixed with a test that failed first; the last of those reads printed pass on the two-family floor. Every printed line and the known issues: [CHANGELOG.md](CHANGELOG.md).
+
+## New in 2.3.4
+
+A private patch release: `/mc:setup` is a guided setup for a new or an existing project, and the first session after an install offers it; the framework's hooks start `node` directly, with no shell (Claude Code 2.1.139 or later); the guard hooks refuse a network path; and the installer, the settings compile and the update take more care with your settings files. The three browser roles still keep a shell; a public release waits for that to be fixed.
+
+Before this release, a three-lab panel (GPT, Gemini and a Claude reader) read the 44 changed files that a scope rule, written before the count, marked as security-relevant; every finding it raised was either fixed and confirmed closed by the readers, or recorded as a known issue under our hold rules. Another 71 changed files were read once by a single non-Claude review, and 86 were not security-read. The panel's gating check never printed a clean pass: its last run failed on one item, a code comment about a leftover temporary file, which we recorded as a known issue rather than run a third fix round, and the Gemini reads were live and signed in, but their records cannot show which Gemini model answered, so the panel is not verified as three-lab. The guard that limits what the browser-driving review roles may run is not in this release; that gap is already in 2.3.3, and this release does not widen it.
+
+The counts are 44, 71 and 86; the file-by-file lists are kept with the private release record. Full notes: [CHANGELOG.md](CHANGELOG.md).
+
+## New in 2.3.3
+
+A private patch release: an update brings stale framework copies up to date, no longer garbles a file that is not UTF-8, leaves a settings file it cannot read as it is and stops tracking committed run logs every time; the session scorecard and memory pruning are more careful with your files; and the code reviewers can read but no longer run commands. The three browser roles still keep a shell; a public release waits for that to be fixed. Full notes: [CHANGELOG.md](CHANGELOG.md).
+
+## New in 2.3.2
+
+A private patch release: an update no longer deletes or overwrites a file you added or edited in the framework folder; it keeps yours and writes the new version beside it. A dry run changes nothing, and a rollback never undoes a later edit of yours. Run state or run logs your project committed no longer stop an update: it stops tracking them (they stay on disk) and lists each one, and an update from 0.2.0 or later never loses a staged version. Full notes: [CHANGELOG.md](CHANGELOG.md).
 
 ## New in 2.3.1
 
 A fix release for the update path: updating a product you have worked in (one that edited framework files or committed its `.mc/` folder) from 2.2.0 or 2.3.0 now applies instead of stopping, and your edits to framework files are kept. Full notes: [CHANGELOG.md](CHANGELOG.md).
 
 This public copy does not carry the release capsule that `scripts/mc/update.js` needs, so the update command does not run from it: it stops with `Capsule 2.3.1 missing release.json` and changes nothing. A fresh install from this copy gets 2.3.1.
+
+Running a newer copy's installer over an existing install of an older version does not update it either: the installer stops before it writes anything, names the folder's install record and the version it records, says that updating an existing install with the installer is not supported yet, and exits with code 2. Until the public copy can update an install, a new version is for new installs: install it into a fresh folder.
 
 ## New in 2.3.0
 
@@ -41,28 +71,52 @@ Master Console is for developers and small teams who already use [Claude Code](h
 - **Enforces** — every policy names an enforcer; `/scan:full` runs the whole suite.
 - **Remembers** — an events log, scored learnings and reasoning traces, stored in your project.
 
+## Your journal
+
+Nothing is sent to us: no telemetry. Master Console keeps a journal of your sessions in this project's folder; setup adds the journal's folders to this project's .gitignore. At session start a short recap goes to Claude so it can pick up where you left off. When you ask for a review or a second opinion, the parts it needs go to the AI tool doing it (Claude, or Codex or Gemini if you signed in to them). `/mc:journal off` turns the journal off for new entries (the safety checks keep working); then these stop: picking up where you left off, automatic session handoffs and recaps, event search, learning from your prompts, the retro reminder. For a new project, setup writes `"sessionClipboard": false` under `mc` in .claude/manifest.json, so the wrap is not copied to your clipboard; set it to true to have it copied.
+
 ## Maturity and platform limits
 
-- **Windows-first.** The installer is PowerShell (`install.ps1`); the hooks and scripts are Node.js. Other platforms are untested; a Node-based installer (`scripts/mc-setup.js`) exists but is not verified outside Windows.
-- **Prerequisites:** Claude Code, **Node.js 20 or newer** (`package.json` declares `engines.node >= 20`), Git, and PowerShell for `install.ps1`. Provider CLIs (OpenAI Codex, Antigravity) are optional; a missing CLI degrades to the fallback declared for that role.
+- **Tested on Windows.** The installer is Node.js (`scripts/mc-setup.js`); `install.ps1` runs the same Node installer. macOS and Linux are untested.
+- **Prerequisites:** **Claude Code 2.1.139 or later** (the hooks use a form older versions do not run), **Node.js 20 or newer** (`package.json` declares `engines.node >= 20`), Git (on Windows: Git for Windows). Provider CLIs (OpenAI Codex, Antigravity) are optional; a missing CLI degrades to the fallback declared for that role.
 - **Maturity:** version 2.3.1 is a public beta: actively developed, single maintainer. Known issues and their workarounds are pinned in [issue #1](https://github.com/cygaco/master-console/issues/1). Deprecated aliases from the pre-2.0.0 names are removed in 3.0.0.
 
 ## Five-minute path
 
-```powershell
-# 1. Clone the engine next to your project
-git clone https://github.com/cygaco/master-console.git
+Open a terminal in your project folder (any shell), then:
 
-# 2. Install it into your project (add -DryRun first to see the plan without writing)
-cd master-console
-.\install.ps1 -Target <your-project-dir>
-
-# 3. Open Claude Code in <your-project-dir> and check the install
-#    /mc:health      green / yellow / red per system, with plain-English fixes
-
-# 4. First useful workflow: run every check and get one health report
-#    /scan:full
 ```
+# 1. Clone the engine next to your project
+git clone https://github.com/cygaco/master-console.git ../master-console
+
+# 2. Install it into this project
+node ../master-console/scripts/mc-setup.js .
+```
+
+On Windows, `..\master-console\install.ps1 -Target <your-project-dir>` is a second option; it runs the same Node installer (add `-DryRun` to see the plan without writing).
+
+Then, in this order:
+
+1. Open Claude Code in this folder: start a new Claude Code session (run `claude` here). If it asks whether you trust this folder, say yes; hooks do not run until you do.
+2. Say yes when Claude offers the guided setup, or type /mc:setup. That offer in a new session has not yet been seen in a real interactive session, so don't wait for it: /mc:setup always starts the setup.
+3. When the setup ends it gives you two lines to type: /mode:sprint --turbo, then /sprint:full `"<what to build first>"`.
+
+/mc:health stays available as the optional full check.
+
+- Desktop app: In the desktop app, click New session (same folder) and type /mc:setup.
+- No need to quit the app; a new session is enough. Quit and reopen only after installing Node.js or Git.
+
+### No terminal? Use the Claude desktop app
+
+In the Claude desktop app, open the Code tab, choose Local, then Open folder, and pick your project. First check that Node.js 20 or newer and Git (on Windows: Git for Windows) are installed here. Then paste this:
+
+```text
+Set up Master Console in this folder for me. First check that Node.js 20 or newer and Git (on Windows: Git for Windows) are installed here; if either is missing, stop and tell me in plain words what to install. Then run git clone https://github.com/cygaco/master-console.git ../master-console and then, from this folder, node ../master-console/scripts/mc-setup.js . Show me in plain words what it did and the one thing I do next.
+```
+
+Claude clones the engine into a folder next to yours (`../master-console`) and runs the installer. Approve each command when asked, and stay in Manual permissions for this step (automatic mode may refuse downloading and running code). Then click New session (same folder) and type /mc:setup, the guided setup.
+
+What still needs more than Claude: Node.js and Git come from their official installers; Gemini reviews stay off until one interactive `agy` sign-in; the Claude command-line tool is needed later for builders, and Claude can install it with your approval. The desktop app path has not been checked end to end yet, including whether the hooks run there.
 
 Then read [USER_GUIDE.md](USER_GUIDE.md) for the daily rhythm. Details of each step are under [Quick start](#quick-start) below.
 
@@ -101,34 +155,31 @@ Around the agents:
 
 ### What you need
 
-1. **Claude Code** — the CLI from Anthropic
+1. **Claude Code** — the desktop app, the CLI or the VS Code extension (builders later need the `claude` command)
 2. **Node.js 20+** — the hooks and scripts are JavaScript (`package.json` declares `engines.node >= 20`)
 3. **Git** — for version control and builder isolation (builders work in worktrees)
 
 ### Install
 
-Open your project in your editor, then in a fresh terminal:
+Open a terminal in your project folder (any shell), then:
 
 ```
 # 1. Clone the engine next to your project
-git clone https://github.com/cygaco/master-console.git
+git clone https://github.com/cygaco/master-console.git ../master-console
 
 # 2. Run the installer from inside your project
-cd <your-project>
 node ../master-console/scripts/mc-setup.js .
-
-# 3. Start Claude Code in your project and finish setup
-/mc:setup     # completes any missing step: clone, install, CLAUDE.md merge, hooks
-/mc:tour      # guided introduction
 ```
 
-The PowerShell installer is equivalent: `..\master-console\install.ps1 -Target <your-project>` (add `-DryRun` to see the plan without writing). Both paths copy the agents, skills, hooks, schemas and templates enumerated in `.claude/framework-manifest.json`, detect your tech stack, write `.claude/manifest.json`, compile `.claude/settings.json`, and record an install snapshot so `/mc:update` can upgrade you later.
+Then: start a new Claude Code session in this folder (run `claude` here) and say yes if it asks whether you trust the folder; say yes to the guided setup when Claude offers it, or type /mc:setup. When the setup ends, type /mode:sprint --turbo, then /sprint:full "<what to build first>". In the desktop app, click New session (same folder) and type /mc:setup. /mc:health is the optional full check.
+
+On Windows, `..\master-console\install.ps1 -Target <your-project>` is a second option (add `-DryRun` to see the plan without writing). install.ps1 runs the same Node installer. Both copy the agents, skills, hooks, schemas and templates enumerated in `.claude/framework-manifest.json`, detect your tech stack, write `.claude/manifest.json`, compile `.claude/settings.json`, and record an install snapshot so `/mc:update` can upgrade you later.
 
 ### Optional: provider CLIs
 
 The role registry spreads roles across providers. Builders, fixers and the engineering leads run on Claude; the code-quality reviewers run on a different Claude model than the builders; Beta, the Product and Growth directors and leads, the ops analyst and the cabinet consult run on OpenAI through the Codex CLI; the security reviewer's Gemini lane and the research lead run through the Antigravity `agy` CLI. Dispatch is CLI-only — the engine never calls a provider API where a CLI exists.
 
-```powershell
+```
 # OpenAI — Beta, Product and Growth judgment, ops analyst
 npm i -g @openai/codex
 codex login
@@ -137,13 +188,13 @@ codex login
 # Install and authenticate per the Antigravity CLI setup; see ANTIGRAVITY.md.
 ```
 
-β and ε run on your Claude subscription by default; Codex and Gemini are optional add-ons, used when you are signed in to them. (The roles listed above as running on OpenAI or Gemini do so only when that tool is signed in; β's own teammate always runs on Claude, and its one-off consults use Codex, then Gemini, then Claude.) Every role has a list of models to try in order (the default preset, `.claude/agents/_org/presets/default.json`), and each list ends on Claude Opus 5.5, so a Claude-only setup runs every role. `/mc:health` shows which tools you are signed in to: it asks each tool's own status command (`claude auth status`, `codex login status`, and `agy models`, which contacts Gemini's own service to list its models); it reads no password or key files, and the engine itself calls no AI service to check. The answer is kept for 7 days; `/mc:health` refreshes it, so run it again after you sign in to or out of a tool. When the saved answer is missing or older than 7 days, a tool that is not installed is skipped and every installed tool is tried. Limits: which Claude models a given Claude plan offers is not something the engine can see, and Anthropic does not document per-plan access to Sonnet 5.5 (the builders' model); Fable models can bill to usage credits on some plans. The security panel is designed to refuse rather than review with a single lab, so without Codex or Gemini its sign-off stays blocked. Change a role's model with `/models:route` (your choice is kept in `.claude/manifest.json`, never in the shipped role files; `node scripts/dispatch.js set <role> --default` undoes it), or switch presets with `node scripts/dispatch/presets.js use <id>`. For a role that runs inside Claude Code, a pin chooses a tier (Opus, Sonnet, Haiku or Fable), not an exact version: Claude Code is told the tier when it starts the role. A pin that names the role's default model is still a pin; an entry that names only a provider is not. Full per-role chart: [AGENTS.md § Dispatch Topology](AGENTS.md).
+β and ε run on your Claude subscription by default; Codex and Gemini are optional add-ons, used when you are signed in to them. (The roles listed above as running on OpenAI or Gemini do so only when that tool is signed in; β's own teammate always runs on Claude, and its one-off consults use Codex, then Gemini, then Claude.) Every role has a list of models to try in order (the default preset, `.claude/agents/_org/presets/default.json`), and each list ends on Claude Opus 5.5, so a Claude-only setup runs every role. `/mc:health` shows which tools you are signed in to: it asks each tool's own status command (`claude auth status`, `codex login status`, and `agy models`, which contacts Gemini's own service to list its models); the engine itself calls no AI service to check. Its readiness check (`scripts/checks/dispatch-readiness.js`) opens the Codex and Gemini sign-in files only to see which kind of sign-in is there (a login or a metered key), and prints none of their contents. The answer is kept for 7 days; `/mc:health` refreshes it, so run it again after you sign in to or out of a tool. When the saved answer is missing or older than 7 days, a tool that is not installed is skipped and every installed tool is tried. Limits: which Claude models a given Claude plan offers is not something the engine can see, and Anthropic does not document per-plan access to Sonnet 5.5 (the builders' model); Fable models can bill to usage credits on some plans. The full security review needs Codex as well as Claude; the lighter one-pass review passes on its one lab (Gemini by default) and counts only as one lab's review, never as a multi-lab sign-off. Without Codex a full security review stays blocked rather than passing, unless the project's labelled Claude-only fallback is on (it is on for new installs) and Codex and Gemini are both signed out or not installed; with Gemini signed in but no Codex it stays blocked (see the known gaps below). Change a role's model with `/models:route` (your choice is kept in `.claude/manifest.json`, never in the shipped role files; `node scripts/dispatch.js set <role> --default` undoes it), or switch presets with `node scripts/dispatch/presets.js use <id>`. For a role that runs inside Claude Code, a pin chooses a tier (Opus, Sonnet, Haiku or Fable), not an exact version: Claude Code is told the tier when it starts the role. A pin that names the role's default model is still a pin; an entry that names only a provider is not. Full per-role chart: [AGENTS.md § Dispatch Topology](AGENTS.md).
 
 Known gaps in this release:
 - A saved "signed out" answer (`.claude/runtime/model-signin.json`) is used without a live re-check, so anything that can already edit your project could forge it to move a role to a later model on its list; each move is recorded, and security-review roles refuse instead of moving.
-- The Claude-only security fallback cannot accept a real review yet, so without Codex or Gemini a security review stays blocked rather than passing.
-- A full security panel run does not pass its final check yet, so it ends blocked rather than passing; a fix is planned.
-- If you link skill folders into .claude/skills or .claude/commands, give each folder the same name as its skill; otherwise the guard may not recognise a risky linked skill.
+- The Claude-only security fallback is on for new installs; an existing project keeps whatever it has, and an update never changes it. To switch it on or off, set `mc.securityClaudeOnlyFallback` to `true` or `false` in `.claude/manifest.json`. With it on, a security review by Claude alone counts only when Codex and Gemini are both known to be signed out; a lab whose sign-in could not be read never counts as signed out, and the review stays held with one plain next step. A result that counts is labelled "reviewed by Claude only — no second lab", wherever it is shown. The security step has been driven by script as a gauntlet step, in a clone set up like an install with the other labs signed out, and returned its Claude-only label. A Claude-only project's sprint has been run once end to end with the setting on, in a throwaway install with Codex and Gemini not installed: a small change to a login check ran from plan to a close that said "done". Its security review ran on the full-panel tier, and with neither other lab present the labelled Claude-only result answered. What such a pass proves: "Passed on the conductor's saved copy of Claude reviewers' replies; the record binds the verdict to those bytes but cannot show the reviewer wrote them; no second lab read the change." One real full panel run on the main branch with both readers' selections compared side by side has NOT YET BEEN RUN. With the setting off, and without Codex or Gemini, a security review stays blocked rather than passing.
+- A real full security panel run has passed its final check, on one small change and before that check was later made stricter; no real full run has passed the stricter check yet. That pass met the two-lab minimum only: the three-lab rating stays blocked, because nothing proves which model Gemini served.
+- The guard reads a linked skill when the link sits directly in a skills or commands folder. For a link placed deeper, inside a subfolder of .claude/commands, name its folders and files after the skills, or the guard may not recognise a risky one. A broken, looping, oversized or unreadable link directly in those folders makes the guard refuse any skill it finds no readable file for, built-in ones included, until you repair or remove the link.
 
 ### Verify
 

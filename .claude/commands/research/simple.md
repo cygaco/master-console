@@ -26,7 +26,7 @@ Generate a `topic-slug` from the input (lowercase, hyphenated, max 40 chars). Ex
 **Resolve the output base from `paths.research`** (never hardcode):
 
 ```bash
-RESEARCH_BASE=$(node -e "console.log(JSON.parse(require('fs').readFileSync('.claude/paths.json','utf8')).research)")
+RESEARCH_BASE=$(node scripts/paths/get.js research)
 OUTDIR="$RESEARCH_BASE/{topic-slug}"
 mkdir -p "$OUTDIR"
 ```

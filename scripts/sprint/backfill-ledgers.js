@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 
+require("./project-root").requireProjectRoot();
 const { PROJECT, PATHS } = require("../hooks/lib/paths");
 const ledger = require("./ledger");
 const { readYamlMaybe } = require("./fs");

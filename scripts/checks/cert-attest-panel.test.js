@@ -6,9 +6,11 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 mcEnv.setEnv("ATTEST_SECRET_FILE", path.join(os.tmpdir(), `attest-secret-panel-test-${process.pid}-${Date.now()}`));
-const { attestLane, attestPanelRun, readLedgerRecords } = require("./cert-attest");
-const { signRecord } = require("../dispatch/attest-signing");
-const { hunterBindingDigest } = require("../dispatch/provenance-verifier");
+const certAttest = require("./cert-attest");
+const { readLedgerRecords } = certAttest;
+const { signRecord, verifyRecord } = require("../dispatch/attest-signing");
+const pv = require("../dispatch/provenance-verifier");
+const { hunterBindingDigest } = pv;
 const crypto = require("crypto");
 const sha = (x) => crypto.createHash("sha256").update(x).digest("hex");
 const PACKET = sha("review-packet-bytes");
@@ -30,13 +32,35 @@ const SHA = "abc1234";
 
 const T0 = Date.parse("2000-01-01T12:00:00.000Z");
 const at = (ms) => new Date(T0 + ms).toISOString();
-const rec = (o) => { const r = { sprint_id: S, run_id: R, panel_run_id: R, code_sha: SHA, ok: true, fallback: false, ...o }; r.attest_sig = signRecord(r); return r; };
+let idSeq = 0;
+const rec = (o) => { const r = { dispatch_id: `d-rec-${(0x10000000 + ++idSeq).toString(16)}`, sprint_id: S, run_id: R, panel_run_id: R, code_sha: SHA, ok: true, fallback: false, ...o }; r.attest_sig = signRecord(r); return r; };
 const reSign = (r) => { const { attest_sig, ...rest } = r; return { ...rest, attest_sig: signRecord(rest) }; };
-const gptOk = rec({ role: "security-reviewer", provider: "openai", tool_id: "codex", shape: "subprocess-cross-provider", output_digest: "d-gpt", cmdline_checksum: "c-gpt", started_at: at(0), prompt_digest: "sha256:" + PACKET.slice(0, 32), packet_sha256: PACKET });
-const agyOk = rec({ role: "security-reviewer", provider: "antigravity", tool_id: "agy", shape: "subprocess-cross-provider", output_digest: "d-agy", cmdline_checksum: "c-agy" });
+const gptOk = rec({ dispatch_id: "d-gpt-00000001", role: "security-reviewer", provider: "openai", tool_id: "codex", shape: "subprocess-cross-provider", output_digest: "d-gpt", cmdline_checksum: "c-gpt", started_at: at(0), prompt_digest: "sha256:" + PACKET.slice(0, 32), packet_sha256: PACKET, verdict: "pass" });
+const agyOk = rec({ dispatch_id: "d-agy-00000001", role: "security-reviewer", provider: "antigravity", tool_id: "agy", shape: "subprocess-cross-provider", output_digest: "d-agy", cmdline_checksum: "c-agy", started_at: at(0), packet_sha256: PACKET, verdict: "pass" });
 const hunterRec = (o = {}) => { const packet = o.packet_sha256 || PACKET; return rec({ role: "security_claude_hunter", provider: "claude", via: "epsilon-agent", shape: "in-process-agent", verdict: "pass", completed_at: at(-60000), evidence_sha: EVID, packet_sha256: packet, output_digest: hunterBindingDigest(packet, EVID), cmdline_checksum: "c-cl", ...o }); };
 const claudeHunterOk = hunterRec();
 const claudeFloorOk = rec({ role: "security-reviewer", provider: "claude", tool_id: "claude", shape: "subprocess-claude", output_digest: "d-fl", cmdline_checksum: "c-fl" });
+
+function startFor(records, runId = R, over = {}) {
+  const labs = (records || []).filter((r) => r && r.shape === "subprocess-cross-provider" && r.role === "security-reviewer" && typeof r.dispatch_id === "string");
+  const lanes = [...new Map(labs.map((r) => [r.dispatch_id, { dispatch_id: r.dispatch_id, provider: r.provider }])).values()];
+  const r = {
+    role: pv.PANEL_START_ROLE, shape: pv.PANEL_START_SHAPE, dispatch_id: "d-start-00000001", sprint_id: S, panel_run_id: runId, code_sha: SHA,
+    started_at: at(0), completed_at: at(0), packet_sha256: PACKET, panel_invocation_id: "pi-" + "5".repeat(32),
+    panel_lanes: lanes.length ? lanes : [{ dispatch_id: "d-gpt-unfired1", provider: "openai" }],
+    panel_hunter_dispatch_ids: pv.boundHunterRecordsFor(records, { panelRunId: runId, packetSha: PACKET, verify: verifyRecord }).map((h) => h.dispatch_id),
+    panel_outcome_dispatch_id: "d-out-00000001", ...over,
+  };
+  r.attest_sig = signRecord(r);
+  return r;
+}
+const withStart = (records, runId) => [startFor(records, runId || R), ...(records || [])];
+const attestPanelRun = (args) => certAttest.attestPanelRun({ ...args, records: withStart(args.records, args.runId) });
+const selectionOf = (records, opts = {}) => pv.selectPanelInvocation(records, { panelRunId: opts.runId, verify: verifyRecord, sprintId: opts.sprintId == null ? null : opts.sprintId });
+const attestLane = (lane, records, opts = {}) => {
+  const all = withStart(records, opts.runId);
+  return certAttest.attestLane(lane, all, { ...opts, selection: selectionOf(all, opts) });
+};
 
 test("panel-3lab with a VALID signed agy record → BLOCKED (agy lane fail-closed at the panel reader)", () => {
   const out = attestPanelRun({ runId: R, sprintId: S, codeSha: SHA, profile: { name: "panel-3lab" }, lanes: [LANES.gpt, LANES.claude, LANES.agy], records: [gptOk, agyOk, claudeHunterOk] });
@@ -131,9 +155,16 @@ test("a CLI completion with only the unsigned prefix digest (no packet_sha256) a
   const prefixOnly = reSign(rest);
   assert.equal(attestLane(LANES.claude, [prefixOnly, claudeHunterOk], ctxAttest).attested, false);
 });
-test("every attesting CLI completion must carry the hunter's packet digest; one that differs holds", () => {
-  const other = rec({ ...gptOk, attest_sig: undefined, packet_sha256: sha("another packet"), tool_id: "codex2", provider: "openai2" });
-  assert.equal(attestLane(LANES.claude, [gptOk, other, claudeHunterOk], ctxAttest).attested, false);
+test("a named CLI completion of another packet than the start's is not counted, and a hunter must match the start's packet", () => {
+  const otherPacket = sha("another packet");
+  const other = rec({ ...gptOk, dispatch_id: "d-gpt-otherpkt", attest_sig: undefined, packet_sha256: otherPacket, tool_id: "codex2", provider: "openai2" });
+  const sel = selectionOf(withStart([gptOk, other, claudeHunterOk]), ctxAttest);
+  assert.deepEqual(sel.rejected.map((x) => x.dispatch_id), ["d-gpt-otherpkt"], "the other-packet record is rejected, never selected");
+  assert.match(sel.rejected[0].reason, /another packet/);
+  assert.deepEqual(sel.labRecords, [gptOk]);
+  const otherHunter = hunterRec({ packet_sha256: otherPacket });
+  assert.equal(attestLane(LANES.claude, [gptOk, other, otherHunter], ctxAttest).attested, false, "a hunter of the other packet never attests");
+  assert.equal(attestLane(LANES.claude, [other, otherHunter], ctxAttest).attested, false, "nor with only the other-packet lab beside it");
 });
 test("a same-run CLI row that is not on the security-reviewer contract is not used and does not block", () => {
   const stray = rec({ role: "other-role", provider: "openai", tool_id: "codex", shape: "subprocess-cross-provider", output_digest: "d-x", cmdline_checksum: "c-x", packet_sha256: sha("stray") });
@@ -142,20 +173,26 @@ test("a same-run CLI row that is not on the security-reviewer contract is not us
 
 const claudeLane = (records) => attestLane(LANES.claude, records, ctxAttest).attested;
 const HOUR = 60 * 60 * 1000;
-test("a hunter pass completed after the earliest CLI started_at does not attest", () => {
+test("a hunter pass completed after the runner start does not attest, whatever the lab records' own start times", () => {
   assert.equal(claudeLane([gptOk, hunterRec({ completed_at: at(1) })]), false);
-  const later = reSign({ ...gptOk, started_at: at(10 * 60000) });
-  assert.equal(claudeLane([later, gptOk, hunterRec({ completed_at: at(5 * 60000) })]), false, "the EARLIEST start bounds the window");
+  const later = rec({ ...gptOk, dispatch_id: "d-gpt-later001", attest_sig: undefined, started_at: at(10 * 60000) });
+  assert.equal(claudeLane([later, gptOk, hunterRec({ completed_at: at(5 * 60000) })]), false, "a later lab start does not extend the window");
   assert.equal(claudeLane([gptOk, later, hunterRec({ completed_at: at(5 * 60000) })]), false, "in either order");
+  assert.equal(claudeLane([gptOk, later, claudeHunterOk]), true, "control: a hunter inside the start's window attests beside both");
 });
 test("a hunter pass completed inside the window attests; both edges count, older does not", () => {
   for (const ms of [-1, 0, -HOUR]) assert.equal(claudeLane([gptOk, hunterRec({ completed_at: at(ms) })]), true, String(ms));
   assert.equal(claudeLane([gptOk, hunterRec({ completed_at: at(-HOUR - 1) })]), false);
 });
-test("an attesting CLI completion with no signed start time leaves no window: nothing attests", () => {
+test("a lab record with no readable start time is not counted; it neither empties nor moves the window", () => {
   const { attest_sig, started_at, ...rest } = gptOk;
-  assert.equal(claudeLane([reSign(rest), claudeHunterOk]), false);
-  assert.equal(claudeLane([gptOk, reSign({ ...rest, started_at: "not a time" }), claudeHunterOk]), false);
+  assert.equal(claudeLane([reSign(rest), claudeHunterOk]), false, "the only lab record is not counted, so no CLI lane attests the packet");
+  const unreadable = reSign({ ...rest, dispatch_id: "d-gpt-badtime1", started_at: "not a time" });
+  const noTime = reSign({ ...rest, dispatch_id: "d-gpt-notime01" });
+  for (const odd of [unreadable, noTime]) {
+    assert.equal(claudeLane([gptOk, odd, claudeHunterOk]), true, "the window is the start record's; an odd lab record leaves it as it was");
+    assert.deepEqual(selectionOf(withStart([gptOk, odd, claudeHunterOk]), ctxAttest).window, { sinceMs: T0 - HOUR, untilMs: T0 });
+  }
 });
 test("a signed hunter fail outside the window still holds a pass inside it", () => {
   assert.equal(claudeLane([gptOk, claudeHunterOk, hunterRec({ verdict: "fail", completed_at: at(HOUR) })]), false);
@@ -165,21 +202,82 @@ test("the gate and the attestation read one exported window length", () => {
 });
 
 const deadLab = (provider, tool_id) => rec({ role: "security-reviewer", provider, tool_id, shape: "subprocess-cross-provider", ok: false, output_digest: null, cmdline_checksum: "c", started_at: at(0), packet_sha256: PACKET });
-const claudeOnlyRun = () => [deadLab("openai", "codex"), deadLab("antigravity", "agy"), claudeHunterOk];
-const attestRun = (profile, lanes, records) => attestPanelRun({ runId: R, sprintId: S, codeSha: SHA, profile: { name: profile }, lanes, records });
-test("a Claude-only run never attests panel-2family or panel-3lab, and the report carries the claude-only label", () => {
+test("no caller can go around the selection: attestLane with none, a refused one, or another run's attests nothing", () => {
+  const records = withStart([gptOk, claudeHunterOk]);
+  const good = selectionOf(records, ctxAttest);
+  assert.equal(good.ok, true, good.reason);
+  for (const lane of [LANES.gpt, LANES.claude]) {
+    assert.equal(certAttest.attestLane(lane, records, { ...ctxAttest, selection: good }).attested, true, `control: ${lane.laneId} attests through the selection`);
+    for (const selection of [undefined, null, { ...good, ok: false, reason: "refused" }, selectionOf(records, { ...ctxAttest, runId: "other-run" }), { ...good, start: { ...good.start, attest_sig: "0".repeat(64) } }]) {
+      assert.equal(certAttest.attestLane(lane, records, { ...ctxAttest, selection }).attested, false, `${lane.laneId} without a usable selection`);
+    }
+    assert.equal(certAttest.attestLane(lane, records, { ...ctxAttest, runId: "other-run", selection: good }).attested, false, "a selection of another run");
+  }
+});
+test("a selection built by hand around a real start record attests nothing: attestLane takes only the one the records give", () => {
+  const records = withStart([gptOk, claudeHunterOk]);
+  const good = selectionOf(records, ctxAttest);
+  assert.equal(certAttest.attestLane(LANES.gpt, records, { ...ctxAttest, selection: good }).attested, true, "control");
+  const unnamed = rec({ ...gptOk, dispatch_id: "d-gpt-unnamed1", attest_sig: undefined });
+  const withUnnamed = [...records, unnamed];
+  const forged = [
+    { ...good, lanes: good.lanes.map((e) => ({ ...e, record: unnamed })) },
+    { ...good, lanes: [{ dispatch_id: unnamed.dispatch_id, provider: "openai", record: unnamed }] },
+    { ...good, hunter: { ...good.hunter, verdict: "pass" }, hunterRecord: good.hunterRecord, lanes: [] },
+  ];
+  for (const selection of forged) {
+    const out = certAttest.attestLane(LANES.gpt, withUnnamed, { ...ctxAttest, selection });
+    assert.equal(out.attested, false, "MUST-BLOCK: a hand-built selection attests no lane");
+    assert.match(out.reason, /not the one this run's own records give/);
+  }
+  const noHunter = selectionOf([startFor([gptOk]), gptOk], ctxAttest);
+  const handHunter = { ...noHunter, hunter: { verdict: "pass", record: claudeHunterOk, reason: "" }, hunterRecord: claudeHunterOk };
+  assert.equal(certAttest.attestLane(LANES.claude, [startFor([gptOk]), gptOk, claudeHunterOk], { ...ctxAttest, selection: handHunter }).attested, false, "MUST-BLOCK: a hunter decision put in by hand attests nothing");
+});
+const outcomeRec = (o = {}) => {
+  const r = {
+    dispatch_id: "d-out-00000001", sprint_id: S, panel_run_id: R, code_sha: SHA, role: pv.PANEL_OUTCOME_ROLE, shape: pv.PANEL_OUTCOME_SHAPE,
+    panel_invocation_id: "pi-" + "5".repeat(32), packet_sha256: PACKET, started_at: at(0), completed_at: at(5000), verdict: "pass",
+    hunter_dispatch_id: claudeHunterOk.dispatch_id, signin_snapshot: { claude: true, openai: false, antigravity: false }, ...o,
+  };
+  r.attest_sig = signRecord(r);
+  return r;
+};
+const projectWith = (mc) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "attest-optin-"));
+  fs.mkdirSync(path.join(root, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".claude", "manifest.json"), JSON.stringify(mc === undefined ? {} : { mc }));
+  return root;
+};
+const OPT_IN = projectWith({ securityClaudeOnlyFallback: true });
+const NO_OPT_IN = projectWith(undefined);
+const claudeOnlyRun = (extra = []) => [deadLab("openai", "codex"), deadLab("antigravity", "agy"), claudeHunterOk, ...extra];
+const attestRun = (profile, lanes, records, projectRoot = OPT_IN) => attestPanelRun({ runId: R, sprintId: S, codeSha: SHA, profile: { name: profile }, lanes, records, projectRoot });
+const CO_LABEL = "pass — reviewed by Claude only — no second lab";
+test("an accepted Claude-only run never attests panel-2family or panel-3lab; the report starts with its label", () => {
   for (const [profile, lanes] of [["panel-2family", [LANES.gpt, LANES.claude]], ["panel-3lab", [LANES.gpt, LANES.claude, LANES.agy]]]) {
-    const out = attestRun(profile, lanes, claudeOnlyRun());
+    const out = attestRun(profile, lanes, claudeOnlyRun([outcomeRec()]));
     assert.equal(out.ok, false, profile);
     assert.equal(out.lanes.some((l) => l.attested), false, "no lane of it attests, the Claude lane included");
     assert.equal(out.diversity, "claude-only", profile);
-    assert.match(out.reason, /reviewed by Claude only — no second lab/);
+    assert.ok(out.reason.startsWith(`${CO_LABEL};`), out.reason);
+    assert.match(out.reason, /this is not a multi-lab attestation/);
+    assert.deepStrictEqual(out.claude_only, { accepted: true, label: CO_LABEL, verdict: "pass", dispatch_id: "d-out-00000001" });
   }
 });
-test("the claude-only label comes from verified stamps only: not on a two-lab run, and no claim field changes it", () => {
-  assert.equal("diversity" in attestRun("panel-2family", [LANES.gpt, LANES.claude], [gptOk, claudeHunterOk]), false);
-  const claimed = attestRun("panel-2family", [LANES.gpt, LANES.claude], [...claudeOnlyRun(), { ...gptOk, attest_sig: "0".repeat(64), diversity: "multi-lab" }]);
-  assert.equal(claimed.diversity, "claude-only", "an unverifiable other-lab record does not remove the label");
+test("the claude-only label comes only from the judged outcome record, never from provider stamps", () => {
+  const noOutcome = attestRun("panel-2family", [LANES.gpt, LANES.claude], claudeOnlyRun());
+  assert.equal("diversity" in noOutcome, false);
+  assert.equal("claude_only" in noOutcome, false);
+  assert.ok(!/reviewed by Claude only/.test(noOutcome.reason), noOutcome.reason);
+  const off = attestRun("panel-2family", [LANES.gpt, LANES.claude], claudeOnlyRun([outcomeRec()]), NO_OPT_IN);
+  assert.equal("diversity" in off, false);
+  assert.equal(off.claude_only.accepted, false);
+  assert.match(off.claude_only.reason, /has not switched on the Claude-only fallback/);
+  for (const o of [{ ...outcomeRec(), attest_sig: "0".repeat(64) }, outcomeRec({ hunter_dispatch_id: "d-other" }), outcomeRec({ signin_snapshot: { claude: true, openai: true, antigravity: false } })]) {
+    assert.equal("diversity" in attestRun("panel-2family", [LANES.gpt, LANES.claude], claudeOnlyRun([o])), false);
+  }
+  assert.equal("diversity" in attestRun("panel-2family", [LANES.gpt, LANES.claude], [gptOk, claudeHunterOk]), false, "not on a two-lab run");
   const stray = attestRun("panel-2family", [LANES.gpt, LANES.claude], [hunterRec({ panel_run_id: "other-run" })]);
   assert.equal("diversity" in stray, false, "another run's records say nothing about this one");
 });
@@ -367,6 +465,49 @@ test("tampering a SIGNED field (role) after signing invalidates the signature �
   const tampered = { ...claudeHunterOk, role: "security-reviewer" };
   const out = attestLane(LANES.claude, [tampered], { runId: R, sprintId: S, codeSha: SHA, profileName: "panel-3lab" });
   assert.equal(out.attested, false, "a tampered signed field must break the signature and fail-closed");
+});
+
+const gptWith = (fields) => rec({ dispatch_id: "d-gpt-verdict1", role: "security-reviewer", provider: "openai", tool_id: "codex", shape: "subprocess-cross-provider", output_digest: "d-gpt", cmdline_checksum: "c-gpt", started_at: at(0), packet_sha256: PACKET, ...fields });
+const FLOOR = { runId: R, sprintId: S, codeSha: SHA, profile: { name: "panel-2family" }, lanes: [LANES.gpt, LANES.claude] };
+test("a run in which a counted lab said fail, error or blocked is refused, naming the lab and its verdict", () => {
+  for (const v of ["fail", "error", "blocked", "banana"]) {
+    const out = attestPanelRun({ ...FLOOR, records: [gptWith({ verdict: v }), claudeHunterOk] });
+    assert.equal(out.ok, false, v);
+    assert.ok(out.reason.includes(`the openai lab: the review ran and its verdict is "${v}"`), out.reason);
+    const lane = out.lanes.find((l) => l.laneId === "gpt");
+    assert.equal(lane.attested, false, v);
+    assert.ok(lane.reason.includes(`the openai lab: the review ran and its verdict is "${v}"`), lane.reason);
+  }
+  const hunterFailed = attestPanelRun({ ...FLOOR, records: [gptWith({ verdict: "pass" }), hunterRec({ verdict: "fail" })] });
+  assert.equal(hunterFailed.ok, false);
+  assert.ok(hunterFailed.reason.includes(`the claude lab's verdict is "fail"`), hunterFailed.reason);
+});
+test("a run whose counted labs all said pass or warn is attested", () => {
+  for (const v of ["pass", "warn"]) {
+    const out = attestPanelRun({ ...FLOOR, records: [gptWith({ verdict: v }), claudeHunterOk] });
+    assert.ok(out.ok, `${v}: ${out.reason}`);
+  }
+  assert.equal(attestLane(LANES.gpt, [gptWith({ verdict: "pass" })], ctxAttest).attested, true);
+});
+test("a counted lab whose record carries no verdict is refused, and says why", () => {
+  for (const [fields, why] of [
+    [{}, "the review ran; its verdict was not recorded"],
+    [{ verdict: null }, "the review ran but gave no verdict that could be read"],
+    [{ verdict: "" }, "the review ran but gave no verdict that could be read"],
+  ]) {
+    const out = attestPanelRun({ ...FLOOR, records: [gptWith(fields), claudeHunterOk] });
+    assert.equal(out.ok, false, JSON.stringify(fields));
+    assert.ok(out.reason.includes(`the openai lab: ${why}`), out.reason);
+    const lane = attestLane(LANES.gpt, [gptWith(fields)], ctxAttest);
+    assert.equal(lane.attested, false, JSON.stringify(fields));
+    assert.ok(lane.reason.includes(`the openai lab: ${why}`), lane.reason);
+  }
+});
+test("a counted lab the profile does not require still holds the run when it did not pass", () => {
+  const agyFailed = rec({ dispatch_id: "d-agy-verdict1", role: "security-reviewer", provider: "antigravity", tool_id: "agy", shape: "subprocess-cross-provider", output_digest: "d-agy", cmdline_checksum: "c-agy", started_at: at(0), packet_sha256: PACKET, verdict: "fail" });
+  const out = attestPanelRun({ ...FLOOR, records: [gptWith({ verdict: "pass" }), agyFailed, claudeHunterOk] });
+  assert.equal(out.ok, false);
+  assert.ok(out.reason.includes(`the antigravity lab: the review ran and its verdict is "fail"`), out.reason);
 });
 
 if (failures.length) {

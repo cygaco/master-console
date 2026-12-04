@@ -100,6 +100,11 @@ registry, now a **3-provider** chain. The pass count is enforced by `scripts/che
 4. security-reviewer  — checks each fix against the finding it answers (not the whole unit)
 ```
 
+Before step 2, run the change's tests and the git/npm commands yourself: the reviewer specs list no shell.
+The review packet carries the change itself. For the Claude pass also write a repo facts file
+(`git worktree list`, `git ls-files`, `npm audit --json` when a lockfile exists) and a test result file, and
+name them with the diff file in a `REVIEW INPUTS` block in its brief (shape: the reviewer's spec).
+
 The Lead does **not** proceed to step 3 without a step-2 FAIL. One review round per unit; a
 second round needs a product reason in one sentence, and two rounds is the ceiling. A unit
 still held after the ceiling is set aside with its finding's row; the rest of the pod lands.

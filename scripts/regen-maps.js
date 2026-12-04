@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { hookEntryText } = require("./hooks/lib/hook-entry");
 
 const PROJECT = path.resolve(__dirname, "..");
 const MAPS = path.join(PROJECT, ".claude", "project", "maps");
@@ -110,15 +111,14 @@ const allHookLib = fs.existsSync(path.join(PROJECT, "scripts", "hooks", "lib"))
 function collectRegisteredHooks() {
   const reg = new Set();
   function walk(node) {
+    if (typeof node === "string") {
+      const m = node.match(/scripts[\\/]+hooks[\\/]+([a-zA-Z0-9._-]+\.js)/);
+      if (m) reg.add(m[1]);
+      return;
+    }
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node)) return node.forEach(walk);
-    for (const k of Object.keys(node)) {
-      const v = node[k];
-      if (typeof v === "string") {
-        const m = v.match(/scripts[\\/]+hooks[\\/]+([a-zA-Z0-9._-]+\.js)/);
-        if (m) reg.add(m[1]);
-      } else walk(v);
-    }
+    for (const k of Object.keys(node)) walk(node[k]);
   }
   walk(settings);
   reg.add("pre-commit-steps-check.js");
@@ -380,7 +380,7 @@ function regenHooks() {
     for (const block of settings.hooks[eventName]) {
       const matcher = block.matcher || "";
       for (const h of block.hooks || []) {
-        const m = (h.command || "").match(
+        const m = hookEntryText(h).match(
           /scripts[\\/]+hooks[\\/]+([a-zA-Z0-9._-]+\.js)/,
         );
         if (m) wiring.push({ event: eventName, matcher, hook: m[1] });

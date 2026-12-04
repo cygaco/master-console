@@ -73,6 +73,10 @@ function getCap(provider, opts) {
   return 8;
 }
 
+function capFor(provider) {
+  return getCap(provider);
+}
+
 function makeLockPath(dir) {
   const ts = Date.now();
   const rnd = crypto.randomBytes(4).toString("hex");
@@ -276,6 +280,7 @@ module.exports = {
   pruneDeadLocks,
   pidAlive,
   DEFAULT_CAPS,
+  capFor,
   STALE_AFTER_MS,
   LOCK_ROOT,
 };

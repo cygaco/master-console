@@ -5,7 +5,7 @@ const mcEnv = require("./lib/mc-env");
 
 const fs = require("fs");
 const path = require("path");
-const { execSync } = require("child_process");
+const { execTool } = require("./lib/tool-path");
 
 const PROJECT_DIR = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const MANIFEST_PATH = path.join(
@@ -87,7 +87,7 @@ process.stdin.on("end", () => {
 
     let staged = [];
     try {
-      staged = execSync("git diff --cached --name-only", {
+      staged = execTool("git", ["diff", "--cached", "--name-only"], {
         cwd: PROJECT_DIR,
         encoding: "utf8",
       })

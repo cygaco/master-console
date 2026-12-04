@@ -3,6 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { PATHS } = require("./lib/paths");
 
 const PROJECT = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
 
@@ -34,7 +35,8 @@ function txId(role, feature, prompt) {
 }
 
 function txPath(id) {
-  return path.join(PROJECT, ".claude", "project", "builds", id, "transaction.json");
+  const buildsDir = (process.env.CLAUDE_PROJECT_DIR && PATHS.buildsDir) || path.join(PROJECT, ".claude", "project", "builds");
+  return path.join(buildsDir, id, "transaction.json");
 }
 
 function writeJson(file, data) {

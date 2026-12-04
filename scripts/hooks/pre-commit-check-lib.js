@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
-const { execFileSync } = require("child_process");
+const { execTool } = require("./lib/tool-path");
 const path = require("path");
 const checkLib = require("../dispatch/check-lib");
 const { TRANSPORT_SKIP_ALLOWED } = require("../dispatch/transport-skip-allowlist");
@@ -19,7 +19,7 @@ function isScannable(relPath) {
 }
 
 function git(root, args, input) {
-  return execFileSync("git", args, {
+  return execTool("git", args, {
     cwd: root,
     input,
     maxBuffer: GIT_MAX_BUFFER,

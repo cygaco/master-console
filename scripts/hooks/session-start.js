@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-const { execSync } = require("child_process");
+const { execTool } = require("./lib/tool-path");
 const fs = require("fs");
 const path = require("path");
 const { logEvent, query, RUNTIME_DIR } = require("./lib/logger");
@@ -58,13 +58,13 @@ process.stdin.on("end", () => {
     let branch = "unknown";
     let currentHead = "";
     try {
-      branch = execSync("git rev-parse --abbrev-ref HEAD", {
+      branch = execTool("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
       })
         .toString()
         .trim();
-      const status = execSync("git status --porcelain", {
+      const status = execTool("git", ["status", "--porcelain"], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
       })
@@ -75,7 +75,7 @@ process.stdin.on("end", () => {
         `Branch: ${branch}${uncommitted ? ` (${uncommitted} uncommitted)` : ""}`,
       );
 
-      currentHead = execSync("git rev-parse HEAD", {
+      currentHead = execTool("git", ["rev-parse", "HEAD"], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
       })
@@ -475,20 +475,11 @@ process.stdin.on("end", () => {
             ["unresolved", "error"].includes(r.status),
         );
         if (redRows.length > 0) {
-          const first = redRows[0];
           dispatchReadinessNudge =
-            "DISPATCH READINESS — " +
-            first.role +
-            " resolves to " +
-            (first.provider || "unknown provider") +
-            " but its CLI is not reachable; most roles fall back to Claude " +
-            "(loses diff-model coverage). " +
-            (first.provider === "openai"
-              ? "The sprint security panel needs Codex — without it the " +
-                "sign-off returns BLOCKED-INCONCLUSIVE (install + sign in to " +
-                "Codex before /sprint:full). "
-              : "The security panel's two-lab check is unaffected. ") +
-            "Run /mc:health for the full per-role verdict.";
+            "DISPATCH READINESS — the provider routing library could not load, so " +
+            redRows[0].role +
+            " resolves to no provider and the review runner cannot reach Codex or Gemini " +
+            "until Master Console is repaired. Run /mc:health.";
         }
       } catch {
       }
@@ -670,8 +661,18 @@ process.stdin.on("end", () => {
       if (dispatchReadinessNudge) {
         ctx += `\n${dispatchReadinessNudge}\n`;
       }
-      ctx +=
-        "Use this context to continue seamlessly. Do not ask the user to recap — you already have the state.";
+      if (
+        watchLines.length ||
+        teamInitDirective ||
+        handoffContext ||
+        liveStateContext ||
+        sleepContext ||
+        systemsNudge ||
+        teamMarkerWarning
+      ) {
+        ctx +=
+          "Use this context to continue seamlessly. Do not ask the user to recap — you already have the state.";
+      }
       const out = {
         hookSpecificOutput: {
           hookEventName: "SessionStart",

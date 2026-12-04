@@ -1,5 +1,6 @@
 "use strict";
 
+const { spawnTool } = require("../hooks/lib/tool-path");
 const crypto = require("crypto");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -18,7 +19,7 @@ function resolveTreeHash(ref, opts = {}) {
   if (typeof ref !== "string" || !ref) return null;
   const cwd = opts.gitRoot || PROJECT_ROOT;
   try {
-    const r = spawnSync("git", ["rev-parse", "--verify", `${ref}^{tree}`], {
+    const r = spawnTool("git", ["rev-parse", "--verify", `${ref}^{tree}`], {
       cwd,
       encoding: "utf8",
       windowsHide: true,
@@ -35,7 +36,7 @@ function resolveCommitSha(ref, opts = {}) {
   if (typeof ref !== "string" || !ref) return null;
   const cwd = opts.gitRoot || PROJECT_ROOT;
   try {
-    const r = spawnSync("git", ["rev-parse", "--verify", ref], { cwd, encoding: "utf8", windowsHide: true });
+    const r = spawnTool("git", ["rev-parse", "--verify", ref], { cwd, encoding: "utf8", windowsHide: true });
     if (!r || r.status !== 0) return null;
     const out = String(r.stdout || "").trim();
     return /^[0-9a-f]{7,40}$/i.test(out) ? out.toLowerCase() : null;
@@ -61,7 +62,7 @@ function defaultIsAncestor(base, candidate, opts = {}) {
   if (typeof base !== "string" || !base || typeof candidate !== "string" || !candidate) return false;
   const cwd = opts.gitRoot || PROJECT_ROOT;
   try {
-    const r = spawnSync("git", ["merge-base", "--is-ancestor", base, candidate], { cwd, encoding: "utf8", windowsHide: true });
+    const r = spawnTool("git", ["merge-base", "--is-ancestor", base, candidate], { cwd, encoding: "utf8", windowsHide: true });
     return !!r && r.status === 0;
   } catch {
     return false;
@@ -253,7 +254,7 @@ function commitIntegration(record, targetRef, opts = {}) {
     }
     const cwd = opts.gitRoot || PROJECT_ROOT;
     try {
-      const r = spawnSync("git", ["update-ref", targetRef, opts.newHead, opts.expectedHead], {
+      const r = spawnTool("git", ["update-ref", targetRef, opts.newHead, opts.expectedHead], {
         cwd,
         encoding: "utf8",
         windowsHide: true,

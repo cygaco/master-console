@@ -14,7 +14,7 @@
     "mainBranch": "main"
   },
   "mc": {
-    "version": "2.3.1",
+    "version": "2.4.0",
     "installed": true,
     "source": "self",
     "features": [

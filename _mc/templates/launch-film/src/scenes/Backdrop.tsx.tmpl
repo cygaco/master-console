@@ -1,0 +1,28 @@
+import type { CSSProperties, ReactNode } from "react";
+import { AbsoluteFill } from "remotion";
+import { FONT_FAMILY } from "../fonts";
+import { SAFE } from "../layout";
+import { COLORS } from "../theme";
+
+/** The shared background and safe area. */
+export const Backdrop = ({ children, style }: { children: ReactNode; style?: CSSProperties }) => (
+  <AbsoluteFill
+    style={{
+      backgroundColor: COLORS.background,
+      color: COLORS.text,
+      fontFamily: FONT_FAMILY,
+      padding: SAFE,
+      boxSizing: "border-box",
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "center",
+      justifyContent: "center",
+      textAlign: "center",
+      overflowWrap: "anywhere",
+      textWrap: "balance",
+      ...style,
+    }}
+  >
+    {children}
+  </AbsoluteFill>
+);

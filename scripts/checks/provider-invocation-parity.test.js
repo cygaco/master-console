@@ -32,13 +32,13 @@ test("codeShape derives usesStdin + prompt-flag + tool-id from buildProviderArgv
   assert.strictEqual(agy.promptFlag, "-p", "the prompt-flag is DERIVED from the argv (token before the prompt), not hardcoded");
 });
 
-test("F1: agy drift `agy [--model <model>]` (prompt on stdin) → RED", () => {
+test("agy drift `agy [--model <model>]` (prompt on stdin) → RED", () => {
   assert.deepStrictEqual(codes(cellWithProse("agy [--model <model>]", "prompt on stdin")), ["prompt_delivery_mismatch"]);
 });
-test("F1: agy with the stdin '-' + trailing parenthetical (prose after the code span) → RED", () => {
+test("agy with the stdin '-' + trailing parenthetical (prose after the code span) → RED", () => {
   assert.deepStrictEqual(codes(cellWithProse("agy --model <n> --print-timeout <d> -", "prompt on stdin")), ["prompt_delivery_mismatch"]);
 });
-test("F1: codex shown with -p (code is stdin) → RED", () => {
+test("codex shown with -p (code is stdin) → RED", () => {
   assert.deepStrictEqual(codes(fenced("codex exec --sandbox workspace-write -m <model> -p '<prompt>'")), ["prompt_delivery_mismatch"]);
 });
 test("INCOMPLETE: an agy invocation missing -p, or a codex invocation missing the trailing '-', → RED", () => {
@@ -58,7 +58,7 @@ test("correct shapes are GREEN: agy -p argv, codex trailing '-' stdin (fenced + 
   assert.deepStrictEqual(codes(cellWithProse("agy --model <name> --print-timeout <dur> -p '<prompt>'", "prompt on the -p argv value, NOT stdin")), []);
 });
 
-test("F2: codex invocation carrying --ask-for-approval (not in the real argv) → stale_flag", () => {
+test("codex invocation carrying --ask-for-approval (not in the real argv) → stale_flag", () => {
   assert.ok(codes(fenced("codex exec --sandbox workspace-write --ask-for-approval never -m <model> -")).includes("stale_flag"));
 });
 test("a bracketed-optional [-c …] flag is NOT asserted mandatory (no false stale_flag)", () => {

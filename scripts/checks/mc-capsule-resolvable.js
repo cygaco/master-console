@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("../hooks/lib/network-path");
 
 const START = Date.now();
 const NAME = "mc-capsule-resolvable";
@@ -16,7 +17,8 @@ const TARGET_ROOT = path.resolve(
   arg("--target") || process.env.CLAUDE_PROJECT_DIR || process.cwd(),
 );
 const VERSION = arg("--to");
-const SOURCE_ROOT = arg("--source") ? path.resolve(arg("--source")) : null;
+const NETWORK_SOURCE = isNetworkPath(arg("--source"));
+const SOURCE_ROOT = arg("--source") && !NETWORK_SOURCE ? path.resolve(arg("--source")) : null;
 
 function emit(result) {
   const out = {
@@ -45,6 +47,16 @@ if (!VERSION) {
     remediation: "node scripts/checks/mc-capsule-resolvable.js --to <v>",
     evidence: {},
   });
+}
+
+if (NETWORK_SOURCE) {
+  emit({ status: "red", reason: REFUSAL_MESSAGE("--source"), evidence: {} });
+}
+
+function refused(where) {
+  process.stderr.write(`${REFUSAL_MESSAGE(where)}
+`);
+  return null;
 }
 
 function compareSemverDir(a, b) {
@@ -77,6 +89,7 @@ function manifestSource() {
     const m = JSON.parse(fs.readFileSync(file, "utf8"));
     const src = m && m.mc && m.mc.source;
     if (!src) return null;
+    if (isNetworkPath(src)) return refused(".claude/manifest.json mc.source");
     if (/^https?:\/\//.test(src)) return null;
     return path.resolve(src);
   } catch {
@@ -90,6 +103,7 @@ function installedSource() {
   try {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
     if (!j || !j.source) return null;
+    if (isNetworkPath(j.source)) return refused(".claude/framework-installed.json source");
     if (/^https?:\/\//.test(j.source)) return null;
     let s = path.resolve(j.source);
     if (s.includes(`${path.sep}framework${path.sep}`)) {
@@ -105,6 +119,10 @@ function searchLocations() {
   const list = [];
   if (SOURCE_ROOT) list.push({ kind: "explicit-source", root: SOURCE_ROOT });
   list.push({ kind: "self", root: TARGET_ROOT });
+  list.push({
+    kind: "sibling-master-console",
+    root: path.resolve(TARGET_ROOT, "..", "master-console"),
+  });
   list.push({
     kind: "sibling-MC",
     root: path.resolve(TARGET_ROOT, "..", "MC"),

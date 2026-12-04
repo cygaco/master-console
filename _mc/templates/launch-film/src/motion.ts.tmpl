@@ -1,0 +1,22 @@
+// Small, gentle movements. Each one depends only on the frame number.
+import { interpolate } from "remotion";
+import { FPS } from "./theme";
+
+const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+const DURATION = Math.round(FPS * 0.4);
+
+export const fadeIn = (frame: number, delay = 0): number =>
+  interpolate(frame, [delay, delay + DURATION], [0, 1], clamp);
+
+export const fadeOut = (frame: number, end: number): number =>
+  interpolate(frame, [end - DURATION, end], [1, 0], clamp);
+
+/** Fade in while rising a few pixels. */
+export const slideUp = (frame: number, delay = 0, distance = 24) => ({
+  opacity: fadeIn(frame, delay),
+  transform: `translateY(${interpolate(fadeIn(frame, delay), [0, 1], [distance, 0], clamp)}px)`,
+});
+
+/** A slow push-in over the whole scene. Never more than 6%. */
+export const pushIn = (frame: number, duration: number, amount = 0.04): string =>
+  `scale(${interpolate(frame, [0, Math.max(1, duration - 1)], [1, 1 + Math.min(amount, 0.06)], clamp)})`;

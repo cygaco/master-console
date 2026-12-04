@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const SPRINT = require("./paths");
+const { toRepoRelative } = require("../hooks/lib/paths");
 
 let _loggerCache = null;
 function logger() {
@@ -424,7 +425,7 @@ function cmdRecord(argv) {
     sprint_id: f.sprint,
     phase: f.phase,
     artifact_id: f.artifact,
-    artifact_path: f["artifact-path"] || null,
+    artifact_path: f["artifact-path"] ? toRepoRelative(f["artifact-path"]) : null,
     model: f.model,
     model_class: klass,
     diff_reviewer: diffReviewer || null,
@@ -761,7 +762,7 @@ function recordTrace(opts) {
     sprint_id: opts.sprint,
     phase: opts.phase,
     artifact_id: opts.artifact_id,
-    artifact_path: opts.artifact_path || null,
+    artifact_path: opts.artifact_path ? toRepoRelative(opts.artifact_path) : null,
     model: opts.model,
     model_class: klass,
     diff_reviewer: diffReviewer || null,

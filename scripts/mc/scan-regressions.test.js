@@ -13,7 +13,7 @@ const WRAPPER = path.join(__dirname, "scan-regressions.js");
 const PLAIN_LINE = "the regression suite runs in the framework repository only; nothing to check in this project";
 const MISSING_LINE = "regression suite missing in the framework repo";
 
-const RESOLVER_FILES = ["mc/repo-role.js", "hooks/lib/mc-env.js", "hooks/lib/split-brain-core.js"];
+const RESOLVER_FILES = ["mc/repo-role.js", "hooks/lib/mc-env.js", "hooks/lib/split-brain-core.js", "hooks/lib/tool-path.js"];
 
 function writeFile(root, rel, body) {
   const p = path.join(root, ...rel.split("/"));

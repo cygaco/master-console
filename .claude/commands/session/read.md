@@ -15,7 +15,7 @@ Reads `.claude/project/events/events.jsonl (cat=inbox)` and displays all message
 
 ## Process
 
-1. Query inbox events: `node -e "const {query}=require('./scripts/hooks/lib/logger'); const msgs=query({cat:'inbox',since:Date.now()-86400000}); console.log(JSON.stringify(msgs))"`
+1. Query inbox events: `node scripts/events/record.js read --cat inbox --since-hours 24`
 2. Already filtered to last 24 hours by the query
 3. Display in reverse chronological order (newest first)
 4. For each message show: time, source session, message, files changed

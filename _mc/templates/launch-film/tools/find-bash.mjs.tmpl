@@ -1,0 +1,18 @@
+// Finds the bash that runs the .sh tools.
+import fs from "node:fs";
+import path from "node:path";
+
+// On Windows the first "bash" found can be the Linux subsystem's, which cannot run this
+// script against Windows tools, so look for Git Bash.
+export function findBash() {
+  if (process.platform !== "win32") return "bash";
+  const dirs = (process.env.PATH || "").split(path.delimiter).filter((d) => path.isAbsolute(d));
+  const candidates = [
+    ...dirs.filter((d) => fs.existsSync(path.join(d, "git.exe"))).map((d) => path.join(d, "..", "bin", "bash.exe")),
+    ...dirs.filter((d) => !/system32|windowsapps/i.test(d)).map((d) => path.join(d, "bash.exe")),
+    path.join(process.env.ProgramFiles || "C:\\Program Files", "Git", "bin", "bash.exe"),
+  ];
+  const found = candidates.find((c) => fs.existsSync(c));
+  if (!found) throw new Error("bash was not found. Install Git for Windows, which includes it.");
+  return found;
+}

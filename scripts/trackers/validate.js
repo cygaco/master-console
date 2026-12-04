@@ -3,9 +3,10 @@
 
 const fs = require("fs");
 const path = require("path");
+const { requireProjectRoot } = require("../sprint/project-root");
 
 const NAME = "trackers/validate";
-const ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
+let ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
 
 const TRACKER_ARCHIVE = "trackers/TRACKER-ARCHIVE.md";
 const ROADMAP_ARCHIVE = "trackers/ROADMAP-ARCHIVE.md";
@@ -1682,6 +1683,8 @@ function main() {
     selftest();
     return;
   }
+
+  ROOT = requireProjectRoot(NAME) || ROOT;
 
   let res;
   try {

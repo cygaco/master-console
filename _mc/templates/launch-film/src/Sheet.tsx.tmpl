@@ -1,0 +1,88 @@
+// One still picture with the middle frame of every scene, for review.
+import { AbsoluteFill, Sequence } from "remotion";
+import { FONT_FAMILY, useFonts } from "./fonts";
+import type { FilmInput } from "./inputs";
+import { MIN_FONT_SIZE, px } from "./layout";
+import { Scene } from "./scenes/Scene";
+import { COLORS, FPS, HEIGHT, WIDTH } from "./theme";
+import { sceneFrames } from "./timing";
+
+const GAP = px(24);
+const LINE = MIN_FONT_SIZE + px(16);
+
+export const sheetLayout = (count: number) => {
+  const columns = Math.ceil(Math.sqrt(count));
+  const rows = Math.ceil(count / columns);
+  // At least two columns wide, so a short film still gets a readable label.
+  const cellWidth = Math.floor((WIDTH - GAP * (Math.max(columns, 2) + 1)) / Math.max(columns, 2));
+  const cellHeight = Math.round((cellWidth * HEIGHT) / WIDTH);
+  // Narrow cells put the length on a second line.
+  const labelHeight = cellWidth < px(480) ? LINE * 2 : LINE;
+  return {
+    columns,
+    labelHeight,
+    cellWidth,
+    cellHeight,
+    width: WIDTH,
+    height: GAP + rows * (cellHeight + labelHeight + GAP),
+  };
+};
+
+export const Sheet = ({ film }: { film: FilmInput }) => {
+  const ready = useFonts(JSON.stringify(film.scenes) + "0123456789.s");
+  const frames = sceneFrames(film);
+  const { columns, cellWidth, cellHeight, labelHeight } = sheetLayout(film.scenes.length);
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#7a7a7a", fontFamily: FONT_FAMILY }}>
+      {ready
+        ? film.scenes.map((scene, i) => (
+            <div
+              key={i}
+              style={{
+                position: "absolute",
+                left: GAP + (i % columns) * (cellWidth + GAP),
+                top: GAP + Math.floor(i / columns) * (cellHeight + labelHeight + GAP),
+                width: cellWidth,
+              }}
+            >
+              <div style={{ position: "relative", width: cellWidth, height: cellHeight, overflow: "hidden" }}>
+                <div
+                  style={{
+                    position: "absolute",
+                    width: WIDTH,
+                    height: HEIGHT,
+                    transformOrigin: "top left",
+                    transform: `scale(${cellWidth / WIDTH})`,
+                    backgroundColor: COLORS.background,
+                  }}
+                >
+                  {/* Starting in the past shows the scene as it looks at its middle. */}
+                  <Sequence from={-Math.floor(frames[i] / 2)}>
+                    <Scene scene={scene} duration={frames[i]} />
+                  </Sequence>
+                </div>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  columnGap: px(16),
+                  height: labelHeight,
+                  lineHeight: `${LINE}px`,
+                  fontSize: MIN_FONT_SIZE,
+                  whiteSpace: "nowrap",
+                  color: "#000000",
+                }}
+              >
+                <span>
+                  {i + 1}. {scene.type}
+                </span>
+                <span>{(frames[i] / FPS).toFixed(1)} s</span>
+              </div>
+            </div>
+          ))
+        : null}
+    </AbsoluteFill>
+  );
+};

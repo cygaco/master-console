@@ -11,13 +11,16 @@ const NAME_OK = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,127}$/;
 const HEAD_BYTES = 16384;
 const FULL_BYTES = 262144;
 const ARGS_SHOWN = 300;
+const LINKED_ENTRIES = 2000;
+const LINKED_DEPTH = 8;
 
 const HOOK_ENTRY = Object.freeze({
   event: 'PreToolUse',
   matcher: 'Skill|SlashCommand',
   hooks: Object.freeze([Object.freeze({
     type: 'command',
-    command: 'node "$CLAUDE_PROJECT_DIR/scripts/hooks/plain-guard.js"',
+    command: 'node',
+    args: Object.freeze(['${CLAUDE_PROJECT_DIR}/scripts/hooks/plain-guard.js']),
     timeout: 10,
     onFailure: 'block',
   })]),
@@ -117,34 +120,45 @@ const looseName = (text) => { const m = String(text).match(/^name:[ \t]*["']?([^
 
 function candidates(root, want, home) {
   const found = [];
-  fromDirs(path.join(root, '.claude'), '', 'project', found);
-  fromDirs(path.join(home, '.claude'), '', 'user', found);
-  for (const p of pluginBases(root, home)) fromDirs(p.base, p.prefix, 'plugin', found);
-  const match = (n) => { const l = String(n || '').toLowerCase(); return Boolean(l) && (l === want || l.endsWith(`:${want}`)); };
+  for (const b of skillBases(root, home)) fromDirs(b.base, b.prefix, b.origin, found);
+  const match = matcher(want);
   const out = [];
   for (const f of found) {
-    const prefix = f.prefix ? `${f.prefix}:` : '';
-    const pathName = f.slug || prefix + f.dirName;
-    const byPath = match(pathName);
-    const head = readHead(f.file, HEAD_BYTES);
-    if (!head.ok) {
-      if (byPath) out.push({ names: [pathName], file: f.file, origin: f.origin, bad: head.why });
-      continue;
-    }
-    let parsed = parseStrict(head.text);
-    const fmName = parsed.ok ? parsed.fm.name : looseName(head.text);
-    const fullName = fmName ? prefix + fmName : null;
-    if (!byPath && !match(fullName)) continue;
-    const names = namesOf(f, fmName);
-    if (!parsed.ok && head.truncated) {
-      const full = readHead(f.file, FULL_BYTES);
-      if (!full.ok) { out.push({ names, file: f.file, origin: f.origin, bad: full.why }); continue; }
-      parsed = parseStrict(full.text);
-    }
-    if (!parsed.ok) { out.push({ names, file: f.file, origin: f.origin, bad: 'unparsable' }); continue; }
-    out.push({ names, file: f.file, origin: f.origin, fm: parsed.fm, body: parsed.body, flagged: parsed.flagged || [], values: parsed.values });
+    const { candidate } = readSkill(f, match);
+    if (candidate) out.push(candidate);
   }
   return out;
+}
+
+function readSkill(f, match) {
+  const prefix = f.prefix ? `${f.prefix}:` : '';
+  const pathName = f.slug || prefix + f.dirName;
+  const byPath = match(pathName);
+  const entry = (names, rest) => ({ candidate: { names, file: f.file, origin: f.origin, ...rest }, blind: Boolean(rest.bad) });
+  const head = readHead(f.file, HEAD_BYTES);
+  if (!head.ok) return byPath ? entry([pathName], { bad: head.why }) : { candidate: null, blind: true };
+  let parsed = parseStrict(head.text);
+  const fmName = parsed.ok ? parsed.fm.name : looseName(head.text);
+  const fullName = fmName ? prefix + fmName : null;
+  if (!byPath && !match(fullName)) return { candidate: null, blind: !parsed.ok };
+  const names = namesOf(f, fmName);
+  if (!parsed.ok && head.truncated) {
+    const full = readHead(f.file, FULL_BYTES);
+    if (!full.ok) return entry(names, { bad: full.why });
+    parsed = parseStrict(full.text);
+  }
+  if (!parsed.ok) return entry(names, { bad: 'unparsable' });
+  return entry(names, { fm: parsed.fm, body: parsed.body, flagged: parsed.flagged || [], values: parsed.values });
+}
+
+const matcher = (want) => (n) => { const l = String(n || '').toLowerCase(); return Boolean(l) && (l === want || l.endsWith(`:${want}`)); };
+
+function skillBases(root, home) {
+  return [
+    { base: path.join(root, '.claude'), prefix: '', origin: 'project' },
+    { base: path.join(home, '.claude'), prefix: '', origin: 'user' },
+    ...pluginBases(root, home).map((p) => ({ base: p.base, prefix: p.prefix, origin: 'plugin' })),
+  ];
 }
 
 const LINKED = Object.freeze({ kind: 'link', because: 'a skill folder or file on its path is a link, and the guard does not follow links' });
@@ -209,6 +223,85 @@ function hiddenOnPath(root, want, home) {
   return null;
 }
 
+function linkedSkills(root, want, home) {
+  const match = matcher(want);
+  const found = [];
+  let blind = null;
+  let left = LINKED_ENTRIES;
+  const cannot = (origin) => { blind = blind || origin; };
+
+  const readFile = (f) => {
+    let st = null;
+    try { st = fs.lstatSync(f.file); } catch { st = null; }
+    if (!st || !st.isFile() || st.size > FULL_BYTES) return cannot(f.origin);
+    const r = readSkill(f, match);
+    if (r.candidate) found.push(r.candidate);
+    if (r.blind) cannot(f.origin);
+  };
+
+  const eachEntry = (dir, origin, visit) => {
+    let handle = null;
+    try {
+      handle = fs.opendirSync(dir);
+      for (let e = handle.readSync(); e; e = handle.readSync()) {
+        if (left <= 0) return cannot(origin);
+        left -= 1;
+        visit(e);
+      }
+    } catch {
+      cannot(origin);
+    } finally {
+      if (handle) { try { handle.closeSync(); } catch { } }
+    }
+  };
+
+  const skillFolder = (dir, name, { prefix, origin }) => eachEntry(dir, origin, (e) => {
+    if (e.name.toLowerCase() === 'skill.md') readFile({ slug: null, dirName: name, prefix, file: path.join(dir, e.name), origin });
+  });
+
+  const commandFolder = (dir, rel, place) => eachEntry(dir, place.origin, (e) => {
+    if (e.name.startsWith('.')) return;
+    const p = path.join(dir, e.name);
+    if (e.isSymbolicLink()) cannot(place.origin);
+    else if (e.isDirectory()) {
+      if (rel.length >= LINKED_DEPTH) cannot(place.origin);
+      else commandFolder(p, [...rel, e.name], place);
+    } else if (e.name.toLowerCase().endsWith('.md')) {
+      const slug = (place.prefix ? `${place.prefix}:` : '') + [...rel, e.name.slice(0, -3)].join(':');
+      readFile({ slug, prefix: place.prefix, file: p, origin: place.origin });
+    }
+  });
+
+  for (const place of skillBases(root, home)) {
+    const { base, prefix, origin } = place;
+    for (const kind of ['commands', 'skills']) {
+      const dir = path.join(base, kind);
+      for (const e of listNoFollow(dir) || []) {
+        if (!e.isSymbolicLink() || (kind === 'commands' && e.name.startsWith('.'))) continue;
+        if (left <= 0) return { found, blind: blind || origin };
+        left -= 1;
+        let real;
+        let st;
+        try {
+          real = fs.realpathSync(path.join(dir, e.name));
+          st = fs.lstatSync(real);
+        } catch { cannot(origin); continue; }
+        if (st.isDirectory()) {
+          if (kind === 'skills') skillFolder(real, e.name, place);
+          else commandFolder(real, [e.name], place);
+        } else if (!st.isFile()) {
+          cannot(origin);
+        } else if (e.name.toLowerCase().endsWith('.md')) {
+          const stem = e.name.slice(0, -3);
+          const slug = (prefix ? `${prefix}:` : '') + stem;
+          readFile(kind === 'commands' ? { slug, prefix, file: real, origin } : { slug: null, dirName: stem, prefix, file: real, origin });
+        }
+      }
+    }
+  }
+  return { found, blind };
+}
+
 function classify(c) {
   if (c.bad) return { deny: true, kind: c.bad, because: `its skill file is ${c.bad}` };
   const d = denyClassOf(c.names, c.fm, c.body, c.flagged || [], c.values);
@@ -239,15 +332,22 @@ function judge(root, event, opts = {}) {
   }
   const hidden = hiddenOnPath(root, want, home);
   if (hidden) return refuse(call, hidden.kind, hidden.because);
-  if (!cands.length) {
+  const linked = linkedSkills(root, want, home);
+  for (const c of linked.found) {
+    const k = classify(c);
+    if (k.deny) return refuse(call, k.kind, k.because);
+  }
+  const all = [...cands, ...linked.found];
+  if (!all.length) {
+    if (linked.blind) return refuse(call, 'link', `no skill file was found for it, and a link in a ${linked.blind} commands or skills folder cannot be read in full (it may be broken, loop back, or lead to something too large or unreadable), so the guard cannot tell whether that link holds this skill; repairing or removing the link clears this`);
     if (confirmFirst(root).has(want)) return refuse(call, 'setting', 'the project settings list it as confirm-first');
     return { deny: false };
   }
   const extra = confirmFirst(root);
-  if (extra.has(want) || cands.some((c) => c.names.some((n) => extra.has(n.toLowerCase())))) {
+  if (extra.has(want) || all.some((c) => c.names.some((n) => extra.has(n.toLowerCase())))) {
     return refuse(call, 'setting', 'the project settings list it as confirm-first');
   }
   return { deny: false };
 }
 
-module.exports = { judge, parseCall, reasonFor, candidates, classify, parseStrict, readHead, hiddenOnPath, HOOK_ENTRY, NAME_OK };
+module.exports = { judge, parseCall, reasonFor, candidates, classify, parseStrict, readHead, hiddenOnPath, linkedSkills, HOOK_ENTRY, NAME_OK };

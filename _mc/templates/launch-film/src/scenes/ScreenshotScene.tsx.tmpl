@@ -1,0 +1,24 @@
+import { Img, staticFile, useCurrentFrame } from "remotion";
+import type { ScreenshotSceneInput } from "../inputs";
+import { SAFE_WIDTH, fitSize, px } from "../layout";
+import { pushIn, slideUp } from "../motion";
+import { Backdrop } from "./Backdrop";
+
+export const ScreenshotScene = ({ scene, duration }: { scene: ScreenshotSceneInput; duration: number }) => {
+  const frame = useCurrentFrame();
+  const size = fitSize(scene.caption, { size: 52, weight: 600, maxWidth: SAFE_WIDTH, maxLines: 2 });
+
+  return (
+    <Backdrop>
+      <div style={{ flex: 1, width: "100%", minHeight: 0, overflow: "hidden", opacity: slideUp(frame).opacity }}>
+        <Img
+          src={staticFile(scene.image)}
+          style={{ width: "100%", height: "100%", objectFit: "contain", transform: pushIn(frame, duration) }}
+        />
+      </div>
+      <div style={{ ...slideUp(frame, 6), fontSize: size, fontWeight: 600, lineHeight: 1.25, marginTop: px(40) }}>
+        {scene.caption}
+      </div>
+    </Backdrop>
+  );
+};

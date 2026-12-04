@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 "use strict";
+const { spawnTool } = require("../hooks/lib/tool-path");
 const mcEnv = require("../hooks/lib/mc-env");
 
 const fs = require("fs");
@@ -24,20 +25,48 @@ function isSelfInstallSource(source) {
   return typeof source === "string" && source.trim().toLowerCase() === "self";
 }
 
+function isInstallRecord(rec) {
+  return (
+    !!rec &&
+    /^mc\/framework-installed\//.test(String(rec.$schema || "")) &&
+    typeof rec.source === "string" &&
+    rec.source.trim() !== "" &&
+    !isSelfInstallSource(rec.source)
+  );
+}
+
 function hasInstallRecord(root) {
   try {
     const fip = path.join(root, ".claude", "framework-installed.json");
     if (!fs.existsSync(fip)) return false;
-    const rec = JSON.parse(fs.readFileSync(fip, "utf8").replace(/^﻿/, ""));
-    return (
-      !!rec &&
-      /^mc\/framework-installed\//.test(String(rec.$schema || "")) &&
-      typeof rec.source === "string" &&
-      rec.source.trim() !== "" &&
-      !isSelfInstallSource(rec.source)
-    );
+    return isInstallRecord(JSON.parse(fs.readFileSync(fip, "utf8").replace(/^﻿/, "")));
   } catch {
     return false;
+  }
+}
+
+function frameworkOwnedAtRef(root, ref) {
+  if (typeof ref !== "string" || !/^[0-9A-Za-z][0-9A-Za-z._/@^~-]*$/.test(ref)) return null;
+  try {
+    const env = { ...process.env };
+    for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"]) delete env[k];
+    const r = spawnTool("git", ["show", `${ref}:.claude/framework-installed.json`], {
+      cwd: path.resolve(root),
+      env,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      windowsHide: true,
+    });
+    if (r.error || r.status !== 0) return null;
+    const rec = JSON.parse(String(r.stdout).replace(/^﻿/, ""));
+    if (!isInstallRecord(rec) || !Array.isArray(rec.assets)) return null;
+    const out = new Set();
+    for (const a of rec.assets) {
+      if (a && a.owner === "framework" && typeof a.dest === "string" && a.dest) out.add(a.dest.replace(/\\/g, "/"));
+    }
+    return out;
+  } catch {
+    return null;
   }
 }
 
@@ -145,4 +174,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { resolveRepoRole, isCanonicalDir, isSelfInstallSource, ROLES };
+module.exports = { resolveRepoRole, isCanonicalDir, isSelfInstallSource, frameworkOwnedAtRef, ROLES };

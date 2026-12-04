@@ -8,6 +8,7 @@ const { spawn, spawnSync } = require("child_process");
 
 const DEFAULT_ROOT = path.resolve(__dirname, "..", "..");
 const QUARANTINE_REL = "tests/quarantine.json";
+const RUN_ALONE_REL = "tests/run-alone.json";
 const TEST_DIRS = ["scripts", "tests"];
 const TEST_FILE_RE = /^(?:scripts|tests)\/(?:.+\/)?[^/]+\.test\.js$/;
 const NAMED_PREFIX_TEST_FILES = new Set([
@@ -15,6 +16,7 @@ const NAMED_PREFIX_TEST_FILES = new Set([
   "scripts/sprint/test-sprint-full.js",
   "scripts/checks/test-sprint-beta-honesty.js",
   "scripts/checks/test-sprint-hook-coverage.js",
+  "scripts/bootstrap/test-spinup-orchestrate.js",
 ]);
 const GLOB_META_RE = /[*?[\]{}]/;
 const MAX_BATCH_CHARS = 12000;
@@ -120,18 +122,18 @@ const LEGACY_EMPTY_SENTINEL = "(no failure line captured)";
 
 function usage(msg) {
   if (msg) process.stderr.write(`run-tests: ${msg}\n`);
-  process.stderr.write("usage: node scripts/checks/run-tests.js [--root <dir>] [--quarantine <file>] [--verify-base] [--files a,b,c | --files-from <file>] [--with-quarantine] [--fail-on-skip]\n");
+  process.stderr.write("usage: node scripts/checks/run-tests.js [--root <dir>] [--quarantine <file>] [--run-alone <file>] [--verify-base] [--files a,b,c | --files-from <file>] [--with-quarantine] [--fail-on-skip] [--base <sha>]\n");
   process.exit(2);
 }
 
 function parseArgs(argv) {
-  const opts = { root: DEFAULT_ROOT, quarantine: null, verifyBase: false, files: null, filesFrom: null, withQuarantine: false, failOnSkip: false };
+  const opts = { root: DEFAULT_ROOT, quarantine: null, runAlone: null, verifyBase: false, files: null, filesFrom: null, withQuarantine: false, failOnSkip: false, base: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--root" || a === "--quarantine") {
+    if (a === "--root" || a === "--quarantine" || a === "--run-alone") {
       const v = argv[++i];
       if (!v) usage(`${a} needs a value`);
-      opts[a.slice(2)] = path.resolve(v);
+      opts[a === "--run-alone" ? "runAlone" : a.slice(2)] = path.resolve(v);
     } else if (a === "--verify-base") {
       opts.verifyBase = true;
     } else if (a === "--files") {
@@ -142,6 +144,10 @@ function parseArgs(argv) {
       const v = argv[++i];
       if (!v) usage(`${a} needs a value`);
       opts.filesFrom = path.resolve(v);
+    } else if (a === "--base") {
+      const v = argv[++i];
+      if (!v) usage(`${a} needs a value`);
+      opts.base = v;
     } else if (a === "--fail-on-skip") {
       opts.failOnSkip = true;
     } else if (a === "--with-quarantine") {
@@ -154,6 +160,7 @@ function parseArgs(argv) {
   }
   if (opts.files && opts.filesFrom) usage("--files and --files-from are mutually exclusive");
   if (!opts.quarantine) opts.quarantine = path.join(opts.root, ...QUARANTINE_REL.split("/"));
+  if (!opts.runAlone) opts.runAlone = path.join(opts.root, ...RUN_ALONE_REL.split("/"));
   return opts;
 }
 
@@ -204,6 +211,75 @@ function discoverTestFiles(root) {
     files.add(rel);
   }
   return [...files].sort();
+}
+
+const ZERO_PRODUCT_TESTS_LINE = "stage 1 found no tests of your product, so it cannot say your change works; add one test file (example: test/<name>.test.js, run by node --test)";
+const FRAMEWORK_WIRING_FILES = new Set([
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+  ".claude/manifest.json",
+  ".claude/paths.json",
+  ".claude/framework-installed.json",
+  ".claude/framework-manifest.json",
+]);
+const FRAMEWORK_WIRING_PREFIXES = [".claude/agents/", ".claude/commands/", ".claude/kernel/", ".claude/schemas/", "framework/", "scripts/"];
+const NODE_TEST_EXT = /\.(?:js|cjs|mjs)$/;
+
+function isNodeDefaultTestFile(rel) {
+  if (!NODE_TEST_EXT.test(rel)) return false;
+  const parts = rel.split("/");
+  if (parts.includes("node_modules")) return false;
+  const stem = parts[parts.length - 1].replace(NODE_TEST_EXT, "");
+  if (parts.slice(0, -1).includes("test")) return true;
+  return /\.test$|-test$|_test$/.test(stem) || /^test-/.test(stem) || stem === "test";
+}
+
+function isFrameworkWiringPath(p) {
+  return FRAMEWORK_WIRING_FILES.has(p) || FRAMEWORK_WIRING_PREFIXES.some((x) => p.startsWith(x));
+}
+
+function touchedPathsSince(root, base) {
+  const names = (args) => {
+    const d = git(root, ["-c", "core.fileMode=true", "diff", "--name-status", "--no-renames", "-z", ...args, "--"]);
+    if (d.error || d.status !== 0) return null;
+    const out = [];
+    const tok = String(d.stdout).split("\0");
+    for (let i = 0; i + 1 < tok.length; i += 2) if (tok[i + 1]) out.push(tok[i + 1]);
+    return out;
+  };
+  const committed = names([base, "HEAD"]);
+  const working = names(["HEAD"]);
+  const u = git(root, ["ls-files", "-z", "--others", "--exclude-standard"]);
+  if (committed === null || working === null || u.error || u.status !== 0) return null;
+  const out = new Set([...committed, ...working]);
+  for (const p of String(u.stdout).split("\0")) if (p) out.add(p);
+  return [...out];
+}
+
+function installScope(root, base) {
+  if (!base) return null;
+  const set = require("../mc/repo-role").frameworkOwnedAtRef(root, base);
+  if (!set) return null;
+  const touchedList = touchedPathsSince(root, base);
+  const touched = touchedList === null ? true : touchedList.some((p) => set.has(p) || isFrameworkWiringPath(p));
+  const r = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
+  if (r.error || r.status !== 0) throw new Error("git ls-files could not run: " + (r.error ? r.error.message : String(r.stderr).trim()));
+  const productFiles = [];
+  for (const rel of String(r.stdout).split("\0")) {
+    if (!rel || set.has(rel) || !isNodeDefaultTestFile(rel)) continue;
+    if (!fs.existsSync(path.join(root, ...rel.split("/")))) continue;
+    productFiles.push(rel);
+  }
+  return { set, touched, productFiles: [...new Set(productFiles)].sort() };
+}
+
+function installRequiredTests(scope, discoveredAll) {
+  if (!scope) return [];
+  return [...new Set([...scope.productFiles, ...(scope.touched ? discoveredAll.filter((f) => scope.set.has(f)) : [])])].sort();
+}
+
+function isLeftOut(scope, rel) {
+  return !!scope && !scope.touched && scope.set.has(rel);
 }
 
 const ROOT_SENSITIVE_CLIS = Object.freeze(["gauntlet-package.js", "epsilon-runtime.js", "full.js"]);
@@ -519,6 +595,54 @@ function loadQuarantine(file, root) {
 }
 
 
+function loadRunAlone(file, root, quarantinedFiles) {
+  let raw;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    if (e && e.code === "ENOENT") return [];
+    throw new Error(`cannot read run-alone list ${file}: ${e.message}`);
+  }
+  let doc;
+  try {
+    doc = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
+  } catch (e) {
+    throw new Error(`run-alone list ${file} is not valid JSON: ${e.message}`);
+  }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc) || !Array.isArray(doc.entries)) {
+    throw new Error(`run-alone list ${file} must be an object with an "entries" array`);
+  }
+  let roadmap = null;
+  try {
+    roadmap = fs.readFileSync(path.join(root, "ROADMAP.md"), "utf8");
+  } catch {
+  }
+  const problems = [];
+  const seen = new Set();
+  doc.entries.forEach((e, i) => {
+    const at = `entries[${i}]`;
+    if (!e || typeof e !== "object" || Array.isArray(e)) return problems.push(`${at} is not an object`);
+    const who = `${at} (${typeof e.file === "string" ? e.file : "?"})`;
+    for (const k of Object.keys(e)) if (!["file", "reason", "roadmap"].includes(k)) problems.push(`${who} has an unknown field "${k}"`);
+    for (const f of ["file", "reason", "roadmap"]) {
+      if (typeof e[f] !== "string" || e[f].trim() === "") problems.push(`${who} is missing a non-empty "${f}"`);
+    }
+    if (typeof e.roadmap === "string" && e.roadmap.trim() !== "" && !(roadmap !== null && roadmap.includes(e.roadmap))) {
+      problems.push(`${who} names roadmap id "${e.roadmap}", which is not in ROADMAP.md`);
+    }
+    if (typeof e.file !== "string" || e.file.trim() === "") return;
+    if (!TEST_FILE_RE.test(e.file) || e.file.split("/").includes("..")) {
+      return problems.push(`${at} file "${e.file}" is not a repo-relative scripts/** or tests/** *.test.js path`);
+    }
+    if (seen.has(e.file)) problems.push(`${at} file "${e.file}" is listed more than once`);
+    seen.add(e.file);
+    if (quarantinedFiles.has(e.file)) problems.push(`${at} file "${e.file}" is also in the quarantine register; a file is either run alone or quarantined, never both`);
+    if (!fs.existsSync(path.join(root, ...e.file.split("/")))) problems.push(`${at} file "${e.file}" does not exist on disk — remove its entry from the run-alone list`);
+  });
+  if (problems.length) throw new Error(`run-alone list ${file} is malformed:\n  - ${problems.join("\n  - ")}`);
+  return doc.entries.map((e) => ({ file: e.file, reason: e.reason, roadmap: e.roadmap }));
+}
+
 function baseIdentityProblems(root, base, e) {
   const basePathEff = e.basePath || e.file;
   const exists = git(root, ["cat-file", "-e", `${base}:${basePathEff}`]);
@@ -715,12 +839,28 @@ async function main() {
   let entries;
   let floor;
   let base;
+  let scope = null;
+  let runAloneEntries = [];
   try {
     discovered = discoverTestFiles(opts.root);
     ({ entries, floor, base } = loadQuarantine(opts.quarantine, opts.root));
+    runAloneEntries = loadRunAlone(opts.runAlone, opts.root, new Set(entries.map((e) => e.file)));
+    scope = installScope(opts.root, opts.base);
   } catch (e) {
     log(`run-tests: FAIL — ${e.message}`);
     return 1;
+  }
+  let frameworkDiscovered = [];
+  if (scope) {
+    frameworkDiscovered = discovered.filter((f) => scope.set.has(f));
+    const kept = discovered.filter((f) => !isLeftOut(scope, f));
+    discovered = [...new Set([...kept, ...scope.productFiles])].sort();
+    log("run-tests: installed project: stage 1 runs node tests only (files run by node --test)");
+    if (focusedMode) requestedFiles = [...new Set([...requestedFiles, ...installRequiredTests(scope, frameworkDiscovered)])];
+    if (!discovered.some((f) => !scope.set.has(f))) {
+      log(`run-tests: FAIL — ${ZERO_PRODUCT_TESTS_LINE}`);
+      return 1;
+    }
   }
   if (base) {
     const baseCommit = git(opts.root, ["cat-file", "-e", `${base}^{commit}`]);
@@ -759,6 +899,23 @@ async function main() {
   } else {
     primaryFiles = discovered.filter((f) => !quarantined.has(f));
   }
+  const aloneSet = new Set(runAloneEntries.map((e) => e.file));
+  const undiscoveredAlone = runAloneEntries.filter((e) => !discoveredSet.has(e.file));
+  for (const e of undiscoveredAlone) if (isLeftOut(scope, e.file)) log(`run-tests: run-alone file left out with the unchanged framework self-tests (installed project): ${e.file}`);
+  const failedAlone = undiscoveredAlone.filter((e) => !isLeftOut(scope, e.file));
+  if (failedAlone.length) {
+    log(`run-tests: FAIL — run-alone file(s) exist but are not discovered test files: ${failedAlone.map((e) => e.file).join(", ")}`);
+    return 1;
+  }
+  const aloneFiles = primaryFiles.filter((f) => aloneSet.has(f));
+  primaryFiles = primaryFiles.filter((f) => !aloneSet.has(f));
+  if (scope) {
+    const runSet = new Set([...primaryFiles, ...aloneFiles]);
+    const leftOut = frameworkDiscovered.filter((f) => !runSet.has(f) && !quarantined.has(f)).length;
+    const fwRun = frameworkDiscovered.filter((f) => runSet.has(f)).length;
+    if (leftOut) log(`run-tests: left out ${leftOut} unchanged framework self-tests (installed project)`);
+    if (fwRun && !leftOut) log("run-tests: this change touches framework files, so every framework self-test runs");
+  }
   const violations = [];
   const ctx = normalizerContext(opts.root);
   const here = currentStamp();
@@ -766,7 +923,7 @@ async function main() {
   let primaryExit = 0;
   const primaryCounts = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
   const primaryBatches = batches(primaryFiles);
-  if (primaryFiles.length === 0) {
+  if (primaryFiles.length === 0 && aloneFiles.length === 0) {
     if (focusedMode) {
       log("run-tests: FAIL — zero focused test files resolved from --files/--files-from (no focused tests) — a finding, never a pass");
       primaryExit = 3;
@@ -788,6 +945,25 @@ async function main() {
       primaryExit = r.status;
     }
   }
+
+  const aloneResults = [];
+  for (const f of aloneFiles) {
+    log(`run-tests: alone — node --test --test-reporter=${REPORTER} ${f}`);
+    const r = await runNodeTest(opts.root, [f], { tee: true, timeoutMs: QUARANTINE_FILE_TIMEOUT_MS });
+    const c = counts(r.output);
+    for (const k of Object.keys(primaryCounts)) primaryCounts[k] += c[k] || 0;
+    if (r.status === null) {
+      log(`run-tests: alone file ${f} did not exit with a code (${r.error}) — FAILURE`);
+      if (primaryExit === 0) primaryExit = 1;
+      aloneResults.push({ file: f, verdict: "fail" });
+    } else if (r.status !== 0) {
+      if (primaryExit === 0) primaryExit = r.status;
+      aloneResults.push({ file: f, verdict: "fail" });
+    } else {
+      aloneResults.push({ file: f, verdict: "pass" });
+    }
+  }
+  const aloneSummary = aloneResults.length ? aloneResults.map((a) => `${a.file} (${a.verdict})`).join(", ") : "none";
 
   const runTeeth = !focusedMode || opts.withQuarantine;
   let stillFailing = 0;
@@ -878,7 +1054,8 @@ async function main() {
       (focusedMode ? `skipped_requested: ${skippedRequested} · ` : "") +
       (runTeeth
         ? `quarantine: ${entries.length} entr${entries.length === 1 ? "y" : "ies"}, ${stillFailing} still failing, ${unexpectedlyPassed} unexpectedly passed, ${missing} missing/undiscovered, ${unobserved} unobserved, ${notAtBase} not verified at base`
-        : "quarantine: SKIPPED (focused mode)")
+        : "quarantine: SKIPPED (focused mode)") +
+      ` · alone: ${aloneSummary}`
   );
   if (primaryExit !== 0) return primaryExit;
   return quarantineOk && !skipFails ? 0 : 1;
@@ -889,6 +1066,10 @@ module.exports = {
   normalizeFocusedFile,
   loadFilesFrom,
   discoverTestFiles,
+  installScope,
+  installRequiredTests,
+  isLeftOut,
+  ZERO_PRODUCT_TESTS_LINE,
   checkCliRootPinning,
   RENAME_SIMILARITY,
   NORMALIZER_DECLARATION,
@@ -912,6 +1093,7 @@ module.exports = {
   multisetDifference,
   isVacuous,
   loadQuarantine,
+  loadRunAlone,
   baseIdentityProblems,
   runNodeTest,
   currentStamp,

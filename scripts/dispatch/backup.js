@@ -13,6 +13,9 @@ const BACKUP_DIR = path.join(
 );
 const INDEX_FILE = path.join(BACKUP_DIR, "index.jsonl");
 const RING_SIZE = 50;
+const NAME_TRIES = 5;
+const OLD_PARENT = path.join(PROJECT_ROOT, ".claude", "agents", ".system");
+const OLD_BACKUP_DIR = path.join(OLD_PARENT, "dispatch-backups");
 
 function tsId() {
   return new Date().toISOString().replace(/[:.]/g, "-");
@@ -31,7 +34,170 @@ function relPosix(absPath) {
   return path.relative(PROJECT_ROOT, absPath).split(path.sep).join("/");
 }
 
+function readIndex(file = INDEX_FILE) {
+  let raw;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch {
+    return [];
+  }
+  return raw
+    .split(/\r?\n/)
+    .filter((l) => l.trim().length > 0)
+    .map((l) => {
+      try {
+        return JSON.parse(l);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+}
+
+function listFiles(dir, prefix = "", out = []) {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  entries.sort((a, b) => (a.name < b.name ? -1 : 1));
+  for (const e of entries) {
+    const rel = prefix + e.name;
+    if (e.isDirectory()) listFiles(path.join(dir, e.name), `${rel}/`, out);
+    else if (!e.isSymbolicLink()) out.push(rel);
+  }
+  return out;
+}
+
+function lstat(p) {
+  return fs.lstatSync(p, { throwIfNoEntry: false });
+}
+
+function freeId(id, taken) {
+  const used = (c) => taken.has(c) || lstat(path.join(BACKUP_DIR, c)) !== undefined;
+  if (!used(id)) return id;
+  let next = `${id}-moved`;
+  for (let n = 2; used(next); n++) next = `${id}-moved-${n}`;
+  return next;
+}
+
+function renameIntoRing(src, id, taken) {
+  ensureDir(BACKUP_DIR);
+  for (let tries = 1; ; tries++) {
+    const to = freeId(id, taken);
+    const dst = path.join(BACKUP_DIR, to);
+    try {
+      fs.renameSync(src, dst);
+      return to;
+    } catch (e) {
+      if (tries >= NAME_TRIES || !lstat(dst) || !lstat(src)) throw e;
+    }
+  }
+}
+
+function removeIfEmpty(dir) {
+  try {
+    fs.rmdirSync(dir);
+  } catch {
+  }
+}
+
+function linkOnTheWay() {
+  let at = PROJECT_ROOT;
+  for (const part of path.relative(PROJECT_ROOT, OLD_BACKUP_DIR).split(path.sep)) {
+    at = path.join(at, part);
+    const st = lstat(at);
+    if (!st) return null;
+    if (st.isSymbolicLink()) return at;
+  }
+  return null;
+}
+
+/**
+ * Move the backups in the ring's old place, .claude/agents/.system/dispatch-backups/,
+ * into the ring. Every role file under .claude/agents/ is loaded as a live agent
+ * definition, dot folders included. Safe to repeat; never copies or deletes a
+ * backup. Nothing moves if that folder, or one above it inside the project, is a
+ * link or junction.
+ * Returns { moved: [{ id, to }], failed: [{ id, reason }] }; id "." is the old
+ * folder as a whole.
+ */
+function moveOldBackups() {
+  const moved = [];
+  const failed = [];
+  const stays = (id, reason) => {
+    failed.push({ id, reason });
+    const [what, rest] =
+      id === "." ? ["old backups", "they stay where they are"] : [id, "it stays where it is"];
+    console.error(`could not move ${what}: ${reason}; ${rest}`);
+  };
+
+  let link;
+  try {
+    link = linkOnTheWay();
+  } catch (e) {
+    stays(".", e.message);
+    return { moved, failed };
+  }
+  if (link) {
+    if (link.startsWith(OLD_PARENT) || fs.existsSync(OLD_BACKUP_DIR)) {
+      stays(".", `${relPosix(link)} is a link or junction`);
+    }
+    return { moved, failed };
+  }
+
+  let entries = [];
+  try {
+    entries = fs.readdirSync(OLD_BACKUP_DIR, { withFileTypes: true });
+  } catch (e) {
+    if (e.code !== "ENOENT") stays(".", e.message);
+  }
+  const oldRows = new Map(readIndex(path.join(OLD_BACKUP_DIR, "index.jsonl")).map((r) => [r.id, r]));
+  const taken = new Set(readIndex().map((r) => r.id));
+  for (const d of entries) {
+    const id = d.name;
+    const src = path.join(OLD_BACKUP_DIR, id);
+    if (d.isSymbolicLink()) {
+      stays(id, "it is a link");
+      continue;
+    }
+    if (!d.isDirectory()) continue;
+    const old = oldRows.get(id) || {};
+    let changedFiles;
+    let to;
+    try {
+      changedFiles = Array.isArray(old.changedFiles) ? old.changedFiles : listFiles(src);
+      to = renameIntoRing(src, id, taken);
+    } catch (e) {
+      if (fs.existsSync(src)) stays(id, e.message);
+      continue;
+    }
+    taken.add(to);
+    const row = {
+      id: to,
+      ts: old.ts || new Date().toISOString(),
+      summary: old.summary || "moved from the old backup folder",
+      changedFiles,
+      diffSummary: old.diffSummary || null,
+      movedFrom: relPosix(src),
+    };
+    try {
+      fs.appendFileSync(INDEX_FILE, JSON.stringify(row) + "\n", "utf8");
+      moved.push({ id, to });
+    } catch (e) {
+      const reason = `moved to ${relPosix(path.join(BACKUP_DIR, to))} but not listed: ${e.message}`;
+      failed.push({ id, reason });
+      console.error(`old backup ${id} ${reason}`);
+    }
+  }
+  removeIfEmpty(OLD_BACKUP_DIR);
+  removeIfEmpty(OLD_PARENT);
+  if (moved.length) {
+    console.error(
+      `moved ${moved.length} old backups out of .claude/agents into .claude/runtime/dispatch-backups`,
+    );
+  }
+  return { moved, failed };
+}
+
 function createBackup(files, meta) {
+  moveOldBackups();
   ensureDir(BACKUP_DIR);
   const id = tsId();
   const ts = new Date().toISOString();
@@ -58,24 +224,12 @@ function createBackup(files, meta) {
 }
 
 function listBackups() {
-  let raw;
-  try {
-    raw = fs.readFileSync(INDEX_FILE, "utf8");
-  } catch {
-    return [];
-  }
-  return raw
-    .split(/\r?\n/)
-    .filter((l) => l.trim().length > 0)
-    .map((l) => {
-      try {
-        return JSON.parse(l);
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean)
-    .reverse();
+  moveOldBackups();
+  const all = readIndex().reverse();
+  const movedIn = all
+    .filter((e) => e.movedFrom)
+    .sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+  return [...all.filter((e) => !e.movedFrom), ...movedIn];
 }
 
 function restoreBackup(id) {
@@ -96,9 +250,10 @@ function restoreBackup(id) {
 }
 
 function pruneRing() {
-  const all = listBackups();
-  if (all.length <= RING_SIZE) return;
-  const toPrune = all.slice(RING_SIZE);
+  const rows = readIndex();
+  const own = rows.filter((e) => !e.movedFrom);
+  if (own.length <= RING_SIZE) return;
+  const toPrune = own.slice(0, own.length - RING_SIZE);
   for (const e of toPrune) {
     const dir = path.join(BACKUP_DIR, e.id);
     try {
@@ -106,10 +261,9 @@ function pruneRing() {
     } catch {
     }
   }
-  const kept = all.slice(0, RING_SIZE);
-  const reversed = [...kept].reverse();
-  const body = reversed.map((e) => JSON.stringify(e)).join("\n") + "\n";
+  const kept = rows.filter((e) => !toPrune.includes(e));
+  const body = kept.map((e) => JSON.stringify(e)).join("\n") + "\n";
   fs.writeFileSync(INDEX_FILE, body, "utf8");
 }
 
-module.exports = { createBackup, listBackups, restoreBackup, BACKUP_DIR };
+module.exports = { createBackup, listBackups, restoreBackup, moveOldBackups, BACKUP_DIR };

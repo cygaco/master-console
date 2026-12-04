@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+const { spawnTool } = require("../hooks/lib/tool-path");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -11,6 +12,7 @@ const FLAGS = {
   json: argv.includes("--json"),
   strict: argv.includes("--strict"),
   tracked: argv.includes("--tracked"),
+  pathCase: (argv.find((a) => /^--path-case=(fold|exact)$/.test(a)) || "").split("=")[1] || null,
   check: (() => {
     const i = argv.indexOf("--check");
     if (i === -1) return null;
@@ -19,14 +21,22 @@ const FLAGS = {
 };
 
 let trackedFiles = null;
+let foldCase = false;
+const pathKey = (p) => (foldCase ? p.toLowerCase() : p);
+function ignoresCase() {
+  if (FLAGS.pathCase) return FLAGS.pathCase === "fold";
+  const r = spawnTool("git", ["config", "--bool", "core.ignorecase"], { cwd: ROOT, encoding: "utf8" });
+  return String(r.stdout || "").trim() === "true";
+}
 function isJudged(rel) {
   if (!FLAGS.tracked) return true;
   if (!trackedFiles) {
-    const r = spawnSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const r = spawnTool("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     if (r.status !== 0) throw new Error(`git ls-files failed (exit ${r.status})`);
-    trackedFiles = new Set(r.stdout.split("\0").filter(Boolean));
+    foldCase = ignoresCase();
+    trackedFiles = new Set(r.stdout.split("\0").filter(Boolean).map(pathKey));
   }
-  return trackedFiles.has(rel);
+  return trackedFiles.has(pathKey(rel));
 }
 
 function readRegistry() {

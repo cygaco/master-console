@@ -181,7 +181,7 @@ function buildReadiness() {
     if (provider === "claude") {
       verdict = "PASS";
     } else if (!cli) {
-      verdict = "FAIL";
+      verdict = "OPTIONAL";
     } else if (auth.tier === "none") {
       verdict = "FAIL";
     } else if (ghostModels.length > 0) {
@@ -207,7 +207,7 @@ function buildReadiness() {
 }
 
 function icon(verdict) {
-  return verdict === "PASS" ? "ok" : verdict === "PARTIAL" ? "!!" : "xx";
+  return verdict === "PASS" ? "ok" : verdict === "PARTIAL" ? "!!" : verdict === "OPTIONAL" ? "--" : "xx";
 }
 
 function renderHuman(model) {
@@ -224,9 +224,9 @@ function renderHuman(model) {
         String(p.provider).padEnd(8) +
         (p.cliInstalled ? "yes " : "NO  ").padEnd(6) +
         String(p.authTier).padEnd(9) +
-        p.verdict,
+        (p.verdict === "OPTIONAL" ? "OPTIONAL (not set up; its roles move down their model list, to Claude on a machine with only Claude)" : p.verdict),
     );
-    if (p.authDetail && p.verdict !== "PASS") out.push("        auth: " + p.authDetail);
+    if (p.authDetail && p.verdict !== "PASS" && p.verdict !== "OPTIONAL") out.push("        auth: " + p.authDetail);
     for (const g of p.ghostModels) out.push(`        GHOST: ${g.role} → ${g.model} (${g.reason})`);
     for (const b of p.badEfforts)
       out.push(`        EFFORT: ${b.role} effort=${b.effort} on ${b.model} — ${b.reason}`);

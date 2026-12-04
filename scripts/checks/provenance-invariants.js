@@ -9,6 +9,11 @@ const CONSUMERS = ["scripts/checks/cert-attest.js", "scripts/dispatch-review.js"
 const VERIFIER = "provenance-verifier";
 const SERVED_MODEL_READERS = ["scripts/checks/cert-attest.js", "scripts/dispatch-review.js"];
 const SERVED_MODEL_CHOKEPOINT = "servedModelUnverifiableFromRecord";
+const SELECTION_READERS = ["scripts/checks/cert-attest.js", "scripts/dispatch-review.js"];
+const SELECTION_CHOKEPOINT = "selectPanelInvocation";
+const PACKETS_COMBINE = "allPacketsPass";
+const BYPASS_CALLS = ["hunterVerdictFor", "hunterWindowFor", "boundHunterRecordsFor", "labRecordProblem"];
+const START_WRITER = { file: "scripts/dispatch-review.js", fn: "recordPanelStart" };
 
 function read(rel) {
   return fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -48,6 +53,19 @@ function importsVerifier(code) {
 function invokesServedModelChokePoint(code) {
   return new RegExp(`${SERVED_MODEL_CHOKEPOINT}\\s*\\(`).test(stripComments(code));
 }
+function invokesSelectionChokePoint(code) {
+  return new RegExp(`\\b${SELECTION_CHOKEPOINT}\\s*\\(`).test(stripComments(code));
+}
+function invokesPacketsCombine(code) {
+  return new RegExp(`\\b${PACKETS_COMBINE}\\s*\\(`).test(stripComments(code));
+}
+function selectionBypassCalls(code) {
+  const c = stripComments(code);
+  return BYPASS_CALLS.filter((name) => new RegExp(`\\b${name}\\s*\\(`).test(c));
+}
+function withoutStartWriter(code) {
+  return String(code).replace(new RegExp(`function ${START_WRITER.fn}\\s*\\([\\s\\S]*?\\n}`), "");
+}
 function hasInlineAgyRecordProviderCheck(code) {
   const c = stripComments(code);
   return (
@@ -78,6 +96,14 @@ function run() {
     if (!invokesServedModelChokePoint(src)) violations.push({ inv: "SERVED-MODEL-CHOKEPOINT", file: f, msg: `a served-model ledger reader that does not invoke pv.${SERVED_MODEL_CHOKEPOINT} — the agy served-model fail-close MUST route through the ONE choke-point, never an inline check` });
     if (hasInlineAgyRecordProviderCheck(src)) violations.push({ inv: "NO-INLINE-AGY-SERVED-MODEL", file: f, msg: `re-implements the agy served-model fail-close as an inline record/lane '.provider === "antigravity"' check — delegate to pv.${SERVED_MODEL_CHOKEPOINT}. The raw-CLI evaluator (providerId PARAM, not a record's .provider) is exempt by construction` });
   }
+  for (const f of SELECTION_READERS) {
+    let src;
+    try { src = read(f); } catch (e) { violations.push({ inv: "PANEL-SELECTION-READER", file: f, msg: `unreadable (fail-closed): ${e.message}`, fatal: true }); continue; }
+    if (!invokesSelectionChokePoint(src)) violations.push({ inv: "PANEL-SELECTION-CHOKEPOINT", file: f, msg: `a panel-run reader that does not call pv.${SELECTION_CHOKEPOINT} — it must take the run's records and hunter window from the runner start record through the ONE selection` });
+    if (!invokesPacketsCombine(src)) violations.push({ inv: "PANEL-PACKETS-COMBINE", file: f, msg: `a panel-run reader that does not call pv.${PACKETS_COMBINE} — a run of several packets is judged packet by packet and combined only through that one rule` });
+    const bypass = selectionBypassCalls(f === START_WRITER.file ? withoutStartWriter(src) : src);
+    if (bypass.length) violations.push({ inv: "NO-PANEL-SELECTION-BYPASS", file: f, msg: `calls ${bypass.join(", ")} itself — a panel-run reader takes the hunter decision and window from pv.${SELECTION_CHOKEPOINT}, never from its own pool of the run's records` });
+  }
   let gh;
   try { gh = read("scripts/dispatch/git-head.js"); } catch (e) { violations.push({ inv: "GIT-HEAD-SHA", file: "scripts/dispatch/git-head.js", msg: `unreadable (fail-closed): ${e.message}`, fatal: true }); }
   if (gh && !gitHeadTokenValidated(gh)) violations.push({ inv: "GIT-HEAD-SHA", file: "scripts/dispatch/git-head.js", msg: "a ref-read path returns a token without hex-SHA validation" });
@@ -95,4 +121,4 @@ if (require.main === module) {
   process.exit(violations.length === 0 ? 0 : fatal ? 2 : 1);
 }
 
-module.exports = { run, NAME, hasLocalIdentityDecision, readsRecordRoleForDecision, importsVerifier, gitHeadTokenValidated, invokesServedModelChokePoint, hasInlineAgyRecordProviderCheck };
+module.exports = { run, NAME, hasLocalIdentityDecision, readsRecordRoleForDecision, importsVerifier, gitHeadTokenValidated, invokesServedModelChokePoint, hasInlineAgyRecordProviderCheck, invokesSelectionChokePoint, invokesPacketsCombine, selectionBypassCalls, withoutStartWriter, SELECTION_READERS, BYPASS_CALLS };

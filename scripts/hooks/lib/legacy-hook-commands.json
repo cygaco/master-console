@@ -1,0 +1,349 @@
+{
+  "about": "Every exact hook command string that earlier versions of this framework wrote into a settings file.",
+  "commands": [
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/agent-spawn-model-guard.js\"",
+      "script": "scripts/hooks/agent-spawn-model-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/authorization-gate.js\"",
+      "script": "scripts/hooks/authorization-gate.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/beta-gate.js\"",
+      "script": "scripts/hooks/beta-gate.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/boss-boundary.js\"",
+      "script": "scripts/hooks/boss-boundary.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/build-transaction-boundary.js\"",
+      "script": "scripts/hooks/build-transaction-boundary.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/change-trailer-guard.js\"",
+      "script": "scripts/hooks/change-trailer-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/compact-saver.js\"",
+      "script": "scripts/hooks/compact-saver.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/cycle-enforcer.js\"",
+      "script": "scripts/hooks/cycle-enforcer.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/dependency-admission-guard.js\"",
+      "script": "scripts/hooks/dependency-admission-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/dispatch-route-guard.js\"",
+      "script": "scripts/hooks/dispatch-route-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/edit-watcher.js\"",
+      "script": "scripts/hooks/edit-watcher.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/event-contract.js\"",
+      "script": "scripts/hooks/event-contract.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/excalidraw-guard.js\"",
+      "script": "scripts/hooks/excalidraw-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/extension-edit-guard.js\"",
+      "script": "scripts/hooks/extension-edit-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/format.js\"",
+      "script": "scripts/hooks/format.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/foundation-guard.js\"",
+      "script": "scripts/hooks/foundation-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/framework-manifest-guard.js\"",
+      "script": "scripts/hooks/framework-manifest-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/framework-purity-guard.js\"",
+      "script": "scripts/hooks/framework-purity-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/gate-check.js\"",
+      "script": "scripts/hooks/gate-check.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/gauntlet-gate.js\"",
+      "script": "scripts/hooks/gauntlet-gate.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/handoff-live.js\"",
+      "script": "scripts/hooks/handoff-live.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/learning-validator.js\"",
+      "script": "scripts/hooks/learning-validator.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/ledger-presence-guard.js\"",
+      "script": "scripts/hooks/ledger-presence-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/lint-hook-output.js\"",
+      "script": "scripts/hooks/lint-hook-output.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/lint.js\"",
+      "script": "scripts/hooks/lint.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/memory-enforcement-guard.js\"",
+      "script": "scripts/hooks/memory-enforcement-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/memory-guard.js\"",
+      "script": "scripts/hooks/memory-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/merge-guard.js\"",
+      "script": "scripts/hooks/merge-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/mode-lifecycle-guard.js\"",
+      "script": "scripts/hooks/mode-lifecycle-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/operator-contract-lint.js\"",
+      "script": "scripts/hooks/operator-contract-lint.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/ownership-guard.js\"",
+      "script": "scripts/hooks/ownership-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/path-guard.js\"",
+      "script": "scripts/hooks/path-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/path-registry-guard.js\"",
+      "script": "scripts/hooks/path-registry-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/plain-guard.js\"",
+      "script": "scripts/hooks/plain-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/plain-prompt.js\"",
+      "script": "scripts/hooks/plain-prompt.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/plain-session.js\"",
+      "script": "scripts/hooks/plain-session.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/prompt-logger.js\"",
+      "script": "scripts/hooks/prompt-logger.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/prompt-validator.js\"",
+      "script": "scripts/hooks/prompt-validator.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/region-marker-guard.js\"",
+      "script": "scripts/hooks/region-marker-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/requirement-format-guard.js\"",
+      "script": "scripts/hooks/requirement-format-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/response-size-guard.js\"",
+      "script": "scripts/hooks/response-size-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/retro-presence-check.js\"",
+      "script": "scripts/hooks/retro-presence-check.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/save-session-lint.js\"",
+      "script": "scripts/hooks/save-session-lint.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/scope-contract-guard.js\"",
+      "script": "scripts/hooks/scope-contract-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/secret-guard.js\"",
+      "script": "scripts/hooks/secret-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/self-mod-governance.js\"",
+      "script": "scripts/hooks/self-mod-governance.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/session-end-team-teardown.js\"",
+      "script": "scripts/hooks/session-end-team-teardown.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/session-start.js\"",
+      "script": "scripts/hooks/session-start.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/session-stop.js\"",
+      "script": "scripts/hooks/session-stop.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/session-tracker.js\"",
+      "script": "scripts/hooks/session-tracker.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/settings-edit-guard.js\"",
+      "script": "scripts/hooks/settings-edit-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/skill-catalog-regen.js\"",
+      "script": "scripts/hooks/skill-catalog-regen.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/skill-invocation-tracker.js\"",
+      "script": "scripts/hooks/skill-invocation-tracker.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/skill-router.js\"",
+      "script": "scripts/hooks/skill-router.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/smart-context.js\"",
+      "script": "scripts/hooks/smart-context.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/spec-test-staleness.js\"",
+      "script": "scripts/hooks/spec-test-staleness.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/sprint-approval-guard.js\"",
+      "script": "scripts/hooks/sprint-approval-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/sprint-routing-guard.js\"",
+      "script": "scripts/hooks/sprint-routing-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/sprint-tracker-guard.js\"",
+      "script": "scripts/hooks/sprint-tracker-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/step-hardcode-suggester.js\"",
+      "script": "scripts/hooks/step-hardcode-suggester.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/step-registry-guard.js\"",
+      "script": "scripts/hooks/step-registry-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/store-validator.js\"",
+      "script": "scripts/hooks/store-validator.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/systems-sync.js\"",
+      "script": "scripts/hooks/systems-sync.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/team-guard.js\"",
+      "script": "scripts/hooks/team-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/template-fillability.js\"",
+      "script": "scripts/hooks/template-fillability.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/tracker-completion-gate.js\"",
+      "script": "scripts/hooks/tracker-completion-gate.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/tracker-start-of-work.js\"",
+      "script": "scripts/hooks/tracker-start-of-work.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/typecheck.js\"",
+      "script": "scripts/hooks/typecheck.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/ui-lint.js\"",
+      "script": "scripts/hooks/ui-lint.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/untrusted-content-firewall.js\"",
+      "script": "scripts/hooks/untrusted-content-firewall.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/version-bump-guard.js\"",
+      "script": "scripts/hooks/version-bump-guard.js"
+    },
+    {
+      "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/worktree-preflight.js\"",
+      "script": "scripts/hooks/worktree-preflight.js"
+    },
+    {
+      "command": "node .claude/hooks/format.js",
+      "script": ".claude/hooks/format.js"
+    },
+    {
+      "command": "node .claude/hooks/lint.js",
+      "script": ".claude/hooks/lint.js"
+    },
+    {
+      "command": "node .claude/hooks/secret-guard.js",
+      "script": ".claude/hooks/secret-guard.js"
+    },
+    {
+      "command": "node .claude/hooks/session-start.js",
+      "script": ".claude/hooks/session-start.js"
+    },
+    {
+      "command": "node .claude/hooks/typecheck.js",
+      "script": ".claude/hooks/typecheck.js"
+    },
+    {
+      "command": "node scripts/hooks/compact-saver.js",
+      "script": "scripts/hooks/compact-saver.js"
+    },
+    {
+      "command": "node scripts/hooks/format.js",
+      "script": "scripts/hooks/format.js"
+    },
+    {
+      "command": "node scripts/hooks/lint.js",
+      "script": "scripts/hooks/lint.js"
+    },
+    {
+      "command": "node scripts/hooks/prompt-logger.js",
+      "script": "scripts/hooks/prompt-logger.js"
+    },
+    {
+      "command": "node scripts/hooks/region-marker-guard.js",
+      "script": "scripts/hooks/region-marker-guard.js"
+    },
+    {
+      "command": "node scripts/hooks/secret-guard.js",
+      "script": "scripts/hooks/secret-guard.js"
+    },
+    {
+      "command": "node scripts/hooks/session-start.js",
+      "script": "scripts/hooks/session-start.js"
+    },
+    {
+      "command": "node scripts/hooks/session-stop.js",
+      "script": "scripts/hooks/session-stop.js"
+    },
+    {
+      "command": "node scripts/hooks/typecheck.js",
+      "script": "scripts/hooks/typecheck.js"
+    }
+  ]
+}

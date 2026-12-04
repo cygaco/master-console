@@ -1,0 +1,89 @@
+I1125 17:29:43.233151      51 server.go:2781] Starting language server process with pid 50768
+I1125 17:29:43.239562      51 workflow_python.go:21] run_workflow Python: interpreter "", embedded true
+I1125 17:29:43.253134      51 server.go:2840] Language server version: 1.5.17
+I1125 17:29:43.253134      51 server.go:1313] Language server will attempt to listen on host localhost
+I1125 17:29:43.289867      51 server.go:1328] Language server listening on random port at 53638 for HTTPS (gRPC)
+I1125 17:29:43.291252      51 server.go:1336] Language server listening on random port at 53639 for HTTP
+I1125 17:29:43.300833      68 model_configs.go:230] Auth mode is unspecified, skipping fetchAvailableModels and returning empty response
+W1125 17:29:43.304708      82 cache.go:169] Cache(loadCodeAssistResponse): Singleflight refresh failed: error getting token source: You are not logged into Antigravity.
+W1125 17:29:43.304708      82 cache.go:169] Cache(userInfo): Singleflight refresh failed: failed to get load code assist response: error getting token source: You are not logged into Antigravity.
+E1125 17:29:43.307905      68 errorreport.go:282] Failed to poll ListExperiments: error getting token source: You are not logged into Antigravity.
+I1125 17:29:43.370728      74 store_client.go:714] summary store: starting background reconciliation (trigger=startup)
+W1125 17:29:43.410910     112 cache.go:169] Cache(peopleInfo): Singleflight refresh failed: error getting token source: You are not logged into Antigravity.
+E1125 17:29:43.410910     112 errorreport.go:282] error getting token source: You are not logged into Antigravity.
+W1125 17:29:43.427109      51 defaults.go:712] failed to get cs path: cs path /usr/bin/cs invalid
+I1125 17:29:43.427636      51 manager.go:162] Creating trajectory store manager with proto store and SQLite store
+I1125 17:29:43.466828      74 store_client.go:764] summary store: reconciliation complete, synced 1031 records
+I1125 17:29:43.741598     153 manager.go:98] Migration [MIGRATION_ID_SANITY_CHECK_PROJECT_URIS] is enabled
+I1125 17:29:43.743166     153 manager.go:107] Migration [MIGRATION_ID_SANITY_CHECK_PROJECT_URIS] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1125 17:29:43.743166     153 manager.go:98] Migration [MIGRATION_ID_PLUGIN_ENABLEMENT] is enabled
+I1125 17:29:43.744234     153 manager.go:107] Migration [MIGRATION_ID_PLUGIN_ENABLEMENT] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1125 17:29:43.744234     153 manager.go:98] Migration [MIGRATION_ID_BUILTIN_SIDECARS_TO_PLUGINS] is enabled
+I1125 17:29:43.745282     153 manager.go:107] Migration [MIGRATION_ID_BUILTIN_SIDECARS_TO_PLUGINS] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1125 17:29:43.745282     153 manager.go:95] Migration [MIGRATION_ID_LIN_BUILTIN_TO_MARKETPLACE] is disabled, skipping entirely
+I1125 17:29:43.745811     153 manager.go:95] Migration [MIGRATION_ID_ADOPT_BWG_INSTALLS] is disabled, skipping entirely
+I1125 17:29:43.745811     153 manager.go:95] Migration [MIGRATION_ID_GDRIVE_BUILTIN_PLUGIN] is disabled, skipping entirely
+I1125 17:29:43.745811     153 manager.go:98] Migration [MIGRATION_ID_RESET_MAGIC_WORKSPACE_VCS] is enabled
+I1125 17:29:43.747183     153 manager.go:107] Migration [MIGRATION_ID_RESET_MAGIC_WORKSPACE_VCS] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1125 17:29:43.747183     153 manager.go:95] Migration [MIGRATION_ID_SPLIT_SCIENCE_PLUGIN] is disabled, skipping entirely
+I1125 17:29:43.801977      51 server.go:4258] initialized server successfully in 565.7257ms
+I1125 17:29:43.802500     180 server.go:5182] Auth succeeded, refreshing features and managers
+W1125 17:29:43.802500     134 cache.go:169] Cache(loadCodeAssistResponse): Singleflight refresh failed: error getting token source: You are not logged into Antigravity.
+E1125 17:29:43.803028     134 errorreport.go:282] error getting token source: You are not logged into Antigravity.
+E1125 17:29:43.803028     180 errorreport.go:282] Failed to poll ListExperiments: error getting token source: You are not logged into Antigravity.
+I1125 17:29:43.803028     180 server.go:5201] State refresh took 0ms
+I1125 17:29:43.803028     180 server.go:5217] [RemoteControl] Subscription callback triggered.
+W1125 17:29:43.803028     133 rpcs_plugin_auth.go:110] Not reloading plugin MCP servers: cannot get the signed-in user: error getting token source: You are not logged into Antigravity.
+I1125 17:29:43.804594     180 server.go:5220] [RemoteControl] RemoteControlEnabled value: false
+I1125 17:29:43.804594     180 server.go:6369] [RemoteControl] Session toggle is off, staying disconnected
+I1125 17:29:43.804594     180 server.go:6047] [RemoteControl] Resolved proxyServerURL: ""
+I1125 17:29:43.805125     205 manager.go:98] Migration [MIGRATION_ID_SANITY_CHECK_PROJECT_URIS] is enabled
+I1125 17:29:43.805125     180 profiler.go:231] Continuous pprof profiling is disabled.
+I1125 17:29:43.806833     205 manager.go:107] Migration [MIGRATION_ID_SANITY_CHECK_PROJECT_URIS] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1125 17:29:43.806833     205 manager.go:98] Migration [MIGRATION_ID_PLUGIN_ENABLEMENT] is enabled
+I1125 17:29:43.808088     205 manager.go:107] Migration [MIGRATION_ID_PLUGIN_ENABLEMENT] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1125 17:29:43.808088     205 manager.go:98] Migration [MIGRATION_ID_BUILTIN_SIDECARS_TO_PLUGINS] is enabled
+I1125 17:29:43.809688     205 manager.go:107] Migration [MIGRATION_ID_BUILTIN_SIDECARS_TO_PLUGINS] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1125 17:29:43.809688     205 manager.go:95] Migration [MIGRATION_ID_LIN_BUILTIN_TO_MARKETPLACE] is disabled, skipping entirely
+I1125 17:29:43.809688     205 manager.go:95] Migration [MIGRATION_ID_ADOPT_BWG_INSTALLS] is disabled, skipping entirely
+I1125 17:29:43.810206     205 manager.go:95] Migration [MIGRATION_ID_GDRIVE_BUILTIN_PLUGIN] is disabled, skipping entirely
+I1125 17:29:43.810206     205 manager.go:98] Migration [MIGRATION_ID_RESET_MAGIC_WORKSPACE_VCS] is enabled
+I1125 17:29:43.811744     205 manager.go:107] Migration [MIGRATION_ID_RESET_MAGIC_WORKSPACE_VCS] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1125 17:29:43.811744     205 manager.go:95] Migration [MIGRATION_ID_SPLIT_SCIENCE_PLUGIN] is disabled, skipping entirely
+I1125 17:29:43.818041       1 auto_updater.go:372] Spawned background update process with PID 28032
+I1125 17:29:43.819138       1 common.go:194] Launching CLI mode
+E1125 17:29:43.819138       1 launchsteps.go:108] Failed to resolve GeminiDir ".gemini": .gemini must be an absolute path: path is not absolute, falling back to default
+I1125 17:29:43.819138       1 common.go:215] CLI app data directory: C:\Users\user\.gemini\antigravity-cli
+I1125 17:29:43.819669       1 server.go:315] Creating CLI server backend: product=antigravity workspaceDirs=[C:\Users\user\project] appDataDir=C:\Users\user\.gemini\antigravity-cli languageServer=true codeAssist=true
+I1125 17:29:43.820196       1 auth_provider.go:1146] [AuthProvider] SetEnableBusinessLogin called with enable: true
+I1125 17:29:43.851619       1 server.go:2366] Backend project ID updated dynamically to: default-cli-project
+I1125 17:29:43.851619       1 manager.go:610] Initializing CLI store manager for workspace C:\Users\user\project
+I1125 17:29:43.871798       1 cli_setting_manager.go:164] applyUserSettings: no shared config permissions from C:\Users\user\.gemini\config\config.json
+I1125 17:29:43.872859       1 cli_setting_manager.go:98] CLI settings initialized: permissions=&{Allow:[command(git) read_file(*)] Deny:[] Ask:[]}, toolPermission=request-review
+I1125 17:29:44.057837       1 hooks_manager.go:54] loaded 0 named hooks from 0 hooks.json file(s)
+I1125 17:29:44.057837       1 manager.go:794] CLI store manager initialized successfully
+I1125 17:29:44.057837       1 common.go:349] CLI store manager created successfully
+I1125 17:29:44.058359       1 cli_setting_manager.go:228] ApplyProjectPermissionGrants: no grants for project "CLI Project", cleared project permissions
+I1125 17:29:44.062042     259 keyring.go:64] keyringAuth: loaded token, expiry=2026-11-25 16:31:52.6540203 +0000 UTC expired=true
+I1125 17:29:44.130893     199 reconcile_summaries.go:94] [Summaries] reconcile checked 524 conversations, restored 0, cached 524, skipped 0, dropped 0, cancelled false in 325ms (resident: 0 -> 0)
+I1125 17:29:44.375488     259 browser.go:268] token refreshed, new expiry=2026-11-26 02:29:43.3754889 +0000 UTC m=+3600.352280201
+I1125 17:29:44.461380       1 auth.go:157] ChainedAuth: authenticated via keyring (effective: keyring)
+I1125 17:29:44.461896       1 server_oauth.go:221] applyAuthResult: email=user@example.com, authMethod=consumer, quotaProject=
+I1125 17:29:44.461896       1 server_oauth.go:226] OAuth: authenticated successfully as user@example.com
+I1125 17:29:44.462626       1 server_oauth.go:235] b.codeAssistClient.AuthProvider (0x1853ec17f3b0) is same as b.cliAuth (0x1853ec17f3b0)
+W1125 17:29:44.462626     191 cache.go:201] Failed to refresh cache in background: admin controls not applicable
+W1125 17:29:44.462626     278 cache.go:201] Failed to refresh cache in background: admin controls not applicable
+I1125 17:29:45.311569     186 http_helpers.go:787] URL: https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist Trace: 0x0
+I1125 17:29:45.719530     187 http_helpers.go:787] URL: https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels Trace: 0x0
+I1125 17:29:45.768959       1 model_config_manager.go:375] Propagating selected model override to backend: label="Gemini 4 Carbon (High)"
+I1125 17:29:45.768959     159 experiment_manager.go:66] Starting experiment refresh after login
+I1125 17:29:45.768959     158 quota_manager.go:68] doRefreshQuota: starting reload (force=true)
+I1125 17:29:45.771633     340 server.go:4794] Language server shutting down
+I1125 17:29:45.772164     340 server.go:4834] Waiting for migrations to complete to prevent partial migration state...
+I1125 17:29:45.773209     159 server.go:6369] [RemoteControl] Session toggle is off, staying disconnected
+I1125 17:29:45.773209     159 server.go:6047] [RemoteControl] Resolved proxyServerURL: ""
+I1125 17:29:45.773209     159 experiment_manager.go:70] Experiments refreshed after login
+I1125 17:29:45.773209     345 manager.go:1701] Reloading system slash commands
+I1125 17:29:45.773209     242 manager.go:1796] SetCycleMode called: auto
+E1125 17:29:45.773747     132 file_watcher.go:194] skipping empty or temp file: 
+I1125 17:29:45.822250     242 manager.go:1802] auto mode is unavailable, falling back to default

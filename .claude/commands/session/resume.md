@@ -14,7 +14,7 @@ Cold-start a fresh session into full continuity: read the previous session's pre
 
 `/session:resume [--turbo] [--read-only]`
 
-- `--turbo` — re-enter speed mode by calling `/session:turbo` after the substrate is up (re-applies the previous session's authorization profile so you're not asked per-action again). Default: off (honor the standing autonomy table).
+- `--turbo` — re-enter speed mode: after the substrate is up, the report gives the person the one `/session:turbo` line to type (re-applies the previous session's authorization profile so you're not asked per-action again). Default: off (honor the standing autonomy table).
 - `--read-only` — the OLD behavior: load + display + summarize the handoff and STOP. No mode change, no team, no execution. Use when you just want to see where things were.
 
 ## The authorization this skill carries (read this — it's the doctrine reconciliation)
@@ -36,8 +36,8 @@ Read the loaded handoff + `TRACKER.md`. Establish: the active epic/sprint, the n
 
 ### Step 3 — Re-establish the substrate
 Bring the operating environment back to where the handoff expects it:
-- **Mode + team.** If the handoff indicates sprint/adhoc work in flight, enter the mode (`/mode:sprint` or `/mode:adhoc`) and stand up the persistent team per that mode's Step 1.5/1.75 — plain names (`Epsilon`/`Beta`), reconcile any stale members (step 1.75 reconciliation), confirm BOTH readiness pings before proceeding. **Honor the operating model the handoff names** — e.g. if it says "ε orchestrates, α is the thin substrate-hand," hand ε the orchestration rather than doing the legwork in α.
-- **Turbo (`--turbo`).** If `--turbo` was passed, run `/session:turbo` (or `node scripts/turbo/apply.js` with the handoff's prior scope) to re-apply the speed profile. If the handoff notes a still-live grant, just verify it rather than re-granting.
+- **Mode + team.** If the handoff indicates sprint/adhoc work in flight, enter the mode without the Skill tool, but only when the mode name matches `^[a-z0-9-]+$`, `.claude/commands/mode/<mode>.md` exists as a plain file (not a link), and it names no delete, deploy or spend action. Then read that file and carry out its steps yourself (the `node scripts/mode-set.js <mode>` call and the named team spawns it lists), and stand up the persistent team per that mode's Step 1.5/1.75 — plain names (`Epsilon`/`Beta`), reconcile any stale members (step 1.75 reconciliation), confirm BOTH readiness pings before proceeding. If the name does not match, the file is missing or is a link, or it names such an action, do not enter the mode yourself: give the person the `/mode:<mode>` line to type. **Honor the operating model the handoff names** — e.g. if it says "ε orchestrates, α is the thin substrate-hand," hand ε the orchestration rather than doing the legwork in α.
+- **Turbo (`--turbo`).** If `--turbo` was passed, do not run `/session:turbo` or `scripts/turbo/apply.js` yourself: the speed profile is the person's own line. Your first report gives the person the one line to type: `/session:turbo` (with the handoff's prior scope, if any). If the handoff notes a still-live grant, just verify it rather than re-granting.
 - **Worktrees / branch.** If the handoff says to resume on a specific branch (e.g. an unmerged mid-fix-cycle sprint branch), `git switch` to it. Preserved worktrees named in the handoff are the build surfaces — don't recreate them.
 
 ### Step 4 — Execute the next action (autonomously, within bounds)
@@ -55,7 +55,7 @@ One concise status: loaded-from + age, the reconciled next-action, substrate re-
 
 ## Related
 - `/session:end` (esp. `--fast`) — writes the `DUMP.md` this skill consumes.
-- `/session:turbo` — re-applied by `--turbo`.
+- `/session:turbo` — the line the person types after `--turbo`.
 - `/session:dump`, `/session:handoff`, `/session:checkpoint` — the handoff artifacts loaded in Step 1.
 - `/mode:sprint`, `/mode:adhoc` — the modes + team stood up in Step 3.
 - `TRACKER.md` — the enforced source of truth that outranks the handoff.

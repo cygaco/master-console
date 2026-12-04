@@ -392,6 +392,15 @@
       "docsToken": "paths.appScaffoldTemplates",
       "_note": "Product-studio — pinned Next.js+Tailwind v4+shadcn/ui+Radix+Lucide app scaffold materialized into products by scripts/scaffold/app.js. Enforced complete+coherent by scripts/checks/scaffold-coverage-scan.js."
     },
+    "launchFilmTemplates": {
+      "path": "_mc/templates/launch-film",
+      "kind": "dir",
+      "owner": "framework",
+      "mutable": true,
+      "introducedIn": "2.3.4",
+      "docsToken": "paths.launchFilmTemplates",
+      "_note": "Launch-film starter kit, copied into a folder the user names by scripts/growth/launch-film-kit.js (never into this repository). Tested by scripts/growth/launch-film-kit.test.js."
+    },
     "manifest": {
       "path": ".claude/manifest.json",
       "kind": "json",
@@ -1241,6 +1250,186 @@
       "introducedIn": "2.3.0",
       "docsToken": "paths.plainState",
       "_note": "The plain-language skill router (scripts/hooks/plain-session.js, scripts/hooks/plain-prompt.js): index.json (ranker index + session skill map, rebuilt when a skill file or the mc.plain settings change), pending.json (the latest message's first 160 characters and what was suggested), log.jsonl (suggested vs run, capped at about 1 MB). Local only, gitignored; writes refuse links and paths outside the project."
+    },
+    "planArchive": {
+      "path": ".claude/plans",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.planArchive",
+      "_note": "Archive of plan text written by the session tracker (up to 10,000 characters per plan). Local only."
+    },
+    "compactSummary": {
+      "path": ".claude/.compact-summary.md",
+      "kind": "md",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.compactSummary",
+      "_note": "The summary written after each context compaction. Local only."
+    },
+    "agentResultHashes": {
+      "path": ".claude/.agent-result-hashes.json",
+      "kind": "json",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.agentResultHashes",
+      "_note": "Hashes of recent agent results kept by the session tracker. Local only."
+    },
+    "lastCheckpoint": {
+      "path": ".claude/.last-checkpoint",
+      "kind": "file",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.lastCheckpoint",
+      "_note": "Time of the last periodic checkpoint. Local only."
+    },
+    "sessionStartCommit": {
+      "path": ".claude/.session-start-commit",
+      "kind": "file",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.sessionStartCommit",
+      "_note": "The commit a session started from. Local only."
+    },
+    "storeLock": {
+      "path": ".claude/.store-lock",
+      "kind": "file",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.storeLock",
+      "_note": "Lock file held while the agent store is written. Local only."
+    },
+    "buildsDir": {
+      "path": ".claude/project/builds",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.buildsDir",
+      "_note": "Build transaction records, one folder per build. Local only."
+    },
+    "mcState": {
+      "path": ".mc",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.mcState",
+      "_note": "Master Console local state: transactions and the mirror record. Local only."
+    },
+    "mcBackup": {
+      "path": ".mc-backup",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.mcBackup",
+      "_note": "Copies of files an install replaced, one folder per run. Local only."
+    },
+    "betaConsultDir": {
+      "path": "runtime/beta-consult",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.betaConsultDir",
+      "_note": "Context files written for each Beta consult. Local only."
+    },
+    "settingsLocal": {
+      "path": ".claude/settings.local.json",
+      "kind": "json",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.settingsLocal",
+      "_note": "Per-machine settings. Local only."
+    },
+    "reviewsDir": {
+      "path": "runtime/reviews",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.reviewsDir",
+      "_note": "Review dispatch output. Local only."
+    },
+    "skillRunsDir": {
+      "path": "runtime/skill-runs",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.skillRunsDir",
+      "_note": "Skill dispatch output. Local only."
+    },
+    "arbitrationDir": {
+      "path": "runtime/arbitration",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.arbitrationDir",
+      "_note": "Arbitration records. Local only."
+    },
+    "notesDir": {
+      "path": "runtime/notes",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.notesDir",
+      "_note": "Session notes and skill audit output. Local only."
+    },
+    "modelsResearchDir": {
+      "path": "runtime/models-research",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.modelsResearchDir",
+      "_note": "Model check and find output. Local only."
+    },
+    "epsilonPromptsDir": {
+      "path": "runtime/epsilon-prompts",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.epsilonPromptsDir",
+      "_note": "Prompts kept by the sprint liveness check. Local only."
+    },
+    "growthRuntimeDir": {
+      "path": "runtime/growth",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.growthRuntimeDir",
+      "_note": "Growth skill output. Local only."
+    },
+    "certAttestDir": {
+      "path": "runtime/cert-attest",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.certAttestDir",
+      "_note": "Certificate attestation output. Local only."
+    },
+    "adminPreviewDir": {
+      "path": "runtime/admin-preview",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.4.0",
+      "docsToken": "paths.adminPreviewDir",
+      "_note": "Admin preview output. Local only."
     }
   },
   "lintRules": {

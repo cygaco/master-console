@@ -206,6 +206,17 @@
       "testFixtures": ["fixtures/hooks/default/edit-text.json"]
     },
     {
+      "id": "lint-hook-output",
+      "script": "scripts/hooks/lint-hook-output.js",
+      "owner": "framework",
+      "enabled": true,
+      "failMode": "fail-open",
+      "fixturesRequired": true,
+      "purpose": "PreToolUse payload-shape validator for Edit|Write. Warn-only — surfaces early when Claude Code renames a field.",
+      "registrations": [{ "event": "PreToolUse", "matcher": "Edit|Write" }],
+      "testFixtures": ["fixtures/hooks/default/pre-edit.json"]
+    },
+    {
       "id": "sprint-routing-guard",
       "script": "scripts/hooks/sprint-routing-guard.js",
       "owner": "framework",
@@ -578,6 +589,20 @@
       ]
     },
     {
+      "id": "first-run",
+      "script": "scripts/hooks/first-run.js",
+      "owner": "framework",
+      "enabled": true,
+      "failMode": "fail-open",
+      "fixturesRequired": true,
+      "purpose": "First session after install (startup and clear): when the guided setup never ran or stopped midway, tells the model to greet the person and offer /mc:setup. Reads local files only; silent for workers, subagents, builder worktrees, the framework source, finished or dismissed setups; never blocks.",
+      "registrations": [{ "event": "SessionStart", "matcher": "" }],
+      "testFixtures": [
+        "fixtures/hooks/first-run/session-start.json",
+        "fixtures/hooks/first-run/not-session.json"
+      ]
+    },
+    {
       "id": "tracker-completion-gate",
       "script": "scripts/hooks/tracker-completion-gate.js",
       "owner": "framework",
@@ -730,17 +755,6 @@
       "purpose": "Remind to pair a new auto-memory entry with an enforcer. PostToolUse additionalContext + stderr; always exits 0, never blocks.",
       "registrations": [{ "event": "PostToolUse", "matcher": "Edit|Write" }],
       "testFixtures": ["fixtures/hooks/default/post-edit.json"]
-    },
-    {
-      "id": "lint-hook-output",
-      "script": "scripts/hooks/lint-hook-output.js",
-      "owner": "framework",
-      "enabled": true,
-      "failMode": "fail-open",
-      "fixturesRequired": true,
-      "purpose": "PreToolUse payload-shape validator for Edit|Write. Warn-only — surfaces early when Claude Code renames a field.",
-      "registrations": [{ "event": "PreToolUse", "matcher": "Edit|Write" }],
-      "testFixtures": ["fixtures/hooks/default/pre-edit.json"]
     },
     {
       "id": "version-bump-guard",

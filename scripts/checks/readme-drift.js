@@ -29,7 +29,11 @@ function countHooks(settings) {
   return n;
 }
 
-function countTrackedSkills(root) {
+const NEWLINE = String.fromCharCode(10);
+const SETTINGS_REL = ".claude/settings.json";
+const isSkillPath = (f) => f.startsWith(".claude/commands/") && f.endsWith(".md");
+
+function trackedSkills(root) {
   const out = execSync("git ls-files -- .claude/commands", {
     cwd: root,
     encoding: "utf8",
@@ -39,13 +43,53 @@ function countTrackedSkills(root) {
   return out
     .split("\n")
     .map((s) => s.trim())
-    .filter((f) => f && f.endsWith(".md")).length;
+    .filter(isSkillPath);
+}
+
+function countTrackedSkills(root) {
+  return trackedSkills(root).length;
+}
+
+function publishSources(root) {
+  const read = (name) => fs.readFileSync(path.join(root, "scripts", "public-repo", name), "utf8");
+  const policy = JSON.parse(read("policy.json"));
+  if (policy.schema !== "mc/public-repo-policy/v1" || !policy.seeds || typeof policy.seeds !== "object") {
+    throw new Error("scripts/public-repo/policy.json: unknown schema or no seeds object");
+  }
+  const paths = read("allowlist.txt").split(NEWLINE).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  if (new Set(paths).size !== paths.length) throw new Error("scripts/public-repo/allowlist.txt: duplicate entries");
+  const seeded = (p) => Object.prototype.hasOwnProperty.call(policy.seeds, p);
+  return new Map(paths.map((p) => [p, seeded(p) ? `scripts/public-repo/seeds/${policy.seeds[p]}` : p]));
+}
+
+function publicCopy(root) {
+  const publishDir = path.join(root, "scripts", "public-repo");
+  if (!fs.existsSync(path.join(publishDir, "allowlist.txt"))) {
+    const left = ["policy.json", "generate.js"].filter((f) => fs.existsSync(path.join(publishDir, f)));
+    if (left.length) throw new Error(`scripts/public-repo has ${left.join(" and ")} but no allowlist.txt; the public copy cannot be counted`);
+    return null;
+  }
+  const sources = publishSources(root);
+
+  const tracked = new Set(trackedSkills(root));
+  const skills = [...sources.keys()].filter(isSkillPath);
+  const absent = skills.filter((p) => sources.get(p) === p && !tracked.has(p));
+  if (absent.length) throw new Error(`the publish allowlist names skill file(s) that are not tracked: ${absent.slice(0, 5).join(", ")}`);
+  if (!sources.has(SETTINGS_REL)) throw new Error(`the publish allowlist does not list ${SETTINGS_REL}; the public hook count cannot be derived`);
+  return { skills: skills.length, settingsSource: sources.get(SETTINGS_REL) };
 }
 
 function expectedFromTree(root) {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  const settings = JSON.parse(fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8"));
-  return { version: String(pkg.version), skills: countTrackedSkills(root), hooks: countHooks(settings) };
+  const pub = publicCopy(root);
+  const settingsSource = pub ? pub.settingsSource : SETTINGS_REL;
+  const settings = JSON.parse(fs.readFileSync(path.join(root, settingsSource), "utf8"));
+  return {
+    version: String(pkg.version),
+    skills: pub ? pub.skills : countTrackedSkills(root),
+    hooks: countHooks(settings),
+    counted: `${pub ? "public copy per the publish allowlist" : "tracked tree"}, hooks from ${settingsSource}`,
+  };
 }
 
 function evaluate(found, expected) {
@@ -58,6 +102,11 @@ function evaluate(found, expected) {
     }
   }
   return { ok: problems.length === 0, problems };
+}
+
+function versionLineProblem(text, version) {
+  const { problems } = evaluate(parseReadme(text), { version });
+  return problems.find((p) => p.field === "version") || null;
 }
 
 function parseArgs(argv) {
@@ -108,18 +157,18 @@ function main() {
   if (o.json) {
     process.stdout.write(JSON.stringify({ ok: r.ok, readme, expected, found, problems: r.problems }, null, 2) + "\n");
   } else if (r.ok) {
-    process.stdout.write(`OK   [readme-drift] ${path.basename(readme)}: version ${expected.version} · ${expected.skills} slash commands · ${expected.hooks} automated hooks\n`);
+    process.stdout.write(`OK   [readme-drift] ${path.basename(readme)}: version ${expected.version} · ${expected.skills} slash commands · ${expected.hooks} automated hooks${expected.counted ? ` (counted: ${expected.counted})` : ""}\n`);
   } else {
     process.stderr.write(`FAIL [readme-drift] ${readme} — ${r.problems.length} problem(s):\n`);
     for (const p of r.problems) {
       const label = p.field === "version" ? "**Version:**" : p.field === "skills" ? "**Skills:**" : "**Hooks:**";
       process.stderr.write(`  - ${p.field}: expected ${JSON.stringify(p.expected)}, found ${p.kind === "missing" ? "MISSING line" : JSON.stringify(p.found)}  (line form: ${label} …)\n`);
     }
-    process.stderr.write("\nFix: update the three fact lines in README.md to the values above (they are derived from package.json, the tracked .claude/commands tree, and .claude/settings.json).\n");
+    process.stderr.write(`\nFix: update the three fact lines in README.md to the values above (version from package.json; skills and hooks counted from: ${expected.counted || "the --expect-* values"}).\n`);
   }
   return r.ok ? 0 : 1;
 }
 
 if (require.main === module) process.exit(main());
 
-module.exports = { LINE_RES, parseReadme, countHooks, countTrackedSkills, expectedFromTree, evaluate };
+module.exports = { LINE_RES, publishSources, parseReadme, countHooks, countTrackedSkills, expectedFromTree, evaluate, versionLineProblem };

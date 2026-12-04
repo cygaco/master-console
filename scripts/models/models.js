@@ -4,8 +4,48 @@ const HELP = [
   "models find [--json] [--provider <p>]      what each lab serves now, and what is gone",
   "models swap <old> <new> [--role <r>]       replace one configured model (shipped defaults unless --role)",
   "     flags: --dry-run  --no-ping  --no-regen",
-  "models undo [<backup-id>] [--no-regen]     put back the last swap (or the named one)",
+  "models undo [<backup-id>] [--no-regen]     put back the last swap or catalog edit (or the named one)",
+  "models catalog add <provider> <model-id>   add a model to the catalog",
+  "     fields: --display <name>  --api-id <id>  --context <tokens>  --max-output <tokens>",
+  "             --input-price <usd/Mtok>  --output-price <usd/Mtok>  --effort <a,b,c>",
+  "models catalog retire <provider> <model-id>   drop a model nothing names any more",
+  "models catalog default <provider> <model-id>  move a lab's default to a catalog model",
+  "     catalog edits only show the plan; add --apply to write",
 ];
+
+const CATALOG_USAGE = "usage: models catalog add|retire|default <provider> <model-id> [fields] [--apply]";
+const CATALOG_FIELDS = {
+  "--display": "display",
+  "--api-id": "apiId",
+  "--context": "context",
+  "--max-output": "maxOutput",
+  "--input-price": "inputPrice",
+  "--output-price": "outputPrice",
+  "--effort": "effort",
+};
+
+function parseCatalog(argv) {
+  const pos = [];
+  const fields = {};
+  let apply = false;
+  let dry = false;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--apply") apply = true;
+    else if (a === "--dry-run") dry = true;
+    else if (Object.prototype.hasOwnProperty.call(CATALOG_FIELDS, a)) {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("--")) return { error: `missing value for ${a}` };
+      fields[CATALOG_FIELDS[a]] = v;
+    } else if (a.startsWith("--")) return { error: `unknown flag ${a}` };
+    else pos.push(a);
+  }
+  const [action, provider, id] = pos;
+  if (pos.length !== 3 || !["add", "retire", "default"].includes(action)) return { error: CATALOG_USAGE };
+  if (apply && dry) return { error: "use --apply or --dry-run, not both" };
+  if (action !== "add" && Object.keys(fields).length) return { error: `catalog ${action} takes no model fields` };
+  return { action, provider, id, fields, apply };
+}
 
 const SWAP_FLAGS = new Set(["role", "dry-run", "no-ping", "no-regen"]);
 const UNDO_FLAGS = new Set(["no-regen"]);
@@ -38,6 +78,18 @@ function main(argv, deps) {
       return 1;
     }
     return find.main(rest);
+  }
+  if (verb === "catalog") {
+    const c = parseCatalog(rest);
+    if (c.error) {
+      out(c.error);
+      if (c.error !== CATALOG_USAGE) out(CATALOG_USAGE);
+      return 2;
+    }
+    const editLib = d.catalogLib || require("./catalog-edit");
+    const r = editLib.catalogEdit({ ...(d.catalogOpts || {}), root: d.root, ...c });
+    r.lines.forEach((l) => out(l));
+    return r.ok ? 0 : 1;
   }
   const swapLib = d.swapLib || require("./swap");
   const p = parse(rest);

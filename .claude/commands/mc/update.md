@@ -13,8 +13,8 @@ The actual engine lives at `scripts/mc/update.js`. This skill is a thin wrapper 
 |---|---|
 | `/mc:update` | Dry-run against latest available release capsule. Prints the 12-category plan + class-A/B/C breakdown. **Safe.** |
 | `/mc:update 0.2.0` | Dry-run against capsule `framework/releases/0.2.0/`. |
-| `/mc:update --apply` | **Apply** the latest plan. Class A auto-apply, Class B apply-with-reviewer, Class C escalates. |
-| `/mc:update --apply --confirm-deletes` | Same as above, plus actually executes Class A `DELETE_SAFE` removals (otherwise deferred). |
+| `/mc:update --apply` | **Apply** the latest plan. Class A auto-apply, Class B apply-with-reviewer, Class C escalates. Files the release removes (`DELETE_SAFE`) are left on disk and reported as skipped. |
+| `/mc:update --apply --confirm-deletes` | Same as above, plus removes the `DELETE_SAFE` files. Use it only after the user has read that list (Step 2). |
 | `/mc:update --json` | Machine-readable output. |
 
 ## Procedure
@@ -40,11 +40,16 @@ node "<canonical>/scripts/mc/update.js" --to <version> --target <product-path> -
 Run these from the product folder. `<canonical>` is the MC clone you are updating from:
 
 ```bash
-node "<canonical>/scripts/mc/update.js" --to <version> --target . --dry-run                   # default
-node "<canonical>/scripts/mc/update.js" --to <version> --target . --apply --confirm-deletes   # if --apply supplied
+node "<canonical>/scripts/mc/update.js" --to <version> --target . --dry-run                          # default
+node "<canonical>/scripts/mc/list-decisions.js" --to <version> --target . --source "<canonical>"      # every file with its category
+node "<canonical>/scripts/mc/update.js" --to <version> --target . --apply                            # if --apply supplied
 ```
 
-Use the canonical copy because the product's own copy of the engine may be older than the fixes in the release you are installing. `--source` defaults to the engine's own repo. `--confirm-deletes` runs the Class A deletes in the plan; leave it off to defer them.
+Use the canonical copy because the product's own copy of the engine may be older than the fixes in the release you are installing. `--source` defaults to the engine's own repo.
+
+**Deletions are decided before the apply.** A plain apply does not pass `--confirm-deletes`. Without that flag the apply does not refuse: it removes none of the plan's `DELETE_SAFE` files, applies the rest, counts them (`skipped=N`) and marks each one `DELETE_SKIPPED` in the per-file list (which shows the first 20 changed entries; `--verbose-files` shows all). Before applying, show the user the `DELETE_SAFE` lines from `list-decisions.js`. Only after they have read the list and asked for the removals, add `--confirm-deletes` to the apply command.
+
+**Running the update again does not remove files a plain apply skipped**, even though the engine's closing message suggests re-running with `--confirm-deletes`: the new install record no longer lists those files, so a later plan does not see them. If the apply already ran without the flag, give the user the list so they can remove those files by hand.
 
 The older form, `node scripts/mc/update.js --to <version> --source <canonical> --apply`, works for installs from 2.3.1 onward: when the source is a newer version, the product's engine hands the run to the source's engine and prints one line saying so. A 2.2.0 or 2.3.0 product has no handoff yet, so it needs the canonical command above. `--no-handoff` keeps the run on the local copy. `--status` and `--rollback` are never handed over.
 
@@ -76,15 +81,29 @@ Then render the standard human report shape:
 
 ### Step 4 — if --apply
 
+Before it writes anything, a real apply prints one line on stderr naming the source it resolved: `[update] applying release <v> from <path>` (plus `, files from <dir>` when `--source-root` is given). Quote that line to the user verbatim before you report the update as done, so the user sees which source was applied.
+
 The engine walks the plan and writes to the local install:
 - Class A `ADD_SAFE` / `UPDATE_SAFE` / `GENERATED_REBUILD` / `MERGE_SAFE` → copy from capsule's source tree to the local destination.
-- Class A `DELETE_SAFE` → deferred unless `--confirm-deletes` is passed.
+- Class A `DELETE_SAFE` → removed only when `--confirm-deletes` is passed; otherwise left on disk and reported as skipped (see Step 2).
 - Class A `LOCAL_ONLY` / `LOCAL_CUSTOMIZED` → no-op.
 - Class A `ORPHAN_KEPT` (removed upstream, and either a project-owned / framework-template copy the user modified, or an asset with no installed hash to compare against) → kept, never deleted; reported "kept (modified by you)" or "kept (cannot verify it is unmodified)".
 - Class B `MERGE_SAFE` / `RENAME_SAFE` / `MIGRATION_REQUIRED` → applied in this run; reviewer surfaces in the report.
 - Class C — refused. Engine returns `ok:false` with an `ESCALATE:` error and a sample of offenders.
 
 After the apply, run the `postUpdateChecks` from `release.json` in order. Any non-zero exit → stop, surface the failing check, and recommend `/mc:doctor` to verify state.
+
+**The `_mc/` mirror.** A mirror file the framework cannot prove it wrote is kept, with the new version beside it as `<file>.mc-new`. A copy no record lists is replaced only when its bytes are exactly those of the file at the install record's `installedCommit` (a full commit id), read from the source clone's git; a line-ending-only difference keeps it. The closing report names each file replaced this way. A write refused because another program holds the file is retried for about 3 seconds.
+
+**Exit codes of the update.**
+
+| Exit | Meaning |
+|---|---|
+| `0` | Dry run, or applied. Warnings (a kept file, a failed `_mc/MANIFEST.json` build) still exit `0`; the closing report names each one under "Risks remaining". |
+| `1` | Either nothing was applied (refused, blocked or rolled back), or the update **was applied** and then something failed: a post-update check, a `--strict-postflight` red, or a `_mc/` mirror file that could not be written. Read the verdict, not the code: "Update applied with failures" (`--json`: `committed: true`) means the transaction stands and nothing is rolled back. |
+| `2` | Usage or engine error. |
+
+For a mirror file that could not be written (`--json`: `mirrorWriteFailures`), close the program that holds it and run the update again; the file is replaced then.
 
 ### Step 5 — write installed snapshot
 

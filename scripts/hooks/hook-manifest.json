@@ -1,7 +1,7 @@
 {
   "$schema": "mc/hook-manifest/v1",
   "generatedFrom": "framework/hooks.registry.json",
-  "updatedAt": "sha256:d1f0f63687fd703b",
+  "updatedAt": "sha256:7e7f8c68a43482d4",
   "hooks": {
     "session-start.js": {
       "script": "scripts/hooks/session-start.js",
@@ -283,6 +283,23 @@
       "blocks": [],
       "testFixtures": [
         "fixtures/hooks/default/edit-text.json"
+      ],
+      "owner": "framework",
+      "fixturesRequired": true,
+      "enabled": true
+    },
+    "lint-hook-output.js": {
+      "script": "scripts/hooks/lint-hook-output.js",
+      "events": [
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "Edit|Write"
+        }
+      ],
+      "failMode": "fail-open",
+      "blocks": [],
+      "testFixtures": [
+        "fixtures/hooks/default/pre-edit.json"
       ],
       "owner": "framework",
       "fixturesRequired": true,
@@ -849,6 +866,24 @@
       "fixturesRequired": true,
       "enabled": true
     },
+    "first-run.js": {
+      "script": "scripts/hooks/first-run.js",
+      "events": [
+        {
+          "hookEvent": "SessionStart",
+          "matcher": ""
+        }
+      ],
+      "failMode": "fail-open",
+      "blocks": [],
+      "testFixtures": [
+        "fixtures/hooks/first-run/session-start.json",
+        "fixtures/hooks/first-run/not-session.json"
+      ],
+      "owner": "framework",
+      "fixturesRequired": true,
+      "enabled": true
+    },
     "tracker-completion-gate.js": {
       "script": "scripts/hooks/tracker-completion-gate.js",
       "events": [
@@ -1028,23 +1063,6 @@
       "blocks": [],
       "testFixtures": [
         "fixtures/hooks/default/post-edit.json"
-      ],
-      "owner": "framework",
-      "fixturesRequired": true,
-      "enabled": true
-    },
-    "lint-hook-output.js": {
-      "script": "scripts/hooks/lint-hook-output.js",
-      "events": [
-        {
-          "hookEvent": "PreToolUse",
-          "matcher": "Edit|Write"
-        }
-      ],
-      "failMode": "fail-open",
-      "blocks": [],
-      "testFixtures": [
-        "fixtures/hooks/default/pre-edit.json"
       ],
       "owner": "framework",
       "fixturesRequired": true,

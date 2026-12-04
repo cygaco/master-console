@@ -2,15 +2,24 @@
 
 const { execSync, spawnSync } = require("child_process");
 const fs = require("fs");
+const { LABEL: CLAUDE_ONLY_LABEL } = require("./dispatch/claude-only-text");
 const path = require("path");
-const readline = require("readline");
 const {
   scaffoldProduct,
+  claudeCodeVersionAllowsInstall,
+  snapshotSettingsForCarry,
+  frameworkDocsToChange,
+  installFrameworkDocs,
+  regenerateFrameworkManifest,
+  planFrameworkDoc,
+  FRAMEWORK_DOC_FILES,
+  refusedLink,
   populateMcMirror,
   regenerateMcManifest,
   writeProductManifest,
   writeAgentStore,
   writeProductSettings,
+  ownSettingsNote,
 } = require("./mc/scaffold-core");
 
 const OK = "\x1b[32m  ✓  \x1b[0m";
@@ -44,28 +53,11 @@ function cmdExists(cmd) {
   }
 }
 
-function copyDir(src, dest) {
-  if (!fs.existsSync(src)) return 0;
-  let count = 0;
-  fs.mkdirSync(dest, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const srcPath = path.join(src, entry.name);
-    const destPath = path.join(dest, entry.name);
-    if (entry.isDirectory()) {
-      count += copyDir(srcPath, destPath);
-    } else {
-      if (fs.existsSync(destPath)) {
-        log("warn", `Skipped (exists): ${path.relative(TARGET, destPath)}`);
-      } else {
-        fs.copyFileSync(srcPath, destPath);
-        count++;
-      }
-    }
-  }
-  return count;
-}
-
-if (process.argv.slice(2).some((a) => a === "--help" || a === "-h")) {
+const rawArgs = process.argv.slice(2);
+const endOfOptions = rawArgs.indexOf("--");
+const optionArgs = endOfOptions === -1 ? rawArgs : rawArgs.slice(0, endOfOptions);
+const pathArgs = endOfOptions === -1 ? [] : rawArgs.slice(endOfOptions + 1);
+if (optionArgs.some((a) => a === "--help" || a === "-h")) {
   console.log(
     [
       "Usage: node scripts/mc-setup.js [target-project-path] [flags]",
@@ -74,20 +66,42 @@ if (process.argv.slice(2).some((a) => a === "--help" || a === "-h")) {
       "",
       "Flags:",
       "  --dry-run              print the install plan instead of installing",
+      "  --yes, -y              no questions: use the defaults (this is also the default)",
+      "  --interactive          ask a few questions first (needs a terminal)",
       "  --skip-backup          do not back up existing config to .mc-backup/",
       "  --skip-manifest-check  skip the post-install manifest-coverage check",
       "  --strict-manifest      exit non-zero when the manifest-coverage check has findings",
+      "  --verbose              list every kept file instead of counting them",
+      "  --clean-ghosts         delete files an earlier install left that this release no longer ships",
       "  --help, -h             print this help and exit without installing",
     ].join("\n"),
   );
   process.exit(0);
 }
-const argv = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-const flags = new Set(process.argv.slice(2).filter((a) => a.startsWith("--")));
+const KNOWN_FLAGS = new Set([
+  "--yes",
+  "-y",
+  "--interactive",
+  "--dry-run",
+  "--skip-backup",
+  "--skip-manifest-check",
+  "--strict-manifest",
+  "--clean-ghosts",
+  "--verbose",
+]);
+const argv = [...optionArgs.filter((a) => !a.startsWith("-")), ...pathArgs];
+const flags = new Set(optionArgs.filter((a) => a.startsWith("-")));
+const unknownFlags = [...flags].filter((f) => !KNOWN_FLAGS.has(f));
+if (unknownFlags.length > 0) {
+  console.error(`Unknown option: ${unknownFlags.join(" ")}`);
+  console.error("Usage: node scripts/mc-setup.js [target-project-path] [--yes] [--dry-run] ...  (--help lists them)");
+  process.exit(2);
+}
 const TARGET = path.resolve(argv[0] || ".");
 const MC = path.resolve(__dirname, "..");
 const YES = flags.has("--yes") || flags.has("-y");
 const DRY_RUN = flags.has("--dry-run");
+const VERBOSE = flags.has("--verbose");
 const SKIP_BACKUP = flags.has("--skip-backup");
 const SKIP_MANIFEST_CHECK = flags.has("--skip-manifest-check");
 const STRICT_MANIFEST = flags.has("--strict-manifest");
@@ -97,69 +111,156 @@ if (!fs.existsSync(TARGET)) {
   process.exit(1);
 }
 
+if (!DRY_RUN && !claudeCodeVersionAllowsInstall()) process.exit(1);
+
+{
+  const { olderInstallRefusal } = require("./mc/lib/install-version-guard");
+  const refusal = olderInstallRefusal(TARGET, shipVersion());
+  if (refusal) {
+    console.error(refusal);
+    process.exit(2);
+  }
+}
+
+function shipVersion() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(MC, ".claude", "framework-manifest.json"), "utf8")).version || null;
+  } catch {
+    return null;
+  }
+}
+
 function backupExisting() {
-  if (SKIP_BACKUP) return null;
-  const ts = new Date().toISOString().replace(/[:.]/g, "-");
-  const backupRoot = path.join(TARGET, ".mc-backup", ts);
-  const backupTargets = [
-    "CLAUDE.md",
-    "AGENTS.md",
-    ".gitignore",
-    ".claude",
-    "scripts/hooks",
-  ];
-  let backedUp = 0;
-  for (const rel of backupTargets) {
-    const src = path.join(TARGET, rel);
-    if (!fs.existsSync(src)) continue;
-    const dest = path.join(backupRoot, rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    const stat = fs.statSync(src);
-    if (stat.isDirectory()) {
-      const copyDirRecursive = (s, d) => {
-        fs.mkdirSync(d, { recursive: true });
-        for (const entry of fs.readdirSync(s, { withFileTypes: true })) {
-          const sp = path.join(s, entry.name);
-          const dp = path.join(d, entry.name);
-          if (entry.isDirectory()) copyDirRecursive(sp, dp);
-          else fs.copyFileSync(sp, dp);
-        }
-      };
-      copyDirRecursive(src, dest);
-    } else {
-      fs.copyFileSync(src, dest);
+  if (SKIP_BACKUP) {
+    log("info", "Backup skipped (--skip-backup): the files this install changes are not copied.");
+    return null;
+  }
+  const rels = new Set(frameworkDocsToChange({ target: TARGET, mcRoot: MC }).map((p) => p.name));
+  const readLatin1 = (file) => {
+    try {
+      return fs.readFileSync(file, "latin1");
+    } catch {
+      return "";
     }
-    backedUp++;
+  };
+  if (fs.existsSync(path.join(TARGET, ".gitignore"))) {
+    if (!readLatin1(path.join(TARGET, ".gitignore")).includes("# >>> MC runtime (managed, do not edit) >>>")) {
+      rels.add(".gitignore");
+    } else {
+      try {
+        const journal = require("./hooks/lib/journal-paths");
+        const { ensureManagedBlock } = require("./lib/ensure-gitignore-line");
+        const would = ensureManagedBlock(
+          TARGET,
+          { start: journal.START, end: journal.END, lines: journal.journalIgnoreLines(MC) },
+          { check: true },
+        );
+        if (would.status === "added" || would.status === "updated") rels.add(".gitignore");
+      } catch {
+      }
+    }
   }
-  if (backedUp > 0) {
-    fs.writeFileSync(
-      path.join(backupRoot, "BACKUP_MANIFEST.json"),
-      JSON.stringify(
-        {
-          created: new Date().toISOString(),
-          files_backed_up: backedUp,
-          mc_version: MC,
-        },
-        null,
-        2,
-      ),
-    );
+  const settingsRel = ".claude/settings.json";
+  if (fs.existsSync(path.join(TARGET, settingsRel)) && !/"_compiledBy"/.test(readLatin1(path.join(TARGET, settingsRel)))) {
+    rels.add(settingsRel);
+    if (fs.existsSync(path.join(TARGET, ".claude", "settings.local.json"))) rels.add(".claude/settings.local.json");
+  }
+  const todo = [...rels].filter((rel) => {
+    try {
+      return fs.statSync(path.join(TARGET, rel)).isFile();
+    } catch {
+      return false;
+    }
+  });
+  if (todo.length === 0) {
     log(
-      "ok",
-      `Backed up ${backedUp} pre-install file(s) to .mc-backup/${ts}/`,
+      "info",
+      "No backup taken: none of your own files that this install changes needed a copy (files the framework built are rewritten in place).",
     );
-    log("info", "/mc:uninstall restores from this backup.");
+    return null;
   }
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  let ts = stamp;
+  for (let n = 2; fs.existsSync(path.join(TARGET, ".mc-backup", ts)); n++) ts = `${stamp}-${n}`;
+  const backupRoot = path.join(TARGET, ".mc-backup", ts);
+  const manifestFile = path.join(backupRoot, "BACKUP_MANIFEST.json");
+  const noBackup = () => {
+    log("fail", "No backup was made, so nothing was installed. Remove the link at .mc-backup, or use --skip-backup.");
+    process.exit(1);
+  };
+  if (refusedLink(TARGET, manifestFile, log)) noBackup();
+  const copied = [];
+  for (const rel of todo) {
+    const src = path.join(TARGET, rel);
+    let linked = false;
+    try {
+      linked = fs.lstatSync(src).isSymbolicLink();
+    } catch {
+    }
+    if (linked) {
+      log("warn", `${rel} is a link: it is not copied into the backup`);
+      continue;
+    }
+    if (refusedLink(TARGET, src, log)) {
+      log("warn", `${rel} is reached through a link out of the project: it is not copied into the backup`);
+      continue;
+    }
+    const dest = path.join(backupRoot, rel);
+    if (refusedLink(TARGET, dest, log)) noBackup();
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(src, dest);
+    copied.push(rel);
+  }
+  if (copied.length === 0) {
+    log("info", "No backup taken: none of the files that needed a copy could be copied (see the lines above).");
+    return null;
+  }
+  const earlier = (() => {
+    try {
+      return fs
+        .readdirSync(path.join(TARGET, ".mc-backup"))
+        .some((d) => d !== ts && fs.existsSync(path.join(TARGET, ".mc-backup", d, "BACKUP_MANIFEST.json")));
+    } catch {
+      return false;
+    }
+  })();
+  const installedBefore = fs.existsSync(path.join(TARGET, ".claude", "framework-installed.json"));
+  const preInstall = !earlier && !installedBefore;
+  fs.writeFileSync(
+    manifestFile,
+    JSON.stringify(
+      {
+        created: new Date().toISOString(),
+        pre_install: preInstall,
+        files_backed_up: copied.length,
+        files: copied.sort(),
+        mc_version: shipVersion(),
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  log("ok", `Backed up ${copied.length} file(s) this install changes to .mc-backup/${ts}/`);
+  log(
+    "info",
+    preInstall
+      ? "/mc:uninstall restores from this backup."
+      : "/mc:uninstall restores each file from the oldest backup that holds it.",
+  );
   return backupRoot;
 }
 
-function ask(rl, question, defaultValue) {
-  return new Promise((resolve) => {
-    const suffix = defaultValue ? `\x1b[2m [${defaultValue}]\x1b[0m` : "";
-    rl.question(`  ${question}${suffix} > `, (answer) => {
-      resolve(answer.trim() || defaultValue || "");
-    });
-  });
+function ask(question, defaultValue) {
+  const suffix = defaultValue ? `\x1b[2m [${defaultValue}]\x1b[0m` : "";
+  process.stdout.write(`  ${question}${suffix} > `);
+  const buf = Buffer.alloc(1024);
+  let n = 0;
+  try {
+    n = fs.readSync(0, buf, 0, buf.length, null);
+  } catch {
+    n = 0;
+  }
+  return buf.toString("utf8", 0, n).trim() || defaultValue || "";
 }
 
 function detectMainBranch(targetDir) {
@@ -216,10 +317,10 @@ let installed = 0;
 console.log(`${HEADER}  PREREQUISITES${RESET}`);
 
 const major = parseInt(process.version.slice(1));
-if (major >= 18) {
+if (major >= 20) {
   log("ok", `Node.js ${process.version}`);
 } else {
-  log("fail", `Node.js ${process.version} — need 18 or newer`);
+  log("fail", `Node.js ${process.version} — need 20 or newer`);
   log("info", "Download from https://nodejs.org");
   errors++;
 }
@@ -320,30 +421,25 @@ const interview = {
   mcSource: mcSourceDefault,
 };
 
-async function runInterview() {
+function runInterview() {
   if (YES || !flags.has("--interactive")) return;
-  if (!process.stdin.isTTY) return;
+  if (!process.stdin.isTTY) {
+    log("info", "--interactive needs a terminal; using the defaults");
+    return;
+  }
   console.log(`\n${HEADER}  INTERVIEW${RESET}`);
-  console.log(`  (5 questions — press Enter to accept defaults)\n`);
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-  interview.projectName = await ask(rl, "Project name", projectNameDefault);
-  interview.pitch = await ask(rl, "One-line pitch", "");
-  interview.mainBranch = await ask(rl, "Main branch", mainBranchDefault);
-  interview.mcSource = await ask(
-    rl,
-    "MC repo URL (for /mc:sync, /mc:check)",
-    mcSourceDefault,
-  );
-  rl.close();
+  console.log(`  (4 questions — press Enter to accept defaults)\n`);
+  interview.projectName = ask("Project name", projectNameDefault);
+  interview.pitch = ask("One-line pitch", "");
+  interview.mainBranch = ask("Main branch", mainBranchDefault);
+  interview.mcSource = ask("MC repo URL (for /mc:sync, /mc:check)", mcSourceDefault);
 }
+runInterview();
 
 const hookTools = {
-  prettier: detectTool("prettier") || detectTool("npx prettier"),
-  tsc: hasTsConfig && (detectTool("tsc") || detectTool("npx tsc")),
-  eslint: detectTool("eslint") || detectTool("npx eslint"),
+  prettier: detectTool("prettier"),
+  tsc: hasTsConfig && detectTool("tsc"),
+  eslint: detectTool("eslint"),
 };
 
 console.log(`\n${HEADER}  BACKUP${RESET}`);
@@ -355,8 +451,6 @@ if (DRY_RUN) {
   );
 } else {
   backupPath = backupExisting();
-  if (!backupPath)
-    log("info", "No pre-install files to back up (clean target).");
 }
 
 if (DRY_RUN) {
@@ -383,6 +477,7 @@ if (!DRY_RUN) {
   for (const dir of dirs) {
     const abs = path.join(TARGET, dir);
     if (!fs.existsSync(abs)) {
+      if (refusedLink(TARGET, abs, log)) continue;
       fs.mkdirSync(abs, { recursive: true });
       log("info", `Created: ${dir}/`);
       installed++;
@@ -422,9 +517,11 @@ for (const entries of Object.values(shipManifest.assets)) {
   for (const e of entries) currentAssetPaths.add(e.dest);
 }
 let ghostList = [];
+let priorInstallRecord = null;
 if (fs.existsSync(installedSnapshotPath)) {
   try {
     const prior = JSON.parse(fs.readFileSync(installedSnapshotPath, "utf8"));
+    priorInstallRecord = prior;
     const priorPaths = prior.installed_files || [];
     ghostList = priorPaths.filter(
       (p) => !currentAssetPaths.has(p) && fs.existsSync(path.join(TARGET, p)),
@@ -468,6 +565,7 @@ if (DRY_RUN) {
   for (const [kind, entries] of Object.entries(shipManifest.counts).sort(
     (a, b) => b[1] - a[1],
   )) {
+    if (kind === "framework_doc") continue;
     let existing = 0;
     const kindEntries = shipManifest.assets[kind] || [];
     for (const e of kindEntries) {
@@ -476,6 +574,18 @@ if (DRY_RUN) {
     console.log(
       `    ${kind.padEnd(18, " ")} ${entries} total; ${existing} already exist (would skip)`,
     );
+  }
+  console.log("\n  Framework docs (the framework text goes in a marked block, your own text stays):");
+  for (const name of FRAMEWORK_DOC_FILES) {
+    const plan = planFrameworkDoc({ target: TARGET, mcRoot: MC, name });
+    if (plan.action === "no-source") continue;
+    const what =
+      plan.action === "left"
+        ? `left as it is (${plan.why})`
+        : plan.action === "legacy"
+          ? "left as it is (framework text already there)"
+          : plan.action;
+    console.log(`    ${name.padEnd(20, " ")} ${what}`);
   }
   console.log(
     `\n  Would generate ${shipManifest.generated_files.length} files:`,
@@ -501,6 +611,11 @@ const SKIP_KINDS = new Set(["framework_doc"]);
 
 const installedByKind = {};
 let installedThisRun = 0;
+let existingKept = 0;
+let linksRefused = 0;
+const linkLog = (status, msg) => {
+  if (++linksRefused <= 3) log(status, msg);
+};
 for (const [kind, entries] of Object.entries(shipManifest.assets)) {
   if (SKIP_KINDS.has(kind)) continue;
   let n = 0;
@@ -509,10 +624,11 @@ for (const [kind, entries] of Object.entries(shipManifest.assets)) {
     const dest = path.join(TARGET, entry.dest);
     if (!fs.existsSync(src)) continue;
     if (fs.existsSync(dest)) {
-      log("warn", `Skipped (exists): ${entry.dest}`);
-      warnings++;
+      existingKept++;
+      if (VERBOSE) console.log(`         kept: ${entry.dest}`);
       continue;
     }
+    if (refusedLink(TARGET, dest, linkLog)) continue;
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(src, dest);
     n++;
@@ -528,6 +644,10 @@ for (const [kind, n] of Object.entries(installedByKind).sort(
   log("ok", `${kind}: ${n} files installed`);
 }
 installed += installedThisRun;
+if (linksRefused > 3) log("warn", `${linksRefused - 3} more files not written through links out of the project`);
+if (existingKept > 0) {
+  log("info", `${existingKept} framework files already here, kept as they are (/mc:update brings them up to date)`);
+}
 
 {
   const { installedDelta } = scaffoldProduct({
@@ -540,7 +660,7 @@ installed += installedThisRun;
 
 // ── 6. Create manifest.json ─────────────────────────────
 {
-  const { installedDelta } = writeProductManifest({
+  const { installedDelta, projectChecksNotOff } = writeProductManifest({
     target: TARGET,
     interview,
     stack,
@@ -548,6 +668,10 @@ installed += installedThisRun;
     log,
   });
   installed += installedDelta;
+  if (projectChecksNotOff) {
+    log("fail", "Stopped before the install record: .claude/manifest.json could not be set to project checks off (see the line above). Fix or remove that file and run the installer again. The framework files copied so far stay; without an install record the hooks never run this project's own scripts.");
+    process.exit(1);
+  }
 }
 
 {
@@ -564,6 +688,7 @@ const memoryFiles = [
 for (const file of memoryFiles) {
   const abs = path.join(TARGET, file);
   if (!fs.existsSync(abs)) {
+    if (refusedLink(TARGET, abs, log)) continue;
     fs.writeFileSync(abs, "");
     log("info", `Created empty: ${file}`);
     installed++;
@@ -571,7 +696,7 @@ for (const file of memoryFiles) {
 }
 
 const systemsFile = path.join(TARGET, ".claude/project/memory/systems.jsonl");
-if (!fs.existsSync(systemsFile)) {
+if (!fs.existsSync(systemsFile) && !refusedLink(TARGET, systemsFile, log)) {
   const now = new Date().toISOString();
   const seed = [
     {
@@ -715,120 +840,60 @@ if (!fs.existsSync(systemsFile)) {
   installed++;
 }
 
-const gitignorePath = path.join(TARGET, ".gitignore");
-const GITIGNORE_START = "# >>> MC runtime (managed, do not edit) >>>";
-const GITIGNORE_END = "# <<< MC runtime <<<";
-const runtimeBlock = [
-  GITIGNORE_START,
-  ".claude/runtime/",
-  ".claude/content/",
-  ".mc/",
-  ".claude/project/events/",
-  ".claude/project/memory/",
-  ".claude/project/builds/",
-  ".claude/project/decisions/provider-trace.jsonl",
-  ".claude/agents/*/.workspace/",
-  ".claude/agents/**/events.jsonl",
-  ".claude/.session-id",
-  ".claude/.session-prompts.log",
-  ".claude/.session-tracking.jsonl",
-  ".claude/.session-checkpoint.json",
-  ".claude/.session-start-commit",
-  ".claude/.store-lock",
-  GITIGNORE_END,
-].join("\n");
-
-let gitignoreContent = "";
-try {
-  gitignoreContent = fs.readFileSync(gitignorePath, "utf8");
-} catch {
-}
-
-if (gitignoreContent.includes(GITIGNORE_START)) {
-  const before = gitignoreContent.split(GITIGNORE_START)[0];
-  const after =
-    gitignoreContent.split(GITIGNORE_END)[1] !== undefined
-      ? gitignoreContent.split(GITIGNORE_END)[1]
-      : "";
-  const updated = before + runtimeBlock + after;
-  if (updated !== gitignoreContent) {
-    fs.writeFileSync(gitignorePath, updated);
-    log("ok", "Updated .gitignore runtime block");
-  } else {
-    log("ok", ".gitignore runtime block up to date");
+let gitignoreBlockNotWritten = null;
+{
+  const journal = require("./hooks/lib/journal-paths");
+  const { ensureManagedBlock } = require("./lib/ensure-gitignore-line");
+  let res;
+  try {
+    res = ensureManagedBlock(TARGET, {
+      start: journal.START,
+      end: journal.END,
+      lines: journal.journalIgnoreLines(MC),
+    });
+  } catch (e) {
+    res = { status: "not-written", reason: e.message };
   }
-} else {
-  const sep =
-    gitignoreContent && !gitignoreContent.endsWith("\n") ? "\n\n" : "\n";
-  fs.writeFileSync(gitignorePath, gitignoreContent + sep + runtimeBlock + "\n");
-  log("ok", "Appended runtime block to .gitignore");
-  installed++;
+  if (res.status === "added") {
+    log("ok", "Added the runtime block to .gitignore");
+    installed++;
+  } else if (res.status === "updated") {
+    log("ok", "Updated the runtime block in .gitignore");
+  } else if (res.status === "current") {
+    log("ok", ".gitignore runtime block already current");
+  } else {
+    gitignoreBlockNotWritten = res.reason || "unknown reason";
+    log("warn", `.gitignore runtime block not written: ${gitignoreBlockNotWritten}`);
+  }
 }
 
 // ── 8. Merge settings.json ──────────────────────────────
+let settingsLeft;
+let settingsWhy;
+const carry = snapshotSettingsForCarry(TARGET);
+process.on("exit", () => carry.cleanup());
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+  process.on(signal, () => process.exit(code));
+}
+const warnedHooks = new Set();
 {
-  const { installedDelta } = writeProductSettings({
+  const result = writeProductSettings({
+    warned: warnedHooks,
     target: TARGET,
     mcRoot: MC,
     hookTools,
     log,
     HEADER,
     RESET,
+    carry,
   });
-  installed += installedDelta;
+  installed += result.installedDelta;
+  settingsLeft = result.settingsLeft;
+  settingsWhy = result.settingsWhy;
 }
 
 console.log(`\n${HEADER}  FRAMEWORK DOCS${RESET}`);
-
-const claudeMdTarget = path.join(TARGET, "CLAUDE.md");
-const claudeMdSource = path.join(MC, "CLAUDE.md");
-const ALEX_MARKER = "You are **Alex α**";
-if (!fs.existsSync(claudeMdTarget) && fs.existsSync(claudeMdSource)) {
-  fs.copyFileSync(claudeMdSource, claudeMdTarget);
-  log("ok", "Created CLAUDE.md with Alex identity");
-  installed++;
-} else if (fs.existsSync(claudeMdTarget) && fs.existsSync(claudeMdSource)) {
-  const userContent = fs.readFileSync(claudeMdTarget, "utf8");
-  if (userContent.includes(ALEX_MARKER)) {
-    log("ok", "CLAUDE.md already has Alex identity — no merge needed");
-  } else {
-    const alexContent = fs.readFileSync(claudeMdSource, "utf8");
-    const separator = userContent.endsWith("\n") ? "\n---\n\n" : "\n\n---\n\n";
-    fs.writeFileSync(claudeMdTarget, userContent + separator + alexContent);
-    log(
-      "ok",
-      "Merged Alex framework into your existing CLAUDE.md (appended below your content)",
-    );
-    log(
-      "info",
-      "Revert: copy .mc-backup/<ts>/CLAUDE.md back over CLAUDE.md",
-    );
-    installed++;
-  }
-}
-
-const agentsMdTarget = path.join(TARGET, "AGENTS.md");
-const agentsMdSource = path.join(MC, "AGENTS.md");
-const AGENTS_MARKER = "Alex identity card";
-if (!fs.existsSync(agentsMdTarget) && fs.existsSync(agentsMdSource)) {
-  fs.copyFileSync(agentsMdSource, agentsMdTarget);
-  log("ok", "Created AGENTS.md with MC agent system");
-  installed++;
-} else if (fs.existsSync(agentsMdTarget) && fs.existsSync(agentsMdSource)) {
-  const userAgents = fs.readFileSync(agentsMdTarget, "utf8");
-  if (userAgents.includes(AGENTS_MARKER)) {
-    log("ok", "AGENTS.md already has MC agent system — no merge needed");
-  } else {
-    const mcAgents = fs.readFileSync(agentsMdSource, "utf8");
-    const sep = userAgents.endsWith("\n") ? "\n---\n\n" : "\n\n---\n\n";
-    fs.writeFileSync(agentsMdTarget, userAgents + sep + mcAgents);
-    log(
-      "ok",
-      "Merged MC agent system into your existing AGENTS.md (appended below your content)",
-    );
-    installed++;
-  }
-}
+installed += installFrameworkDocs({ target: TARGET, mcRoot: MC, log }).installedDelta;
 
 try {
   const cryptoMod = require("crypto");
@@ -897,14 +962,28 @@ try {
     assets: perAsset.sort((a, b) => a.dest.localeCompare(b.dest)),
     generated: generated.sort((a, b) => a.dest.localeCompare(b.dest)),
   };
-  fs.writeFileSync(
-    installedSnapshotPath,
-    JSON.stringify(snapshot, null, 2) + "\n",
-  );
-  log(
-    "ok",
-    `Wrote .claude/framework-installed.json (schema v2: ${perAsset.length} assets + ${generated.length} generated)`,
-  );
+  let keepPrior = false;
+  let refusedRecord = false;
+  if (priorInstallRecord && priorInstallRecord.installedAt) {
+    const priorText = JSON.stringify(priorInstallRecord, null, 2) + "\n";
+    const sameText = JSON.stringify({ ...snapshot, installedAt: priorInstallRecord.installedAt }, null, 2) + "\n";
+    keepPrior = priorText === sameText;
+  }
+  if (refusedLink(TARGET, installedSnapshotPath, log)) {
+    keepPrior = true;
+    refusedRecord = true;
+  } else if (!keepPrior) {
+    fs.writeFileSync(
+      installedSnapshotPath,
+      JSON.stringify(snapshot, null, 2) + "\n",
+    );
+  }
+  if (!refusedRecord) {
+    log(
+      "ok",
+      `${keepPrior ? "Kept" : "Wrote"} .claude/framework-installed.json (schema v2: ${perAsset.length} assets + ${generated.length} generated)`,
+    );
+  }
 } catch (e) {
   log("warn", `Could not write framework-installed.json: ${e.message}`);
 }
@@ -917,9 +996,31 @@ try {
     log,
     HEADER,
     RESET,
+    priorInstallRecord,
   });
   installed += installedDelta;
 }
+
+if (!settingsLeft) {
+  const late = writeProductSettings({
+    warned: warnedHooks,
+    target: TARGET,
+    mcRoot: MC,
+    hookTools,
+    log,
+    HEADER,
+    RESET,
+    carry,
+    updateLocalHooks: true,
+  });
+  installed += late.installedDelta;
+  if (late.settingsLeft) {
+    settingsLeft = late.settingsLeft;
+    settingsWhy = late.settingsWhy;
+  }
+}
+
+regenerateFrameworkManifest({ target: TARGET, mcRoot: MC, log });
 
 const codexPresent = cmdExists("codex");
 const agyPresent = cmdExists("agy");
@@ -928,7 +1029,9 @@ console.log(`\n${"─".repeat(54)}`);
 console.log(`${HEADER}  SETUP COMPLETE${RESET}\n`);
 console.log(`  ${OK} ${installed} files installed`);
 if (warnings > 0)
-  console.log(`  ${WARN} ${warnings} warnings (existing files kept)`);
+  console.log(`  ${WARN} ${warnings} warning(s) above`);
+if (gitignoreBlockNotWritten)
+  console.log(`  ${WARN} .gitignore was NOT updated (${gitignoreBlockNotWritten}) — session notes and logs are not yet kept out of git; fix that and run the installer again`);
 
 console.log(`\n${HEADER}  PROVIDER CLIs${RESET}`);
 console.log(
@@ -942,26 +1045,27 @@ console.log(
   `  security reviewer's Gemini lab runs through Antigravity (agy).`,
 );
 console.log(`  Without these CLIs, most agents fall back to Claude (still works,`);
-console.log(`  just loses the diversity benefit). The exception is the sprint`);
-console.log(`  security panel: it needs reviewers from two AI labs, so without`);
-console.log(`  Codex its sign-off returns BLOCKED-INCONCLUSIVE.\n`);
+console.log(`  just loses the diversity benefit). Codex and Gemini (agy) are both`);
+console.log(`  optional. The full security review needs Codex as the second lab`);
+console.log(`  beside Claude; Gemini (agy) is what the one-pass review uses and is`);
+console.log(`  optional in the full one. With neither signed in (or installed), a`);
+console.log(`  review by Claude alone counts only while this project's Claude-only`);
+console.log(`  setting is on (new installs have it on); it is labelled`);
+console.log(`  "${CLAUDE_ONLY_LABEL}". The sign-in check below`);
+console.log(`  shows the setting.`);
+console.log(``);
 
 if (codexPresent) {
   console.log(`  ${OK} Codex CLI detected (review agents will use OpenAI)`);
 } else {
-  console.log(
-    `  ${WARN} Codex CLI missing — review agents fall back to Claude, but the security panel returns BLOCKED-INCONCLUSIVE`,
-  );
-  console.log(`       Install and sign in to Codex before /sprint:full.`);
+  console.log(`  ${WARN} Codex CLI missing — optional; review agents fall back to Claude`);
   console.log(`       Install:  npm i -g @openai/codex`);
   console.log(`       Auth:     codex login   (or set OPENAI_API_KEY)`);
 }
 if (agyPresent) {
   console.log(`  ${OK} Antigravity CLI (agy) detected (security reviewer's Gemini lab)`);
 } else {
-  console.log(
-    `  ${WARN} Antigravity CLI (agy) missing — agy-routed agents fall back to Claude; the security panel's two-lab check does not require agy (it needs Codex)`,
-  );
+  console.log(`  ${WARN} Antigravity CLI (agy) missing — optional; agy-routed agents fall back to Claude`);
   console.log(`       Install:  the standalone Antigravity 'agy' CLI (not npm)`);
   console.log(`       Auth:     sign in to Antigravity so its ~/.gemini keyring carries a session`);
 }
@@ -991,6 +1095,7 @@ if (agyPresent) {
   }
 }
 
+let coverageExitCode = 0;
 if (!SKIP_MANIFEST_CHECK) {
   console.log(`\n${HEADER}  MANIFEST COVERAGE${RESET}`);
   const mcZone = path.join(TARGET, "_mc");
@@ -998,7 +1103,6 @@ if (!SKIP_MANIFEST_CHECK) {
     log("info", "_mc/ not present in target — skipping manifest coverage (legacy install layout)");
   } else {
     const validateScript = path.join(MC, "scripts/mc/manifest/validate.js");
-    let coverageExitCode = 0;
     let coverageSummary = null;
     try {
       const { spawnSync } = require("child_process");
@@ -1035,7 +1139,7 @@ if (!SKIP_MANIFEST_CHECK) {
               coverageExitCode = 1;
               log("error", "--strict-manifest set — refusing install completion with findings");
             } else {
-              log("info", "Run with --strict-manifest to refuse install on findings. Or re-run /mc:setup --skip-manifest-check to silence.");
+              log("info", "Run with --strict-manifest to refuse install on findings. Or run the installer line again with --skip-manifest-check to silence.");
             }
           }
         } catch (e) {
@@ -1045,61 +1149,38 @@ if (!SKIP_MANIFEST_CHECK) {
     } catch (err) {
       log("warn", `manifest coverage check failed (${err.message}) — install continues`);
     }
-    if (coverageExitCode !== 0) {
-      console.log(`\n${HEADER}  INSTALL REFUSED (strict manifest)${RESET}`);
-      process.exit(coverageExitCode);
-    }
   }
 }
 
-const BOX_TOP =
-  "\x1b[33m╔══════════════════════════════════════════════════════════════════╗\x1b[0m";
-const BOX_MID = "\x1b[33m║\x1b[0m";
-const BOX_BOT =
-  "\x1b[33m╚══════════════════════════════════════════════════════════════════╝\x1b[0m";
-console.log(`\n${BOX_TOP}`);
-console.log(
-  `${BOX_MID}  \x1b[1;33mNEXT: OPEN CLAUDE CODE IN THIS PROJECT\x1b[0m                            ${BOX_MID}`,
-);
-console.log(
-  `${BOX_MID}                                                                  ${BOX_MID}`,
-);
-console.log(
-  `${BOX_MID}  \x1b[1mAlready have it open?\x1b[0m  Close it entirely and reopen — Claude    ${BOX_MID}`,
-);
-console.log(
-  `${BOX_MID}  Code only reads \x1b[1msettings.json\x1b[0m at launch, so hooks won't fire     ${BOX_MID}`,
-);
-console.log(
-  `${BOX_MID}  until you restart.                                              ${BOX_MID}`,
-);
-console.log(
-  `${BOX_MID}                                                                  ${BOX_MID}`,
-);
-console.log(
-  `${BOX_MID}  \x1b[1mNot open yet?\x1b[0m  Just open it — you're good. No restart needed.   ${BOX_MID}`,
-);
-console.log(
-  `${BOX_MID}                                                                  ${BOX_MID}`,
-);
-console.log(
-  `${BOX_MID}  \x1b[2mEither way:\x1b[0m first prompt should be \x1b[1m/mc:health\x1b[0m              ${BOX_MID}`,
-);
-console.log(`${BOX_BOT}\n`);
-console.log(`  First skill to run in Claude Code:`);
-console.log(
-  `    \x1b[1m/mc:setup\x1b[0m           confirms install state + guides you from here`,
-);
-console.log(``);
-console.log(`  Other useful skills (after /mc:setup gives the green light):`);
-console.log(`    \x1b[1m/mc:health\x1b[0m          verify every subsystem`);
-console.log(
-  `    \x1b[1m/maps:all\x1b[0m             generate relationship maps (powers smart-context enrichment)`,
-);
-console.log(`    \x1b[1m/scan:system\x1b[0m         manifest vs disk`);
-console.log(`    \x1b[1m/scan:environment\x1b[0m    provider CLIs + auth`);
-console.log(`    \x1b[1m/discover:systems\x1b[0m     6-angle system inventory`);
-console.log(`    \x1b[1m/mc:tour\x1b[0m            guided walkthrough`);
-console.log(
-  `    \x1b[1m/mc:uninstall\x1b[0m       if something is wrong, revert cleanly\n`,
-);
+function printClosing() {
+  const inner = 66;
+  const edge = "\x1b[33m║\x1b[0m";
+  const row = (text, plain) => {
+    const shown = plain === undefined ? text : plain;
+    console.log(`${edge}  ${text}${" ".repeat(Math.max(0, inner - 2 - shown.length))}${edge}`);
+  };
+  console.log(`\n\x1b[33m╔${"═".repeat(inner)}╗\x1b[0m`);
+  row("\x1b[1;33mNEXT: START A NEW CLAUDE CODE SESSION IN THIS FOLDER\x1b[0m", "NEXT: START A NEW CLAUDE CODE SESSION IN THIS FOLDER");
+  row("");
+  row("Terminal: run  claude  here.   Desktop app: click New session.");
+  row("Already had a session open? Start a new one - no need to quit.");
+  row("");
+  row("Claude then offers the guided setup: say yes, or type");
+  row("\x1b[1m/mc:setup\x1b[0m", "/mc:setup");
+  console.log(`\x1b[33m╚${"═".repeat(inner)}╝\x1b[0m`);
+  if (settingsLeft) {
+    const what = settingsWhy || `${[].concat(settingsLeft).join(", ")} could not be read`;
+    log(
+      "warn",
+      `Setup is not complete: ${what}; it was left as it is. Fix it, then run the installer line again.` + ownSettingsNote(TARGET),
+    );
+    process.exitCode = 3;
+  }
+}
+
+if (coverageExitCode !== 0) {
+  console.log(`\n${HEADER}  INSTALL REFUSED (strict manifest)${RESET}`);
+  printClosing();
+  process.exit(process.exitCode === 3 ? 3 : coverageExitCode);
+}
+printClosing();

@@ -1,11 +1,17 @@
 #!/usr/bin/env node
 
 const { log } = require("./lib/logger");
+let journalOff = () => false;
+try {
+  journalOff = require("./lib/journal-switch").journalOff;
+} catch {
+}
 
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
   try {
+    if (journalOff()) process.exit(0);
     const event = JSON.parse(input);
     const rawPrompt = event.prompt || event.tool_input?.prompt || "";
 

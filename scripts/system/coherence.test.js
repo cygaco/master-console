@@ -61,6 +61,7 @@ function pathTree() {
   copy(root, "framework/paths.registry.json");
   copy(root, "scripts/paths/build.js");
   copy(root, "scripts/paths/gate.js");
+  copy(root, "scripts/hooks/lib/tool-path.js");
   write(root, "scripts/path-lint.js", 'console.log(JSON.stringify({ critical: [], warnings: [] }));\n');
   const r = spawnSync(process.execPath, [path.join(root, "scripts/paths/build.js")], { cwd: root, encoding: "utf8" });
   assert.strictEqual(r.status, 0, r.stderr);

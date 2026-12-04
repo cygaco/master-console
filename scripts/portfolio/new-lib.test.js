@@ -32,7 +32,10 @@ function makeSource(dir, { manifest = true, installer = true } = {}) {
   if (manifest) fs.writeFileSync(path.join(dir, ".claude", "framework-manifest.json"), "{}");
   fs.writeFileSync(path.join(dir, ".claude", "paths.json"), "{}");
   fs.writeFileSync(path.join(dir, "version.json"), '{"version":"0.0.0"}');
-  if (installer) fs.writeFileSync(path.join(dir, "install.ps1"), "# installer");
+  if (installer) {
+    fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "scripts", "mc-setup.js"), "// setup");
+  }
   return dir;
 }
 
@@ -49,7 +52,13 @@ try {
 
   test("contract files present but no installer is NOT a valid source", () => {
     const d = makeSource(freshDir(), { installer: false });
-    assert.ok(!_isValidInstallSource(d), "no install.ps1 / Node installer => invalid");
+    assert.ok(!_isValidInstallSource(d), "no Node installer => invalid");
+  });
+
+  test("an installed product (identity files + install.ps1, no scripts/mc-setup.js) is NOT a source", () => {
+    const d = makeSource(freshDir(), { installer: false });
+    fs.writeFileSync(path.join(d, "install.ps1"), "# wrapper that ships into products");
+    assert.ok(!_isValidInstallSource(d), "install.ps1 alone no longer makes a source");
   });
 
   test("scripts/mc-setup.js counts as an installer", () => {
@@ -128,10 +137,9 @@ try {
     assert.ok(r.ok, `ok install: ${r.error || ""}`);
     assert.strictEqual(calls.length, 1, "installer invoked once");
     assert.strictEqual(calls[0].opts.cwd, engine, "installer runs from the resolved engine root");
-    assert.ok(
-      calls[0].args.some((a) => String(a).endsWith("install.ps1")),
-      "invokes the resolved root's install.ps1",
-    );
+    assert.strictEqual(calls[0].cmd, process.execPath, "runs under the current Node, never powershell");
+    assert.strictEqual(calls[0].args[0], path.resolve(engine, "scripts", "mc-setup.js"), "invokes the resolved root's installer");
+    assert.deepStrictEqual(calls[0].args.slice(1), ["--yes", "--skip-backup", "--", repo], "only flags the installer knows, target after --");
   });
 
   function nodeInstallerRun(installerRel) {
@@ -150,11 +158,11 @@ try {
     return { r, calls, engine };
   }
 
-  test("no install.ps1: runs the source's scripts/mc-setup.js with node", () => {
+  test("runs the source's scripts/mc-setup.js with the current Node", () => {
     const { r, calls, engine } = nodeInstallerRun("scripts/mc-setup.js");
     assert.ok(r.ok, `ok install: ${r.error || ""}`);
     assert.strictEqual(calls.length, 1, "installer invoked once");
-    assert.strictEqual(calls[0].cmd, "node", "Node installer runs under node");
+    assert.strictEqual(calls[0].cmd, process.execPath, "Node installer runs under the current Node");
     assert.strictEqual(calls[0].args[0], path.resolve(engine, "scripts", "mc-setup.js"), "invokes scripts/mc-setup.js");
   });
 

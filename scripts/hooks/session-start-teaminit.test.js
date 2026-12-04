@@ -134,5 +134,35 @@ ok("solo mode => NO directive", () => {
   assert.ok(!/MODE IS ACTIVE/.test(c), "solo has no persistent team");
 });
 
+ok("fresh install => no 'do not ask to recap' sentence, and with earlier state it is still there", () => {
+  const fresh = runStart({});
+  assert.ok(!/recap/.test(fresh), "nothing to continue from on a fresh install");
+  const sprint = runStart({ mode: "sprint" });
+  assert.ok(/Do not ask the user to recap/.test(sprint), "a persisted mode is earlier state");
+});
+
+ok("periodic checkpoint: the tool tracker writes it where session start reads it back", () => {
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), "ss-ckpt-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ss-home-"));
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, USERPROFILE: home };
+  const hook = (script, event) =>
+    spawnSync("node", [script], { input: JSON.stringify(event), cwd: proj, env, encoding: "utf8", timeout: 60000 });
+  const t = hook(path.join(__dirname, "session-tracker.js"), {
+    tool_name: "Read",
+    tool_input: { file_path: path.join(proj, "seed.txt") },
+    tool_response: { ok: true },
+  });
+  assert.strictEqual(t.status, 0, `tracker exits 0: ${t.stderr}`);
+  const written = path.join(proj, ".claude", "runtime", ".session-checkpoint.json");
+  assert.ok(fs.existsSync(written), "checkpoint is at .claude/runtime/.session-checkpoint.json");
+  assert.strictEqual(JSON.parse(fs.readFileSync(written, "utf8")).reason, "periodic");
+  assert.ok(!fs.existsSync(path.join(proj, ".claude", ".session-checkpoint.json")), "nothing at the old location");
+
+  const r = hook(HOOK, { source: "startup" });
+  const out = JSON.parse(r.stdout || "{}");
+  const context = (out.hookSpecificOutput && out.hookSpecificOutput.additionalContext) || "";
+  assert.ok(/SESSION CHECKPOINT \(recent\)/.test(context), "session start loads the tracker's checkpoint");
+});
+
 console.log(`\nsession-start-teaminit: ${pass}/${pass + fail} pass`);
 process.exit(fail ? 1 : 0);

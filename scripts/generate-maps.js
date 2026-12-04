@@ -3,7 +3,9 @@
 const fs = require("fs");
 const path = require("path");
 
+require("./sprint/project-root").requireProjectRoot("generate-maps");
 const { PATHS, PROJECT } = require("./hooks/lib/paths");
+const { hookEntryText } = require("./hooks/lib/hook-entry");
 
 const now = new Date().toISOString();
 
@@ -50,7 +52,7 @@ function buildHooksMap() {
     for (const [event, entries] of Object.entries(settings.hooks || {})) {
       for (const m of entries || []) {
         for (const h of m.hooks || []) {
-          const cmd = h.command || "";
+          const cmd = hookEntryText(h);
           const match = cmd.match(/scripts\/hooks\/([^"\s]+\.js)/);
           if (match) registered.add(match[1]);
         }

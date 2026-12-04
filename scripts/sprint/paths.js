@@ -6,50 +6,7 @@ const mcEnv = require("../hooks/lib/mc-env");
 const fs = require("fs");
 const path = require("path");
 
-(function rescueProjectDirFromWorktree() {
-  try {
-    if (process.env.CLAUDE_PROJECT_DIR) return;
-    const cwd = process.cwd();
-    const looksLikeWorktree =
-      /[\\/]\.claude[\\/]worktrees[\\/]/.test(cwd) ||
-      /worktrees/.test(path.basename(path.dirname(cwd)));
-    let gitFile = false;
-    try {
-      const gitPath = path.join(cwd, ".git");
-      const st = fs.statSync(gitPath);
-      gitFile = st.isFile();
-    } catch {
-      let cursor = cwd;
-      for (let i = 0; i < 6; i++) {
-        try {
-          const st = fs.statSync(path.join(cursor, ".git"));
-          gitFile = st.isFile();
-          break;
-        } catch {
-          const parent = path.dirname(cursor);
-          if (parent === cursor) break;
-          cursor = parent;
-        }
-      }
-    }
-    if (!looksLikeWorktree && !gitFile) return;
-    const { execSync } = require("child_process");
-    const commonDir = execSync("git rev-parse --git-common-dir", {
-      cwd,
-      stdio: ["ignore", "pipe", "ignore"],
-      encoding: "utf8",
-    }).trim();
-    if (!commonDir) return;
-    const abs = path.isAbsolute(commonDir)
-      ? commonDir
-      : path.resolve(cwd, commonDir);
-    const mainRoot = path.dirname(abs);
-    if (mainRoot && fs.existsSync(mainRoot)) {
-      process.env.CLAUDE_PROJECT_DIR = mainRoot;
-    }
-  } catch {
-  }
-})();
+require("./project-root").requireProjectRoot();
 
 const { PROJECT, PATHS } = require("../hooks/lib/paths");
 

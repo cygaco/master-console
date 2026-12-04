@@ -5,7 +5,7 @@ description: Enter sprint mode — ε (Alex Epsilon) conducts the full sprint li
 
 # /mode:sprint — Sprint Mode
 
-Enter sprint mode. The active face is **ε (Alex Epsilon)** — the sprint deliver-face. ε
+Sprint mode is for planning, building, checking and releasing a whole batch of work end to end, and it suits a project that already has a roadmap. Enter sprint mode. The active face is **ε (Alex Epsilon)** — the sprint deliver-face. ε
 conducts the full lifecycle (**plan → design → build → gauntlet → release → retro**) by
 reading the declarative hook-point registry: at each step it resolves the matched agent-set
 under the sprint's composition, derives each role's dispatch route from the role-registry
@@ -82,7 +82,7 @@ For each plan entry whose route is `claude-agent` / `agent-tool` (the ε runtime
 `spawned:false, reason:requires-orchestrator` — a node process cannot call Agent, so the runtime hands
 the spawn to the **ε-agent**, which spawns them via the Agent tool):
 
-1. Dispatch via the harness Agent tool: `Agent(subagent_type: <role>, prompt: <step prompt>)`.
+1. Dispatch via the harness Agent tool: `Agent(subagent_type: <role>, prompt: <step prompt>)`. (The Claude security read is the exception: its role is `security_claude_hunter`, not `security-reviewer`, and it is recorded with `node scripts/sprint/epsilon-runtime.js record-inprocess --sprint <id> --role security_claude_hunter --step gauntlet --evidence <returned-json-file> --packet <the file it read>`.)
 2. Capture the agent's returned envelope to a file (e.g. `.claude/runtime/epsilon-prompts/<sprint>-<step>-<role>.return.txt`).
 3. Write the completion record:
    ```bash
@@ -103,7 +103,9 @@ gated exactly like a CLI reviewer lane.
 
 `manifest-edit,write-jsonl,worktree-ops` — config edits, jsonl audit writes, and worktree
 operations for builder dispatch. No `destructive-git`. TTL = 60m. Turbo has no push scope: a push
-of green work to the operator's own repos is the lead's call; publishing anything public still asks.
+of green work to the operator's own repos is the lead's call. At switch-on `/session:turbo` asks one
+question about the push, publish or deploy steps the run plans; those the person names may go out
+for that session, and a new public surface still asks.
 
 ## ⛔ Mode-init ≠ authorization — STOP after setup
 
@@ -151,12 +153,11 @@ exists, `SendMessage {type:"shutdown_request"}` it **before** spawning. Cleanup 
 `shutdown_request`, NEVER edit `config.json`. Classify fresh / stale / defunct exactly as
 `/mode:adhoc` Step 1.75 does; when in doubt, recreate.
 
-**Prerequisite (none — flag phased out):** As of Claude Code v2.1.178 (2026-06-15) the
-experimental agent-teams flag (`env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`) is being phased out
-and is **no longer required**. Teams are now implicit + session-scoped: each teammate is spawned
-via the `Agent` tool (`run_in_background: true`) and the harness auto-creates the session team;
-`SendMessage` is built-in. Back-compat: on older Claude Code builds the flag may still gate the
-legacy team panel — `/mc:health` §3.5 reports it as informational only.
+**Prerequisite — agent teams switched on:** agent teams are an experimental switch of Claude Code
+itself and are off unless `env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is `"1"` in settings.json or
+the environment; the framework's settings set it. Teams are implicit + session-scoped: each
+teammate is spawned via the `Agent` tool (`run_in_background: true`) and the harness auto-creates
+the session team; `SendMessage` is built-in. `/mc:health` §3.5 reports whether the switch is on.
 
 ### Step 1.75: Spawn the persistent team (ε + β) as named background subagents
 
@@ -288,17 +289,21 @@ the node runtime, the in-process roster dispatches via ε-the-agent + the Agent 
 
 ### Step 6 (only when `--turbo` is passed): Apply turbo authorization
 
-After `scripts/mode-set.js sprint` exits 0, if the operator passed `--turbo`, invoke
-`scripts/turbo/apply.js` with the per-mode default scope merged with operator-supplied args
+After `scripts/mode-set.js sprint` exits 0, if the operator passed `--turbo`, do not run
+`scripts/turbo/apply.js` yourself: the speed profile is the person's own line. In your report, give
+the person this line to type, with the per-mode default scope merged with operator-supplied args
 (operator args win on every overlap):
 
-```bash
-node scripts/turbo/apply.js --scope manifest-edit,write-jsonl,worktree-ops --ttl 60m --reason "entered via /mode:sprint --turbo"
 ```
+/session:turbo --scope manifest-edit,write-jsonl,worktree-ops --ttl 60m --reason "entered via /mode:sprint --turbo"
+```
+
+That line also brings the walk-away question (which exact push, publish or deploy commands may go out);
+the person answers it there, never the model.
 
 ## Recovery
 
-- If `mode-set` succeeded but `turbo apply` failed: mode is active without turbo. Re-run `/turbo` manually.
+- If the person's `/session:turbo` line failed: the mode is active without turbo; they type that line again (same or different arguments).
 - If a sprint is mid-flight, `/sprint:full --resume` continues it; the mode marker is independent of sprint progress.
 
 ## Reference

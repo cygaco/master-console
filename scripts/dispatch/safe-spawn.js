@@ -118,12 +118,44 @@ const isUnderDir = (p, dir) => {
   }
 };
 
+const AGY_NO_TOOLS_SETTINGS = JSON.stringify({
+  permissions: {
+    deny: ["command(*)", "unsandboxed(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "mcp(*)"],
+  },
+});
+const AGY_NO_TOOLS_ARGS = Object.freeze([
+  "--sandbox",
+  "--disable-slash-commands",
+  "--settings", AGY_NO_TOOLS_SETTINGS,
+]);
+
+const CLAUDE_SETTINGS_MAX = 16000;
+const CLAUDE_RULE_KEYS = new Set(["allow", "deny", "ask"]);
+function isClaudePermissionSettings(v) {
+  if (typeof v !== "string" || v.length > CLAUDE_SETTINGS_MAX || v.indexOf("\x00") !== -1) return false;
+  let o;
+  try {
+    o = JSON.parse(v);
+  } catch {
+    return false;
+  }
+  const isObject = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+  if (!isObject(o) || JSON.stringify(o) !== v || Object.keys(o).join() !== "permissions" || !isObject(o.permissions)) return false;
+  return Object.entries(o.permissions).every(
+    ([key, rules]) =>
+      CLAUDE_RULE_KEYS.has(key) && Array.isArray(rules) && rules.every((r) => typeof r === "string" && r.indexOf("\x00") === -1),
+  );
+}
+const claudeSettingsNeedsNative = (toolId, args, tool) =>
+  toolId === "claude" && (args || []).includes("--settings") && tool.kind === "cmd-shim";
+
 const ARG_POLICY = {
   codex: {
     subcommands: new Set(["exec"]),
     boolFlags: new Set(["-"]),
     valueFlags: {
       "--sandbox": (v) => SANDBOX.test(v),
+      "--disable": (v) => v === "code_mode_host",
       "--ask-for-approval": (v) => APPROVAL.test(v),
       "-m": (v) => TOKEN.test(v),
       "--model": (v) => TOKEN.test(v),
@@ -134,7 +166,8 @@ const ARG_POLICY = {
   },
   agy: {
     subcommands: new Set([]),
-    boolFlags: new Set([]),
+    boolFlags: new Set(["--sandbox", "--disable-slash-commands"]),
+    fixedValueFlags: { "--settings": AGY_NO_TOOLS_SETTINGS },
     valueFlags: {
       "-m": (v) => TOKEN.test(v) || AGY_MODEL_DISPLAY.test(v),
       "--model": (v) => TOKEN.test(v) || AGY_MODEL_DISPLAY.test(v),
@@ -155,6 +188,7 @@ const ARG_POLICY = {
       "--effort": (v) => EFFORT.test(v),
       "--worktree": (v) => isInRepo(v) && !SHELL_META.test(v),
     },
+    jsonValueFlags: { "--settings": isClaudePermissionSettings },
     positionals: () => false,
   },
   node: {
@@ -212,6 +246,17 @@ function assertArgs(toolId, args) {
     if (SHELL_META.test(a)) violations.push(`arg ${i} (${JSON.stringify(a)}) contains a shell metacharacter/space`);
     if (looksLikeUNC(a)) violations.push(`arg ${i} (${JSON.stringify(a)}) looks like a UNC/absolute-executable path (model must never choose the executable)`);
 
+    if (policy.fixedValueFlags && Object.prototype.hasOwnProperty.call(policy.fixedValueFlags, a)) {
+      if (args[i + 1] !== policy.fixedValueFlags[a]) violations.push(`flag ${a} accepts only its fixed value`);
+      i += 2;
+      continue;
+    }
+    if (policy.jsonValueFlags && Object.prototype.hasOwnProperty.call(policy.jsonValueFlags, a)) {
+      if (args.indexOf(a) !== i) violations.push(`flag ${a} may be given only once`);
+      if (!policy.jsonValueFlags[a](args[i + 1])) violations.push(`flag ${a} accepts only JSON text holding permission rules`);
+      i += 2;
+      continue;
+    }
     if (a.startsWith("-") && a !== "-" && !/^\//.test(a)) {
       if (Object.prototype.hasOwnProperty.call(policy.valueFlags, a)) {
         const v = args[i + 1];
@@ -354,6 +399,7 @@ function probeEnv() {
   const env = {};
   for (const k of keep) if (process.env[k] !== undefined) env[k] = process.env[k];
   for (const k of Object.keys(env)) if (/^npm_config_/i.test(k)) delete env[k];
+  env.NoDefaultCurrentDirectoryInExePath = "1";
   return env;
 }
 
@@ -547,7 +593,7 @@ function posixDescendants(rootPid) {
   const out = [];
   let table = "";
   try {
-    const r = spawnSync("ps", ["-e", "-o", "pid=,ppid="], { encoding: "utf8", timeout: 5000 });
+    const r = require("../hooks/lib/tool-path").spawnTool("ps", ["-e", "-o", "pid=,ppid="], { encoding: "utf8", timeout: 5000 });
     table = (r && r.stdout) || "";
   } catch {
     return out;
@@ -580,7 +626,8 @@ function treeKill(pid) {
   try {
     if (process.platform === "win32") {
       const tk = resolveTool("taskkill");
-      const bin = (tk.ok && tk.path) || system32("taskkill.exe") || "taskkill";
+      const bin = (tk.ok && tk.path) || system32("taskkill.exe");
+      if (!bin) return false;
       spawnSync(bin, ["/T", "/F", "/PID", String(pid)], { timeout: 5000, windowsHide: true });
       return true;
     }
@@ -610,6 +657,10 @@ function safeSpawnSync(toolId, args, opts = {}) {
     return { ok: false, reaped: false, reason: "agy_requires_native_exe", detail: `agy resolved to a ${tool.kind} (${tool.path}) — the multi-line -p carve-out is native-exe only; a .cmd/.bat shim is refused`, stdout: "", stderr: "", exitCode: null };
   }
 
+  if (claudeSettingsNeedsNative(toolId, args, tool)) {
+    return { ok: false, reaped: false, reason: "claude_settings_requires_native_exe", detail: `claude resolved to a command shim (${tool.path}) — --settings is JSON text, and cmd.exe would reparse it`, stdout: "", stderr: "", exitCode: null };
+  }
+
   const assembledLen = assembledCmdlineLen(tool.path, tool.kind === "node-entry" ? [tool.entry, ...(args || [])] : args);
   if (assembledLen > CMDLINE_MAX) {
     return { ok: false, reaped: false, reason: "cmdline_oversize", detail: `assembled command line ${assembledLen} chars exceeds the ${CMDLINE_MAX} bound (Windows CreateProcess ceiling minus margin) — the payload is BLOCKED, never truncated-and-sent. Account this run as the lane BLOCKED (agy-unavailable-equivalent), NEVER a partial-review pass.`, stdout: "", stderr: "", exitCode: null };
@@ -617,7 +668,7 @@ function safeSpawnSync(toolId, args, opts = {}) {
 
   const timeoutMs = opts.timeoutMs || 20 * 60 * 1000;
   const input = opts.input != null ? normalizeStdin(opts.input) : undefined;
-  const childEnv = withCodexHome(toolId, opts.env || process.env);
+  const childEnv = { ...withCodexHome(toolId, opts.env || process.env), NoDefaultCurrentDirectoryInExePath: "1" };
 
   let bin = tool.path;
   let spawnArgs = args || [];
@@ -713,6 +764,10 @@ function safeSpawnFile(toolId, args, opts = {}) {
     return { ok: false, reaped: false, reason: "agy_requires_native_exe", detail: `agy resolved to a ${tool.kind} (${tool.path}) — the multi-line -p carve-out is native-exe only; a .cmd/.bat shim is refused`, stdout: "", stderr: "", exitCode: null };
   }
 
+  if (claudeSettingsNeedsNative(toolId, args, tool)) {
+    return { ok: false, reaped: false, reason: "claude_settings_requires_native_exe", detail: `claude resolved to a command shim (${tool.path}) — --settings is JSON text, and cmd.exe would reparse it`, stdout: "", stderr: "", exitCode: null };
+  }
+
   const assembledLen = assembledCmdlineLen(tool.path, tool.kind === "node-entry" ? [tool.entry, ...(args || [])] : args);
   if (assembledLen > CMDLINE_MAX) {
     return { ok: false, reaped: false, reason: "cmdline_oversize", detail: `assembled command line ${assembledLen} chars exceeds the ${CMDLINE_MAX} bound (Windows CreateProcess ceiling minus margin) — the payload is BLOCKED, never truncated-and-sent. Account this run as the lane BLOCKED (agy-unavailable-equivalent), NEVER a partial-review pass.`, stdout: "", stderr: "", exitCode: null };
@@ -720,7 +775,7 @@ function safeSpawnFile(toolId, args, opts = {}) {
 
   const timeoutMs = opts.timeoutMs || 20 * 60 * 1000;
   const input = opts.input != null ? normalizeStdin(opts.input) : undefined;
-  const childEnv = withCodexHome(toolId, opts.env || process.env);
+  const childEnv = { ...withCodexHome(toolId, opts.env || process.env), NoDefaultCurrentDirectoryInExePath: "1" };
 
   let bin = tool.path;
   let spawnArgs = args || [];
@@ -795,4 +850,4 @@ function safeSpawnFile(toolId, args, opts = {}) {
   };
 }
 
-module.exports = { nativeReal, underNative, npmCodexPackage, resolveTool, whichAll, toolVersion, compareVer, isNpmGlobalPath, pickCodexCandidate, assertArgs, normalizeStdin, treeKill, safeSpawnSync, safeSpawnFile, TOOL_IDS, ARG_POLICY, PROJECT_ROOT, CMDLINE_MAX, assembledCmdlineLen, AGY_FORBIDDEN_SKIP_PERM, withCodexHome, DEFAULT_CODEX_HOME, resolveCodexHome };
+module.exports = { isClaudePermissionSettings, claudeSettingsNeedsNative, nativeReal, underNative, npmCodexPackage, resolveTool, whichAll, toolVersion, compareVer, isNpmGlobalPath, pickCodexCandidate, assertArgs, normalizeStdin, treeKill, safeSpawnSync, safeSpawnFile, TOOL_IDS, ARG_POLICY, PROJECT_ROOT, CMDLINE_MAX, assembledCmdlineLen, AGY_FORBIDDEN_SKIP_PERM, AGY_NO_TOOLS_ARGS, AGY_NO_TOOLS_SETTINGS, withCodexHome, DEFAULT_CODEX_HOME, resolveCodexHome };

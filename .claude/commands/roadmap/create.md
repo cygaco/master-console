@@ -83,7 +83,7 @@ State the chosen persona (and why) in the run summary.
 ## Procedure
 
 1. **Refuse-or-detect.** If `ROADMAP.md` exists and no `--force`, stop and point
-   at `/roadmap:add` / `/roadmap:cleanup`. Else run input-source detection.
+   at `/roadmap:add` / `/roadmap:cleanup`. Without `--force`, never overwrite an existing `ROADMAP.md`, whatever it contains. The spin-up roadmap step passes `--force` only after its own byte check (`isUntouchedScaffold` in `scripts/bootstrap/phases/roadmap.js`) has found the file identical to the installer scaffold. Else run input-source detection.
 2. **Mine the source set + consult the role-routed persona.** Resolve the candidate
    agents from the skill-hook registry at call time: `node scripts/skills/skill-hook-points.js resolve roadmap:create author`.
    It returns both personas with their `condition` (single-product vs strategic) and the

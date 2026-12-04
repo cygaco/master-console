@@ -1,0 +1,30 @@
+// The large two-line card shared by the first and last scenes.
+import { useCurrentFrame } from "remotion";
+import { SAFE_WIDTH, fitSize, px } from "../layout";
+import { pushIn, slideUp } from "../motion";
+import { COLORS } from "../theme";
+import { Backdrop } from "./Backdrop";
+
+export const Lockup = ({ text, sub, duration }: { text: string; sub: string; duration: number }) => {
+  const frame = useCurrentFrame();
+  const textSize = fitSize(text, { size: 132, weight: 700, maxWidth: SAFE_WIDTH * 0.92, maxLines: 2 });
+  const subSize = fitSize(sub, { size: 56, weight: 400, maxWidth: SAFE_WIDTH * 0.85, maxLines: 2 });
+
+  return (
+    <Backdrop>
+      <div style={{ transform: pushIn(frame, duration, 0.03), width: "92%" }}>
+        <div style={{ ...slideUp(frame), fontSize: textSize, fontWeight: 700, lineHeight: 1.1 }}>{text}</div>
+        <div
+          style={{
+            width: px(120),
+            height: px(8),
+            margin: `${px(40)}px auto`,
+            backgroundColor: COLORS.accent,
+            opacity: slideUp(frame, 6).opacity,
+          }}
+        />
+        <div style={{ ...slideUp(frame, 9), fontSize: subSize, lineHeight: 1.3 }}>{sub}</div>
+      </div>
+    </Backdrop>
+  );
+};

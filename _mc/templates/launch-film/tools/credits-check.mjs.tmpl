@@ -1,0 +1,71 @@
+// Checks that your own audio is written down before it goes into the film.
+//   node tools/credits-check.mjs
+// film.json "sound" says what is used. A file of yours needs a row in CREDITS.md:
+//   | audio/<file> | source | licence | where to find it (URL), or "made by me" | date |
+// The music made by sound/score.mjs needs no row.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
+const AUDIO_PATH = /^audio\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** True when some table row names the file and has all four other cells filled in. */
+function hasRow(credits, file) {
+  const visible = credits.replace(/<!--[\s\S]*?-->/g, "");
+  return visible.split(/\r?\n/).some((line) => {
+    const cells = line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+    return (
+      line.trim().startsWith("|") &&
+      cells.length >= 5 &&
+      cells[0].replace(/`/g, "") === file &&
+      cells.slice(1, 5).every((c) => c !== "" && c !== "-" && !/^<.*>$/.test(c))
+    );
+  });
+}
+
+/** Returns the checked sound setting, or throws an Error with a message for the user. */
+export function checkCredits(root = ROOT) {
+  let film;
+  try {
+    film = JSON.parse(fs.readFileSync(path.join(root, "film.json"), "utf8"));
+  } catch (err) {
+    throw new Error(`could not read film.json: ${err.message}`);
+  }
+  const sound = film.sound;
+  if (sound?.source === "generated") return { film, sound };
+  if (sound?.source !== "file") {
+    throw new Error('film.json "sound.source" must be "generated" or "file"');
+  }
+  const file = sound.file;
+  if (typeof file !== "string" || !AUDIO_PATH.test(file) || file.includes("..")) {
+    throw new Error('film.json "sound.file" must be a plain file in the audio folder, like audio/my-track.wav (letters, digits, dot, dash, underscore)');
+  }
+  const volume = sound.volume ?? 0.9;
+  if (typeof volume !== "number" || !(volume >= 0 && volume <= 2)) {
+    throw new Error('film.json "sound.volume" must be a number from 0 to 2');
+  }
+  const stat = fs.lstatSync(path.join(root, file), { throwIfNoEntry: false });
+  if (!stat?.isFile() || fs.realpathSync(path.join(root, file)) !== path.join(fs.realpathSync(root), "audio", path.basename(file))) {
+    throw new Error(`${file} is missing, or is a link. Put the audio file itself in the audio folder.`);
+  }
+  const creditsFile = path.join(root, "CREDITS.md");
+  const credits = fs.existsSync(creditsFile) ? fs.readFileSync(creditsFile, "utf8") : "";
+  if (!hasRow(credits, file)) {
+    throw new Error(
+      `${file} is used but not written down in CREDITS.md. Add this row to the table, with every column filled in:\n` +
+        `| ${file} | <where it came from> | <licence> | <where to find it (URL), or made by me> | <date you got it> |`,
+    );
+  }
+  return { film, sound };
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const { sound } = checkCredits();
+    console.log(`credits ok: ${sound.source === "file" ? `${sound.file} is in CREDITS.md` : "the music is made in code"}`);
+  } catch (err) {
+    console.error(`error: ${err.message}`);
+    process.exitCode = 1;
+  }
+}

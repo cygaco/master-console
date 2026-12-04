@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const { execSync } = require("child_process");
+const { execTool } = require("./lib/tool-path");
 const fs = require("fs");
 const path = require("path");
 
@@ -33,7 +33,7 @@ process.stdin.on("end", () => {
 
     let branch = "";
     try {
-      branch = execSync("git branch --show-current", {
+      branch = execTool("git", ["branch", "--show-current"], {
         cwd: PROJECT,
         encoding: "utf8",
       }).trim();

@@ -330,7 +330,7 @@ function main() {
   console.log(
     col.dim(
       `${errors.length} error · ${warns.length} warn · ${infos.length} info` +
-        (errors.length ? "  → run /models:update to migrate" : ""),
+        (errors.length ? "  → run /models:swap to migrate, then `models catalog retire` the dead id" : ""),
     ),
   );
   process.exit(errors.length ? 1 : 0);

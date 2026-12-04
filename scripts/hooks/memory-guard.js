@@ -214,6 +214,19 @@ process.stdin.on("end", () => {
         process.exit(0);
       }
 
+      try {
+        if (require("../turbo/walkaway.js").isWalkawayPath(filePath)) {
+          block(
+            "The walk-away folder is written only by its own command and the prompt hook, never by an edit.",
+          );
+        }
+      } catch (e2) {
+        if (e2 && e2.code === "MODULE_NOT_FOUND") {
+        } else {
+          throw e2;
+        }
+      }
+
       if (filePath.includes("events.jsonl") && isProtectedPath(filePath)) {
         block(
           "Direct Edit/Write to events.jsonl blocked. Use logger.js (appendFileSync) for event logging.",

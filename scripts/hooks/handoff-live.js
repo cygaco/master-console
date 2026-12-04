@@ -1,9 +1,17 @@
 #!/usr/bin/env node
 "use strict";
 
-const { execSync } = require("child_process");
+const { execTool } = require("./lib/tool-path");
 const fs = require("fs");
 const path = require("path");
+let journalOff = () => false;
+try {
+  journalOff = require("./lib/journal-switch").journalOff;
+} catch {
+}
+
+const LANDED_LINE =
+  "\u{1F4CC} FYI This work is on main \u2014 a good point to end the session: /session:end (the quick wrap; skips the learning steps) or /session:end --full.";
 
 let input = "";
 process.stdin.on("data", (c) => (input += c));
@@ -17,7 +25,7 @@ process.stdin.on("end", () => {
 
 function gitRO(args, cwd) {
   try {
-    return execSync(`git ${args}`, {
+    return execTool("git", args, {
       cwd,
       stdio: ["pipe", "pipe", "pipe"],
       timeout: 2500,
@@ -91,6 +99,36 @@ function eventLogContext(cwd) {
   return out;
 }
 
+function landedOriginHead(cwd) {
+  try {
+    const opts = { cwd, stdio: ["pipe", "pipe", "pipe"], timeout: 2500 };
+    const originHead = execTool("git", ["show-ref", "--verify", "--hash", "refs/remotes/origin/main"], opts)
+      .toString()
+      .trim();
+    if (!/^[0-9a-f]{40}$/.test(originHead)) return "";
+    execTool("git", ["merge-base", "--is-ancestor", "HEAD", originHead], opts);
+    return originHead;
+  } catch {
+    return "";
+  }
+}
+
+function landedNotice(cwd, runtimeDir, event, hookEvent, sessionCommits) {
+  try {
+    if (hookEvent !== "Stop" || !sessionCommits) return "";
+    const harnessSid = String((event && event.session_id) || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 48);
+    if (!harnessSid) return "";
+    const originHead = landedOriginHead(cwd);
+    if (!originHead) return "";
+    const marker = path.join(runtimeDir, `.landed-notice-${harnessSid}`);
+    if (readFileSafe(marker) === originHead) return "";
+    fs.writeFileSync(marker, originHead);
+    return LANDED_LINE;
+  } catch {
+    return "";
+  }
+}
+
 function atomicWrite(finalPath, body) {
   const tmp = `${finalPath}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, body);
@@ -119,9 +157,9 @@ function run(raw) {
   const now = new Date();
   const ts = now.toISOString();
 
-  const branch = gitRO("rev-parse --abbrev-ref HEAD", cwd) || "unknown";
-  const head = gitRO("rev-parse --short HEAD", cwd);
-  const lastMsg = gitRO("log -1 --pretty=%s", cwd);
+  const branch = gitRO(["rev-parse", "--abbrev-ref", "HEAD"], cwd) || "unknown";
+  const head = gitRO(["rev-parse", "--short", "HEAD"], cwd);
+  const lastMsg = gitRO(["log", "-1", "--pretty=%s"], cwd);
   const perSidBaseline = path.join(runtimeDir, `.session-start-commit-${sid}`);
   let startCommit = readFileSafe(perSidBaseline);
   if (!startCommit) {
@@ -135,11 +173,16 @@ function run(raw) {
   }
   let sessionCommits = "";
   if (startCommit && head) {
-    sessionCommits = gitRO(`log --oneline ${startCommit}..HEAD`, cwd);
+    sessionCommits = gitRO(["log", "--oneline", `${startCommit}..HEAD`], cwd);
   }
-  const porcelain = gitRO("status --porcelain", cwd);
-  const stagedStat = gitRO("diff --staged --stat", cwd);
-  const unstagedStat = gitRO("diff --stat", cwd);
+  const notice = landedNotice(cwd, runtimeDir, event, hookEvent, sessionCommits);
+  if (notice) process.stdout.write(JSON.stringify({ systemMessage: notice }));
+
+  if (journalOff()) return;
+
+  const porcelain = gitRO(["status", "--porcelain"], cwd);
+  const stagedStat = gitRO(["diff", "--staged", "--stat"], cwd);
+  const unstagedStat = gitRO(["diff", "--stat"], cwd);
   const { staged, unstaged, untracked } = parsePorcelain(porcelain);
 
   const { asks, lastAction } = eventLogContext(cwd);
@@ -219,5 +262,6 @@ module.exports = {
   resolveSid,
   parsePorcelain,
   atomicWrite,
+  landedNotice,
   _run: run,
 };

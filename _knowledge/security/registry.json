@@ -1,7 +1,7 @@
 {
   "$schema": "mc/security-knowledge/v0.1",
   "version": "v0.1",
-  "note": "Machine-readable index of the application-security knowledge library. anchor:none for all — these are AGENT-GROUNDING training references for the Security pod (security-builder/fixer/reviewer), NOT bootstrap launch guides. Built from each ref's frontmatter; keep in sync with the 6 refs. security_review_axes below is the canonical target vocabulary the maps_to fields reference, aligned to security-reviewer's review_scope (OWASP · authn/z · injection · secrets · prompt-injection-prober). Regenerate by re-reading _knowledge/security/*.md frontmatter.",
+  "note": "Machine-readable index of the application-security knowledge library. anchor:none for all — these are AGENT-GROUNDING training references for the Security pod (security-builder/fixer/reviewer), NOT bootstrap launch guides. Built from each ref's frontmatter; keep in sync with the 10 refs. security_review_axes below is the canonical target vocabulary the maps_to fields reference, aligned to security-reviewer's review_scope (OWASP · authn/z · injection · secrets · prompt-injection-prober). Regenerate by re-reading _knowledge/security/*.md frontmatter.",
   "security_review_axes": ["authz", "secrets", "rate-limiting", "prompt-injection", "input-validation", "web-hardening", "supply-chain", "auth-session", "detect-respond", "mobile-client"],
   "guides": [
     {
@@ -84,19 +84,28 @@
       "anchor": "none",
       "trains": ["security-builder", "security-fixer", "security-reviewer"],
       "maps_to": ["mobile-client"]
+    },
+    {
+      "guide": "RELEASE_VERIFICATION",
+      "path": "_knowledge/security/RELEASE_VERIFICATION.md",
+      "tier": "core",
+      "rule_prefix": "RELVER",
+      "anchor": "none",
+      "trains": ["security-builder", "security-fixer", "security-reviewer"],
+      "maps_to": ["detect-respond", "authz", "auth-session", "secrets"]
     }
   ],
   "coverage": {
     "security_review_axes": {
-      "authz": ["AUTHZ_AND_TENANT_ISOLATION", "RATE_LIMITING_AND_ABUSE", "AUTHENTICATION_AND_SESSION"],
-      "secrets": ["SECRETS_AND_CONFIG"],
+      "authz": ["AUTHZ_AND_TENANT_ISOLATION", "RATE_LIMITING_AND_ABUSE", "AUTHENTICATION_AND_SESSION", "RELEASE_VERIFICATION"],
+      "secrets": ["SECRETS_AND_CONFIG", "RELEASE_VERIFICATION"],
       "rate-limiting": ["RATE_LIMITING_AND_ABUSE"],
       "prompt-injection": ["PROMPT_INJECTION_AND_LLM"],
       "input-validation": ["INPUT_VALIDATION_AND_INJECTION", "PROMPT_INJECTION_AND_LLM"],
       "web-hardening": ["WEB_SECURITY_HEADERS_CSRF_CORS"],
       "supply-chain": ["WEB_SECURITY_HEADERS_CSRF_CORS"],
-      "auth-session": ["AUTHENTICATION_AND_SESSION"],
-      "detect-respond": ["LOGGING_BACKUP_IR"],
+      "auth-session": ["AUTHENTICATION_AND_SESSION", "RELEASE_VERIFICATION"],
+      "detect-respond": ["LOGGING_BACKUP_IR", "RELEASE_VERIFICATION"],
       "mobile-client": ["MOBILE_CLIENT_SECURITY"]
     },
     "complete": true

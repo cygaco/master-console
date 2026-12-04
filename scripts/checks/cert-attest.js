@@ -123,9 +123,91 @@ function readLedgerRecords(sprintId, panelRunId, ledgerPath) {
   return out;
 }
 
+function readPanelLedger() {
+  let file;
+  try {
+    file = require(path.join(__dirname, "..", "dispatch-agent")).completionsLedgerFile();
+  } catch {
+    return [];
+  }
+  if (typeof file !== "string" || !file) return [];
+  return readLedgerRecords(null, null, file);
+}
+
+// liveness-verified: `ok` here is a selection's own answer, not a ledger record's; every record a selection holds was
+function sameLanesAndHunter(a, b) {
+  if (!a || !b || a.hunterRecord !== b.hunterRecord) return false;
+  if (!a.hunter || !b.hunter || a.hunter.verdict !== b.hunter.verdict || a.hunter.record !== b.hunter.record) return false;
+  const la = Array.isArray(a.lanes) ? a.lanes : [];
+  const lb = Array.isArray(b.lanes) ? b.lanes : [];
+  return la.length === lb.length &&
+    la.every((e, i) => !!e && !!lb[i] && e.dispatch_id === lb[i].dispatch_id && e.provider === lb[i].provider && e.record === lb[i].record);
+}
+function sameSelection(a, b) {
+  if (!a || !b || a.ok !== true || b.ok !== true || a.start !== b.start || !sameLanesAndHunter(a, b)) return false;
+  const pa = Array.isArray(a.packets) ? a.packets : [];
+  const pb = Array.isArray(b.packets) ? b.packets : [];
+  return a.packet_count === b.packet_count && pa.length === pb.length &&
+    pa.every((p, i) => !!p && !!pb[i] && p.index === pb[i].index && p.packet_sha256 === pb[i].packet_sha256 && sameLanesAndHunter(p, pb[i]));
+}
+
+function packetView(sel, packet) {
+  if (!packet) return { packet_sha256: sel.start.packet_sha256, lanes: sel.lanes, labRecords: sel.labRecords, hunter: sel.hunter, hunterRecord: sel.hunterRecord };
+  return { packet_sha256: packet.packet_sha256, lanes: packet.lanes, labRecords: packet.labRecords, hunter: packet.hunter, hunterRecord: packet.hunterRecord };
+}
+
+function labVerdictProblem(lab, record, selection) {
+  const judged = securityChoice.judgeClaudeOnlyOutcome(record, [], { verify: attestSigning.verifyRecord, selection });
+  return judged.accept === true ? null : `the ${lab} lab: ${judged.reason}`;
+}
+
+function hunterVerdictProblem(verdict) {
+  const v = typeof verdict === "string" ? verdict.toLowerCase() : "";
+  if (v === "pass" || v === "warn") return null;
+  return v ? `the claude lab's verdict is ${JSON.stringify(v)}` : "the claude lab's review gave no verdict";
+}
+
+function countedLabVerdictProblems(selection, view = selection) {
+  if (!selection || !view) return [];
+  const problems = (view.labRecords || []).map((r) => labVerdictProblem((r && r.provider) || "unknown", r, selection));
+  const h = view.hunter;
+  if (h && (view.hunterRecord || h.verdict === "fail")) problems.push(hunterVerdictProblem(h.verdict));
+  return problems.filter(Boolean);
+}
+
 function attestLane(lane, records, opts = {}) {
-  const { runId = null, sprintId = null, codeSha = null, profileName = "panel-2family" } =
+  const { runId = null, sprintId = null, codeSha = null, profileName = "panel-2family", selection = null, packet = null } =
     typeof opts === "string" ? {} : opts || {};
+  const start = selection && selection.ok === true ? selection.start : null;
+  if (!start || runId == null || start.panel_run_id !== runId || !pv.isPanelStartRecord(start) || !attestSigning.verifyRecord(start)) {
+    return {
+      laneId: lane && lane.laneId,
+      attested: false,
+      reason:
+        selection && selection.ok !== true && typeof selection.reason === "string"
+          ? selection.reason
+          : "no selection of this panel run's records from its runner start record: nothing is attested without one",
+    };
+  }
+  if (!sameSelection(selection, pv.selectPanelInvocation(Array.isArray(records) ? records : [], {
+    panelRunId: runId, verify: attestSigning.verifyRecord, sprintId: sprintId == null ? null : sprintId,
+  }))) {
+    return {
+      laneId: lane && lane.laneId,
+      attested: false,
+      reason: "the selection given is not the one this run's own records give: nothing is attested",
+    };
+  }
+  const several = Array.isArray(selection.packets) && selection.packets.length >= 2;
+  const ofPacket = several ? selection.packets.find((p) => p && p.index === packet) || null : null;
+  if (several && !ofPacket) {
+    return {
+      laneId: lane && lane.laneId,
+      attested: false,
+      reason: `a run of ${selection.packets.length} packets is attested packet by packet, and no packet of it was named`,
+    };
+  }
+  const view = packetView(selection, ofPacket);
   if (lane && pv.servedModelUnverifiableFromRecord(lane.provider)) {
     return {
       laneId: lane.laneId,
@@ -136,37 +218,46 @@ function attestLane(lane, records, opts = {}) {
     };
   }
   const contract = pv.laneContract(profileName, lane.provider);
-  const sameRun = (records || []).filter(
-    (r) => r.ok === true && r.fallback === false && (sprintId == null || r.sprint_id === sprintId) && runId != null && r.panel_run_id === runId,
-  );
+  // liveness-verified: every record here was taken by the selection only after attestSigning.verifyRecord checked its
+  const live = (r) =>
+    !!r && r.ok === true && r.fallback === false && (sprintId == null || r.sprint_id === sprintId) && r.panel_run_id === runId &&
+    attestSigning.verifyRecord(r);
+  const namedLabs = (view.lanes || []).filter((e) => e && e.record && e.record.provider === e.provider);
   const provenanceOk = (r) =>
     typeof r.code_sha === "string" && r.code_sha.length > 0 && (codeSha == null || r.code_sha === codeSha) && !!r.cmdline_checksum;
-  const cliAttesting = sameRun.filter((r) => {
-    if (!(r.shape === "subprocess-cross-provider" && attestSigning.verifyRecord(r))) return false;
+  const cliAttesting = namedLabs.map((e) => e.record).filter((r) => {
+    if (!(live(r) && r.shape === pv.CROSS_PROVIDER_SHAPE)) return false;
     if (pv.servedModelUnverifiableFromRecord(r.provider)) return false;
     return pv.recordMatchesLane(r, pv.laneContract(profileName, r.provider), r.provider) && !!r.output_digest && provenanceOk(r);
   });
-  const match = sameRun.find((r) => {
-    if (!attestSigning.verifyRecord(r)) return false;
-    if (!pv.recordMatchesLane(r, contract, lane.provider)) return false;
-    if (contract.isHunter) {
-      if (!(provenanceOk(r) && typeof r.packet_sha256 === "string" && pv.hunterPacketBound(r, r.packet_sha256))) return false;
-      if (!(cliAttesting.length > 0 && cliAttesting.every((c) => c.packet_sha256 === r.packet_sha256))) return false;
-      const hunter = pv.hunterVerdictFor(records, {
-        panelRunId: runId, sprintId, packetSha: r.packet_sha256, verify: attestSigning.verifyRecord,
-        ...pv.hunterWindowFor(cliAttesting, null),
-      });
-      return (hunter.verdict === "pass" || hunter.verdict === "warn") && hunter.record === r;
+  let match = null;
+  if (contract.isHunter) {
+    const r = view.hunterRecord;
+    const decided = !!view.hunter && (view.hunter.verdict === "pass" || view.hunter.verdict === "warn") && view.hunter.record === r;
+    if (
+      decided && live(r) && pv.recordMatchesLane(r, contract, lane.provider) && provenanceOk(r) &&
+      pv.hunterPacketBound(r, view.packet_sha256) &&
+      cliAttesting.length > 0 && cliAttesting.every((c) => c.packet_sha256 === r.packet_sha256)
+    ) {
+      match = r;
     }
-    return r.tool_id === lane.tool_id && !!r.output_digest && provenanceOk(r);
-  });
+  } else {
+    match =
+      namedLabs
+        .filter((e) => e.provider === lane.provider)
+        .map((e) => e.record)
+        .find((r) => live(r) && pv.recordMatchesLane(r, contract, lane.provider) && r.tool_id === lane.tool_id && !!r.output_digest && provenanceOk(r)) ||
+      null;
+    const verdictProblem = match ? labVerdictProblem(lane.provider, match, selection) : null;
+    if (verdictProblem) return { laneId: lane.laneId, attested: false, reason: `${verdictProblem}: the lane is not attested` };
+  }
   if (!match) {
     return {
       laneId: lane.laneId,
       attested: false,
       reason: contract.isHunter
-        ? "no same-run in-process HUNTER record (writer-stamped shape in-process-agent + role security_claude_hunter, with evidence + provenance)"
-        : `no same-run record for ${lane.provider}/${lane.tool_id} (contract ${contract.shape}/${contract.role}, panel_run_id, fallback:false, output_digest + code_sha) — a wrapper claim is NOT proof`,
+        ? "no same-run in-process HUNTER record the runner start names (writer-stamped shape in-process-agent + role security_claude_hunter, inside the start's window, with evidence + provenance)"
+        : `no record the runner start names for ${lane.provider}/${lane.tool_id} (contract ${contract.shape}/${contract.role}, panel_run_id, fallback:false, output_digest + code_sha) — a wrapper claim is NOT proof`,
     };
   }
   return {
@@ -180,13 +271,20 @@ function attestLane(lane, records, opts = {}) {
   };
 }
 
-function attestPanelRun({ runId, sprintId, profile, lanes, records, codeSha, role = "security-reviewer" } = {}) {
-  const laneResults = (lanes || []).map((lane) => attestLane(lane, records || [], { role, runId, sprintId, codeSha, profileName: (profile && profile.name) || "panel-2family" }));
+function attestPanelRun({ runId, sprintId, profile, lanes, records, codeSha, role = "security-reviewer", projectRoot, manifestPath, manifestSnapshot } = {}) {
+  const runBound = typeof runId === "string" && runId.length > 0;
+  const selection = pv.selectPanelInvocation(records || [], {
+    panelRunId: runBound ? runId : null, verify: attestSigning.verifyRecord, sprintId: sprintId == null ? null : sprintId,
+  });
+  if (runBound && selection.ok && Array.isArray(selection.packets) && selection.packets.length >= 2) {
+    return attestPacketRun({ runId, sprintId, profile, lanes, records, codeSha, role, selection, projectRoot, manifestPath, manifestSnapshot });
+  }
+  const laneResults = (lanes || []).map((lane) => attestLane(lane, records || [], { role, runId, sprintId, codeSha, profileName: (profile && profile.name) || "panel-2family", selection }));
   const attestedLanes = laneResults.filter((l) => l.attested);
   const allAttested = laneResults.length > 0 && laneResults.every((l) => l.attested);
   const codeShaBound = typeof codeSha === "string" && codeSha.length > 0;
-  const runBound = typeof runId === "string" && runId.length > 0;
-  const ok = allAttested && codeShaBound && runBound;
+  const verdictProblems = countedLabVerdictProblems(selection);
+  const ok = allAttested && codeShaBound && runBound && verdictProblems.length === 0;
   const evidenceDigest = crypto
     .createHash("sha256")
     .update(attestedLanes.map((l) => `${l.laneId}:${l.evidence_digest || ""}`).join("|"))
@@ -197,23 +295,95 @@ function attestPanelRun({ runId, sprintId, profile, lanes, records, codeSha, rol
     run_id: runId || null,
     sprint_id: sprintId || null,
     code_sha: codeSha || null,
+    panel_invocation_id: selection.ok ? selection.invocationId : null,
+    selection: pv.summarizeSelection(selection),
     invocation_digests: attestedLanes.map((l) => l.invocation_digest).filter(Boolean),
     evidence_digest: evidenceDigest,
     lanes: laneResults,
     reason: !runBound
       ? "no runId supplied — a binding panel attestation must certify a SPECIFIC run (an omitted runId certifies historical evidence) → NOT ok"
-      : !allAttested
-        ? `unattested required lane(s): ${laneResults.filter((l) => !l.attested).map((l) => l.laneId).join(", ")} — attestation FAILS (a wrapper claim is not proof)`
-        : !codeShaBound
-          ? "every required lane attested SAME-RUN, but code_sha is absent — a binding attestation must bind to a code SHA → NOT ok"
-          : "every required lane attested SAME-RUN on its contracted provider (fallback:false), bound to run_id + code_sha",
+      : !selection.ok
+        ? `the run's records cannot be selected: ${selection.reason} → NOT ok`
+        : verdictProblems.length
+          ? `a lab this run counts did not pass: ${verdictProblems.join("; ")} → NOT ok`
+          : !allAttested
+          ? `unattested required lane(s): ${laneResults.filter((l) => !l.attested).map((l) => l.laneId).join(", ")} — attestation FAILS (a wrapper claim is not proof)`
+          : !codeShaBound
+            ? "every required lane attested SAME-RUN, but code_sha is absent — a binding attestation must bind to a code SHA → NOT ok"
+            : "every required lane attested SAME-RUN on its contracted provider (fallback:false), bound to run_id + code_sha",
   };
-  const stamps = (records || [])
-    .filter((r) => runBound && r.ok === true && r.fallback === false && r.panel_run_id === runId && (sprintId == null || r.sprint_id === sprintId) && attestSigning.verifyRecord(r))
-    .map((r) => r.provider);
-  if (securityChoice.deriveDiversity(stamps) === securityChoice.CLAUDE_ONLY) {
-    out.diversity = securityChoice.CLAUDE_ONLY;
-    out.reason = `${securityChoice.CLAUDE_ONLY_LINE}; this is not a multi-lab attestation. ${out.reason}`;
+  if (runBound && selection.ok && selection.outcomeRecord) {
+    const judged = securityChoice.judgeClaudeOnlyOutcome(selection.outcomeRecord, records || [], {
+      verify: attestSigning.verifyRecord, projectRoot, manifestPath, manifestSnapshot,
+    });
+    if (judged.accept) {
+      out.ok = false;
+      out.diversity = securityChoice.CLAUDE_ONLY;
+      out.claude_only = { accepted: true, label: judged.label, verdict: judged.verdict, dispatch_id: selection.outcomeRecord.dispatch_id };
+      out.reason = `${judged.label}; counted in the sprint gauntlet under this project's Claude-only setting; this is not a multi-lab attestation. ${out.reason}`;
+    } else {
+      out.claude_only = { accepted: false, reason: judged.reason };
+    }
+  }
+  return out;
+}
+
+function attestPacketRun({ runId, sprintId, profile, lanes, records, codeSha, role, selection, projectRoot, manifestPath, manifestSnapshot }) {
+  const profileName = (profile && profile.name) || "panel-2family";
+  const n = selection.packets.length;
+  const per = selection.packets.map((p) => {
+    const laneResults = (lanes || []).map((lane) => ({ ...attestLane(lane, records || [], { role, runId, sprintId, codeSha, profileName, selection, packet: p.index }), packet: p.index }));
+    const verdictProblems = countedLabVerdictProblems(selection, packetView(selection, p));
+    const unattested = laneResults.filter((l) => !l.attested);
+    const ok = laneResults.length > 0 && unattested.length === 0 && verdictProblems.length === 0;
+    const reason = verdictProblems.length
+      ? `a lab it counts did not pass: ${verdictProblems.join("; ")}`
+      : !laneResults.length
+        ? "no required lane to attest"
+        : unattested.length
+          ? `unattested required lane(s): ${unattested.map((l) => `${l.laneId} (${l.reason})`).join("; ")}`
+          : "every required lane attested on its contracted provider, on this packet's own records";
+    return { index: p.index, packet_sha256: p.packet_sha256, ok, reason, lanes: laneResults };
+  });
+  const all = pv.allPacketsPass(selection, per.map(({ index, ok, reason }) => ({ index, ok, reason })));
+  const codeShaBound = typeof codeSha === "string" && codeSha.length > 0;
+  const attestedLanes = per.flatMap((p) => p.lanes.filter((l) => l.attested));
+  const evidenceDigest = crypto
+    .createHash("sha256")
+    .update(attestedLanes.map((l) => `${l.packet}:${l.laneId}:${l.evidence_digest || ""}`).join("|"))
+    .digest("hex");
+  // liveness-verified: `all` is pv.allPacketsPass's answer over this selection, not a ledger record's; every record it
+  const out = {
+    ok: all.ok === true && codeShaBound,
+    profile: profileName,
+    run_id: runId || null,
+    sprint_id: sprintId || null,
+    code_sha: codeSha || null,
+    panel_invocation_id: selection.invocationId,
+    selection: pv.summarizeSelection(selection),
+    invocation_digests: attestedLanes.map((l) => l.invocation_digest).filter(Boolean),
+    evidence_digest: evidenceDigest,
+    lanes: per.flatMap((p) => p.lanes),
+    packet_count: n,
+    packets: per,
+    reason: !all.ok
+      ? `attestation FAILS: ${all.reason} → NOT ok`
+      : !codeShaBound
+        ? `every one of the ${n} packets attested, but code_sha is absent — a binding attestation must bind to a code SHA → NOT ok`
+        : `every required lane of every one of the ${n} packets attested SAME-RUN on its contracted provider (fallback:false), bound to run_id + code_sha`,
+  };
+  if (selection.outcomeRecord) {
+    const judged = securityChoice.judgeClaudeOnlyOutcome(selection.outcomeRecord, records || [], {
+      verify: attestSigning.verifyRecord, projectRoot, manifestPath, manifestSnapshot,
+    });
+    if (judged.accept) {
+      out.ok = false;
+      out.diversity = securityChoice.CLAUDE_ONLY;
+      out.claude_only = { accepted: true, label: judged.label, verdict: judged.verdict, dispatch_id: selection.outcomeRecord.dispatch_id };
+      out.reason = `${judged.label}; counted in the sprint gauntlet under this project's Claude-only setting; this is not a multi-lab attestation. ${out.reason}`;
+    } else {
+      out.claude_only = { accepted: false, reason: judged.reason };
+    }
   }
   return out;
 }
@@ -234,8 +404,24 @@ function attestPanelRunLive({ runId, sprintId, profileName = "panel-2family" } =
   } catch (e) {
     return { ok: false, reason: `panel-lanes loader failed (fail-closed): ${e.message}`, lanes: [] };
   }
-  const records = readLedgerRecords(sprintId, runId);
+  const records = readPanelLedger();
   return attestPanelRun({ runId, sprintId, profile: { name: profileName }, lanes, records, codeSha: gitHeadSha() });
+}
+
+function selectionLine(sel) {
+  const s = sel || {};
+  const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : "none");
+  if (!s.ok) return `selection: none (${s.reason || "no runner start record"})`;
+  const w = s.window || {};
+  const packets = Array.isArray(s.packets) ? s.packets : [];
+  const listed = packets
+    .map((p) => `packet ${p.index} ${String(p.packet_sha256 || "").slice(0, 12)} lab records [${(p.lab_dispatch_ids || []).join(", ")}] hunter record ${p.hunter_dispatch_id || "none"}`)
+    .join("; ");
+  return (
+    `selection: invocation ${s.panel_invocation_id}, start record ${s.start_dispatch_id} at ${s.started_at}, ` +
+    `hunter window ${iso(w.sinceMs)} to ${iso(w.untilMs)}, lab records [${(s.lab_dispatch_ids || []).join(", ")}], ` +
+    `hunter record ${s.hunter_dispatch_id || "none"}, packets: ${packets.length}${listed ? ` (${listed})` : ""}`
+  );
 }
 
 function mainPanel(argv) {
@@ -250,8 +436,8 @@ function mainPanel(argv) {
   }
   const out = attestPanelRunLive({ runId, sprintId, profileName });
   if (json) process.stdout.write(JSON.stringify(out, null, 2) + "\n");
-  else if (out.ok) process.stdout.write(`ATTESTED [panel] ${profileName} sprint=${sprintId} — every required lane same-run attested on its contracted provider.\n`);
-  else process.stderr.write(`FAIL [panel] ${profileName} sprint=${sprintId} — ${out.reason}\n`);
+  else if (out.ok) process.stdout.write(`ATTESTED [panel] ${profileName} sprint=${sprintId} — every required lane same-run attested on its contracted provider.\n  ${selectionLine(out.selection)}\n`);
+  else process.stderr.write(`FAIL [panel] ${profileName} sprint=${sprintId} — ${out.reason}\n  ${selectionLine(out.selection)}\n`);
   return out.ok ? 0 : 1;
 }
 
@@ -391,7 +577,10 @@ module.exports = {
   NAME,
   attestLane,
   attestPanelRun,
+  selectionLine,
   attestPanelRunLive,
   readLedgerRecords,
+  readPanelLedger,
   gitHeadSha,
+  selectionLine,
 };

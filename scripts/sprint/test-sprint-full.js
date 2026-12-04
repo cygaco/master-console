@@ -8,6 +8,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+const PATHS_VIEW = require("../../.claude/paths.json");
+
 const full = require("./full");
 const SPRINT = require("./paths");
 
@@ -376,6 +378,11 @@ function testFinalReportReadsCurrentYaml() {
       body.match(/-\s*Abandoned:[^\n]*/)?.[0],
     );
     ok("a run with no waiting escalation has no 'Waiting for the operator' line", !/Waiting for the operator/.test(body));
+    ok(
+      "the outcome comes from the facts, not from the state's own word: a ticket set aside and no release check is 'closed with gaps'",
+      /\*\*Outcome:\*\* closed with gaps/.test(body) && !/\*\*Outcome:\*\* done/.test(body) && /1 ticket set aside: T-DDD/.test(body) && /the release check did not run in this sprint/.test(body),
+      body.match(/\*\*Outcome:[^\n]*/)?.[0],
+    );
 
     state.betaDirectives = [
       { boundary: "before_release", message: "judge wants the operator\nto choose", ts: "t1", waits_for_operator: true },
@@ -1852,6 +1859,42 @@ function testGapAFullOnSelectorFailure() {
   }
 }
 
+function testTrailerlessHeadNextHumanAction() {
+  out.push("R2. a trailer-less HEAD halts the gauntlet with the three lines to add as the next human action");
+
+  const epsilonRuntime = require("./epsilon-runtime");
+  const gauntletDecisionR2 = require("./gauntlet-decision");
+  const changeTrailer = require("../checks/change-trailer");
+  const originalConductStep = epsilonRuntime.conductStep;
+  const originalResolve = gauntletDecisionR2.resolveGauntletDecision;
+  const sprintId = "SP-TEST-TRAILERLESS";
+  let reportDir = null;
+  try {
+    let conducts = 0;
+    epsilonRuntime.conductStep = (step) => {
+      if (step === "gauntlet") conducts++;
+      return { step, halt_reason: null, verify: { ok: true }, dispatched: [], stage_results: [] };
+    };
+    gauntletDecisionR2.resolveGauntletDecision = () => ({
+      decision: null,
+      halt_reason: "change_trailer_missing",
+      error: "change_trailer_missing: HEAD commit carries no change-classification trailer (registry unreadable at ref abc)",
+      next_step: changeTrailer.missingTrailerNextStep({ change: "update", blast: "minor", risks: ["auth"] }),
+    });
+    const res = full.emitPhaseConsults(sprintId, "execute", { epsilon: true });
+    ok("the halt carries the next step as next_human_action", res && res.ok === false && /Change: update[^]Blast: minor[^]Risks: auth/.test(res.next_human_action || ""), JSON.stringify(res));
+    ok("the gauntlet step was not conducted", conducts === 0);
+    const file = full.writeHaltReport({ sprintId, currentPhase: "execute", preset: { preset_name: "test" } }, res);
+    reportDir = path.dirname(file);
+    const text = fs.readFileSync(file, "utf8");
+    ok('the halt report\'s "Next human action" line names the Change line to add', /\*\*Next human action:\*\* [^]*Change:/.test(text), text.split("\n").slice(0, 9).join(" | "));
+  } finally {
+    epsilonRuntime.conductStep = originalConductStep;
+    gauntletDecisionR2.resolveGauntletDecision = originalResolve;
+    if (reportDir) { try { fs.rmSync(reportDir, { recursive: true, force: true }); } catch { } }
+  }
+}
+
 function testConductThrowHalts() {
   out.push("U. a throw inside emitPhaseConsults halts on the ε-conducted path; the default path still returns ok:true");
 
@@ -1915,8 +1958,202 @@ function testWorkOnOriginMain() {
     ok("some own commits not on origin/main → false", full.workOnOriginMain(tmp, OPENED) === false);
     ok("no sprint open time → false", full.workOnOriginMain(tmp) === false && full.workOnOriginMain(tmp, "not a date") === false);
     ok("not a git repo → false", full.workOnOriginMain(path.join(tmp, "missing"), OPENED) === false);
+
+    const head = () => execSync("git rev-parse HEAD", { cwd: tmp, encoding: "utf8" }).trim();
+    g("git update-ref refs/remotes/origin/main HEAD");
+    const base = head();
+    ok("recorded base, no commits after it → false (earlier commits are not counted)", full.workOnOriginMain(tmp, OPENED, base) === false);
+    commit("ranged work", "1999-01-01T00:00:00Z");
+    ok("recorded base, own commit not on origin/main → false (found by range, whatever its date)", full.workOnOriginMain(tmp, OPENED, base) === false);
+    g("git update-ref refs/remotes/origin/main HEAD");
+    ok("recorded base, own commits all on origin/main → true", full.workOnOriginMain(tmp, null, base) === true);
+    ok("recorded base that does not resolve → false", full.workOnOriginMain(tmp, OPENED, "0".repeat(40)) === false);
+    ok("recorded base that is not a commit id → false", full.workOnOriginMain(tmp, OPENED, "HEAD~1") === false);
+    const tip = head();
+    g(`git reset -q --hard ${base}`);
+    ok("recorded base that is not an ancestor of HEAD → false", full.workOnOriginMain(tmp, OPENED, tip) === false);
+    ok("no recorded base (null) → the creation-time fallback", full.workOnOriginMain(tmp, OPENED, null) === true);
   } finally {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { }
+  }
+}
+
+function makeTempProject(prefix) {
+  const realRoot = path.resolve(__dirname, "..", "..");
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  const rels = ["scripts/sprint", "scripts/hooks/lib", "scripts/lib", "scripts/dispatch", "schemas/sprint", "_mc/templates/sprint", ".claude/paths.json", PATHS_VIEW.sprintFullAutonomy];
+  for (const rel of rels) fs.cpSync(path.join(realRoot, rel), path.join(dir, rel), { recursive: true });
+  return dir;
+}
+
+function runIn(dir, script, args) {
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
+  for (const k of Object.keys(env)) if (/_(SPRINT|RUN|PHASE)_ID$/.test(k)) delete env[k];
+  return require("child_process").spawnSync(process.execPath, [path.join(dir, "scripts", "sprint", script), ...args], {
+    cwd: dir,
+    env,
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 60000,
+  });
+}
+
+function gitIn(dir, ...args) {
+  const r = require("child_process").spawnSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.autocrlf=false", ...args], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+function testAddSprintRecordsBaseCommit() {
+  out.push("W. add-sprint records the base commit");
+  const { readYamlMaybe } = require("./fs");
+  const tmp = makeTempProject("mc-base-");
+  const currentOf = (id) => readYamlMaybe(path.join(tmp, ".claude", "project", "sprint", "sprints", id, "current.yaml")) || {};
+  const savedCeiling = process.env.GIT_CEILING_DIRECTORIES;
+  try {
+    process.env.GIT_CEILING_DIRECTORIES = path.dirname(tmp);
+    const bare = runIn(tmp, "add-sprint.js", ["--id", "fixture-nogit", "--title", "no git"]);
+    ok("add-sprint exits 0 without git", bare.status === 0, bare.stderr);
+    const noGit = currentOf("fixture-nogit");
+    ok("without git the store says base_commit: null", Object.prototype.hasOwnProperty.call(noGit, "base_commit") && noGit.base_commit === null, JSON.stringify(noGit.base_commit));
+
+    gitIn(tmp, "init", "-q", "-b", "main");
+    gitIn(tmp, "commit", "--allow-empty", "-q", "-m", "start");
+    const head = gitIn(tmp, "rev-parse", "HEAD");
+    const res = runIn(tmp, "add-sprint.js", ["--id", "fixture-base", "--title", "with git"]);
+    ok("add-sprint exits 0 with git", res.status === 0, res.stderr);
+    const cur = currentOf("fixture-base");
+    ok("current.yaml records HEAD as base_commit", cur.base_commit === head, `${cur.base_commit} vs ${head}`);
+    ok("the rest of the store still reads", cur.id === "fixture-base" && !!cur.crash_recovery && cur.crash_recovery.safe_to_continue === true);
+  } finally {
+    if (savedCeiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+    else process.env.GIT_CEILING_DIRECTORIES = savedCeiling;
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { }
+  }
+}
+
+function testCloseOnMain() {
+  out.push("X. --close-on-main");
+  const { readYamlMaybe, writeYaml } = require("./fs");
+  const parsed = full.parseArgs(["node", "full.js", "--close-on-main", "--sprint", "fixture-x"]);
+  ok("a --close-on-main with no sha does not swallow the next flag", parsed.closeOnMain === "" && parsed.sprint === "fixture-x");
+
+  const tmp = makeTempProject("mc-close-");
+  const origin = fs.mkdtempSync(path.join(os.tmpdir(), "mc-close-origin-"));
+  const sprintRoot = path.join(tmp, ".claude", "project", "sprint");
+  const regPath = path.join(sprintRoot, "active-sprints.yaml");
+  const storeFile = (id, name) => path.join(sprintRoot, "sprints", id, name);
+  const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null);
+  const statusOf = (id) => (readYamlMaybe(regPath).sprints.find((s) => s.id === id) || {}).status;
+  const closeEvents = () => (read(path.join(tmp, PATHS_VIEW.eventsFile)) || "").split("\n").filter((l) => l.includes("sprint_full_close_on_main"));
+  const releaseFiles = () => {
+    const dir = path.join(sprintRoot, "releases");
+    return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  };
+  const commitFile = (name) => {
+    fs.writeFileSync(path.join(tmp, name), `${name}\n`);
+    gitIn(tmp, "add", "--", name);
+    gitIn(tmp, "commit", "-q", "-m", name);
+    return gitIn(tmp, "rev-parse", "HEAD");
+  };
+  const close = (...args) => runIn(tmp, "full.js", args);
+  try {
+    gitIn(origin, "init", "-q", "--bare");
+    gitIn(tmp, "init", "-q", "-b", "main");
+    gitIn(tmp, "remote", "add", "origin", origin);
+    commitFile("start.txt");
+    gitIn(tmp, "switch", "-q", "-c", "sprint/landed");
+    const laneCommit = commitFile("landed.txt");
+    gitIn(tmp, "switch", "-q", "main");
+    commitFile("other.txt");
+    gitIn(tmp, "cherry-pick", laneCommit);
+    const landed = gitIn(tmp, "rev-parse", "HEAD");
+    gitIn(tmp, "push", "-q", "origin", "main");
+    gitIn(tmp, "fetch", "-q", "origin");
+    gitIn(tmp, "switch", "-q", "-c", "sprint/pending");
+    const pending = commitFile("pending.txt");
+    gitIn(tmp, "switch", "-q", "-c", "lane/conductor", "main");
+
+    for (const id of ["fixture-lane", "fixture-evidence"]) {
+      const res = runIn(tmp, "add-sprint.js", ["--id", id, "--title", id]);
+      if (res.status !== 0) throw new Error(res.stderr);
+    }
+    const cur = readYamlMaybe(storeFile("fixture-evidence", "current.yaml"));
+    cur.tickets.in_progress = ["T-20000101-001"];
+    writeYaml(storeFile("fixture-evidence", "current.yaml"), cur);
+    fs.writeFileSync(path.join(tmp, "done.txt"), "lane done\n");
+    const evidenceSha = require("crypto").createHash("sha256").update("lane done\n").digest("hex");
+
+    const registryBefore = read(regPath);
+    const progressBefore = read(storeFile("fixture-evidence", "progress.yaml"));
+    const ticketsBefore = read(storeFile("fixture-evidence", "current.yaml"));
+    const refused = (name, code, text, ...args) => {
+      const r = close(...args);
+      ok(`refused: ${name}`, r.status === code && r.stderr.includes(text), `exit ${r.status}: ${r.stderr}`);
+      ok(`refused: ${name} → nothing written`, read(regPath) === registryBefore && read(storeFile("fixture-evidence", "progress.yaml")) === progressBefore && closeEvents().length === 0);
+    };
+    const evid = ["--sprint", "fixture-evidence", "--evidence", "done.txt"];
+    refused("no sha", 2, "Usage:", "--close-on-main", ...evid);
+    refused("no sprint id", 2, "Usage:", "--close-on-main", landed, "--evidence", "done.txt");
+    refused("unknown sprint", 2, "unknown sprint", "--close-on-main", landed, "--sprint", "fixture-none", "--evidence", "done.txt");
+    refused("sha not on origin/main", 1, "not_on_origin_main", "--close-on-main", pending, ...evid);
+    refused("sha that does not resolve", 1, "sha_unresolved", "--close-on-main", "0".repeat(40), ...evid);
+    refused("a ref name instead of a commit id", 1, "sha_unresolved", "--close-on-main", "origin/main", ...evid);
+    refused("neither branch nor evidence", 1, "no_branch_or_evidence", "--close-on-main", landed, "--sprint", "fixture-evidence");
+    refused("evidence file missing", 1, "evidence_unreadable", "--close-on-main", landed, "--sprint", "fixture-evidence", "--evidence", "absent.txt");
+    refused("evidence is a directory", 1, "evidence_unreadable", "--close-on-main", landed, "--sprint", "fixture-evidence", "--evidence", "scripts");
+    refused("branch with an unlanded commit", 1, "branch_not_on_main", "--close-on-main", landed, ...evid, "--branch", "sprint/pending");
+    for (const ref of ["main", "origin/main", "HEAD", landed, "sprint/absent"]) {
+      refused(`--branch ${ref === landed ? "<commit id>" : ref}`, 1, "branch_unusable", "--close-on-main", landed, ...evid, "--branch", ref);
+    }
+    gitIn(tmp, "switch", "-q", "main");
+    refused("run from main", 1, "current branch is main", "--close-on-main", landed, ...evid);
+    gitIn(tmp, "switch", "-q", "lane/conductor");
+
+    const reg = readYamlMaybe(regPath);
+    reg.sprints.find((s) => s.id === "fixture-lane").lane = { type: "branch", value: "sprint/pending", isolation_notes: "" };
+    writeYaml(regPath, reg);
+    const withLane = read(regPath);
+    const hidden = close("--close-on-main", landed, "--sprint", "fixture-lane", "--branch", "sprint/landed", "--evidence", "done.txt");
+    ok("refused: recorded lane branch with an unlanded commit", hidden.status === 1 && hidden.stderr.includes("branch_not_on_main") && read(regPath) === withLane, hidden.stderr);
+
+    const done = close("--close-on-main", landed.slice(0, 12), ...evid);
+    ok("sha on origin/main plus evidence → exit 0", done.status === 0, done.stderr);
+    ok("registry status is closed or retrospected", ["closed", "retrospected"].includes(statusOf("fixture-evidence")), statusOf("fixture-evidence"));
+    ok("one tooling event names the sprint, the sha and the reason", closeEvents().length === 1 && ["fixture-evidence", landed, "closed on main"].every((s) => closeEvents()[0].includes(s)), closeEvents().join("\n"));
+    ok("no release record is created", releaseFiles().filter((f) => f.endsWith(".yaml")).length === 0, releaseFiles().join(","));
+    ok("tickets and current.yaml are untouched", read(storeFile("fixture-evidence", "current.yaml")) === ticketsBefore);
+    const progress = readYamlMaybe(storeFile("fixture-evidence", "progress.yaml"));
+    const record = progress.closed_on_main || {};
+    ok("the store keeps the audit record", record.sha === landed && record.branch === null && record.evidence_path === "done.txt" && record.evidence_sha256 === evidenceSha && record.cherry_plus_count === null && !!record.closed_ts, JSON.stringify(record));
+    ok("the progress note names the sha and reads completed", progress.status === "completed" && String(progress.resume_notes).includes(landed), JSON.stringify([progress.status, progress.resume_notes]));
+
+    const registryClosed = read(regPath);
+    const progressClosed = read(storeFile("fixture-evidence", "progress.yaml"));
+    const again = close("--close-on-main", landed, "--sprint", "fixture-evidence");
+    ok("second run → exit 0, 'already <status>'", again.status === 0 && again.stdout.includes(`already ${statusOf("fixture-evidence")}`), again.stdout + again.stderr);
+    ok("second run → registry and progress byte-identical, no new event", read(regPath) === registryClosed && read(storeFile("fixture-evidence", "progress.yaml")) === progressClosed && closeEvents().length === 1);
+
+    runIn(tmp, "checkpoint.js", ["--sprint", "fixture-evidence", "--status", "completed"]);
+    ok("a later checkpoint keeps closed_on_main", (readYamlMaybe(storeFile("fixture-evidence", "progress.yaml")).closed_on_main || {}).sha === landed);
+
+    const reg2 = readYamlMaybe(regPath);
+    reg2.sprints.find((s) => s.id === "fixture-lane").lane.value = "sprint/landed";
+    writeYaml(regPath, reg2);
+    const byLane = close("--close-on-main", landed, "--sprint", "fixture-lane");
+    const laneRecord = readYamlMaybe(storeFile("fixture-lane", "progress.yaml")).closed_on_main || {};
+    ok("recorded lane branch, patch-equivalent on main → closed", byLane.status === 0 && ["closed", "retrospected"].includes(statusOf("fixture-lane")), byLane.stderr);
+    ok("the record names the branch with no missing commits", laneRecord.branch === "sprint/landed" && laneRecord.cherry_plus_count === 0 && laneRecord.evidence_path === null && laneRecord.evidence_sha256 === null, JSON.stringify(laneRecord));
+
+    const help = close("--help");
+    ok("--help names the flag and says to fetch first", ["--close-on-main <sha>", "--evidence <path>", "--branch <ref>", "git fetch origin"].every((s) => help.stdout.includes(s)));
+  } finally {
+    for (const dir of [tmp, origin]) {
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { }
+    }
   }
 }
 
@@ -1947,9 +2184,12 @@ function main() {
   testGauntletPackageWiring();
   testGauntletConductProblemsAndHalt();
   testGapAFullOnSelectorFailure();
+  testTrailerlessHeadNextHumanAction();
   testConductThrowHalts();
   testHermeticEventsHome();
   testWorkOnOriginMain();
+  testAddSprintRecordsBaseCommit();
+  testCloseOnMain();
 
   out.push("");
   out.push(`Results: ${passes} passed, ${failures} failed.`);

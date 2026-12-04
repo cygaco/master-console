@@ -109,9 +109,9 @@ process.stdout.write("D. mergeHooks group + dedupe\n");
   );
 }
 
-process.stdout.write("E. mergeHooks conflict (same command, different fields)\n");
+process.stdout.write("E. mergeHooks: same command, different fields, local replaces the default\n");
 {
-  const { conflicts } = mergeHooks(
+  const { merged, conflicts, overrides } = mergeHooks(
     {
       Stop: [
         {
@@ -129,10 +129,12 @@ process.stdout.write("E. mergeHooks conflict (same command, different fields)\n"
       ],
     },
   );
-  ok("1 conflict detected", conflicts.length === 1);
+  ok("no conflict", conflicts.length === 0);
+  ok("one override listed", overrides.length === 1 && overrides[0].kind === "hook_replaced");
   ok(
-    "conflict kind correct",
-    conflicts[0].kind === "hook_command_conflict",
+    "the local handler (timeout 60) is the one kept, once",
+    merged.Stop[0].hooks.length === 1 && merged.Stop[0].hooks[0].timeout === 60,
+    JSON.stringify(merged.Stop),
   );
 }
 
@@ -215,8 +217,9 @@ process.stdout.write("G. compile() with local override\n");
   );
   ok("env merged (default + local)", out.env.FRAMEWORK === "default" && out.env.LOCAL_FLAG === "x");
   ok(
-    "permissions union",
-    out.permissions.allow.includes("read") && out.permissions.allow.includes("write"),
+    "permissions are the defaults' only",
+    JSON.stringify(out.permissions) === '{"allow":["read"],"deny":[]}',
+    JSON.stringify(out.permissions),
   );
   ok(
     "hooks merged (2 commands)",
@@ -248,7 +251,7 @@ process.stdout.write("H. --check stale detection\n");
   cleanup(fxDir);
 }
 
-process.stdout.write("I. conflict short-circuit (no write)\n");
+process.stdout.write("I. local deny next to a default allow: compiled, both kept\n");
 {
   const fxDir = makeFixture("conflict");
   const defaultsPath = path.join(
@@ -267,13 +270,17 @@ process.stdout.write("I. conflict short-circuit (no write)\n");
     permissions: { deny: ["x"] },
   });
   const r = compile({ root: fxDir, defaultsPath, localPath, outPath });
-  ok("conflict detected", !r.ok);
-  ok("conflict exit 1", r.code === 1);
+  ok("compiled", r.ok && r.code === 0, r.error);
+  const out = JSON.parse(fs.readFileSync(outPath, "utf8"));
   ok(
-    "conflict surfaces allow_vs_deny",
-    r.conflicts.some((c) => c.kind === "allow_vs_deny" && c.value === "x"),
+    "the local deny is not written into settings.json",
+    out.permissions.allow.includes("x") && !out.permissions.deny.includes("x"),
   );
-  ok("no file written on conflict", !fs.existsSync(outPath));
+  ok(
+    "the override is listed",
+    r.report.overrides.some((l) => l.includes('deny "x" — your deny wins over the default allow')),
+    JSON.stringify(r.report.overrides),
+  );
   cleanup(fxDir);
 }
 

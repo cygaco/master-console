@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-const { execSync } = require("child_process");
+const { spawnTool } = require("./lib/tool-path");
+const { projectChecksAllowed } = require("./lib/project-checks");
 const fs = require("fs");
 const path = require("path");
 
@@ -10,22 +11,22 @@ function detectLintCommand(cwd) {
       fs.readFileSync(path.join(cwd, "package.json"), "utf8"),
     );
     const scripts = pkg.scripts || {};
-    if (scripts.lint) return { cmd: "npm run lint --", perFile: false };
+    if (scripts.lint) return { tool: "npm", args: ["run", "lint", "--"], perFile: false };
     if (scripts["lint:fix"])
-      return { cmd: "npm run lint:fix --", perFile: false };
+      return { tool: "npm", args: ["run", "lint:fix", "--"], perFile: false };
   } catch {
   }
 
   try {
     if (fs.existsSync(path.join(cwd, "node_modules", "next"))) {
-      return { cmd: 'npx next lint --file "{file}" --no-cache', perFile: true };
+      return { tool: "npx", args: ["next", "lint", "--file", "{file}", "--no-cache"], perFile: true };
     }
   } catch {
   }
 
   try {
     if (fs.existsSync(path.join(cwd, "node_modules", ".bin", "eslint"))) {
-      return { cmd: 'npx eslint "{file}"', perFile: true };
+      return { tool: "npx", args: ["eslint", "{file}"], perFile: true };
     }
   } catch {
   }
@@ -46,23 +47,31 @@ process.stdin.on("end", () => {
     }
 
     const cwd = event.cwd || process.env.CLAUDE_PROJECT_DIR || ".";
+    if (!projectChecksAllowed(process.env.CLAUDE_PROJECT_DIR || cwd)) process.exit(0);
     const lintConfig = detectLintCommand(cwd);
 
     if (!lintConfig) {
       process.exit(0);
     }
 
-    const cmd = lintConfig.perFile
-      ? lintConfig.cmd.replace("{file}", filePath)
-      : `${lintConfig.cmd} "${filePath}"`;
+    const args = lintConfig.perFile
+      ? lintConfig.args.map((a) => (a === "{file}" ? filePath : a))
+      : [...lintConfig.args, filePath];
 
-    const result = execSync(`${cmd} 2>&1`, {
+    const result = spawnTool(lintConfig.tool, args, {
       cwd,
-      stdio: ["pipe", "pipe", "pipe"],
+      shims: true,
+      encoding: "utf8",
       timeout: 15000,
     });
+    const combined = `${result.stdout || ""}${result.stderr || ""}`;
+    if (result.error || result.status !== 0) {
+      const failure = new Error("lint failed");
+      failure.stdout = combined;
+      throw failure;
+    }
 
-    const output = result.toString().trim();
+    const output = combined.trim();
     if (output && !/No ESLint warnings or errors/.test(output)) {
       process.stderr.write(`Lint warnings in ${filePath}:\n${output}\n`);
     }

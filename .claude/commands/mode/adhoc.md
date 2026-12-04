@@ -5,7 +5,7 @@ description: Enter adhoc team mode — Alpha + Beta + Gamma for collaborative fe
 
 # /mode:adhoc — Adhoc Team Mode
 
-Enter adhoc team mode. Creates an agent team with Alpha (lead) + Beta (judgment) + Gamma (adhoc orchestrator). This is the default mode for development.
+Adhoc mode is for building or changing one feature at a time with a small team of helpers, and it suits most day-to-day work on an existing project. Enter adhoc team mode. Creates an agent team with Alpha (lead) + Beta (judgment) + Gamma (adhoc orchestrator). This is the default mode for development.
 
 ## When to use
 
@@ -94,11 +94,11 @@ reappears). This probe is also wired into `/mc:health`.
 
 ### Step 2: Create team and spawn teammates
 
-**Prerequisite (none — flag phased out):** As of Claude Code v2.1.178 (2026-06-15) the
-experimental agent-teams flag (`env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`) is being phased out
-and is **no longer required**. Teams are implicit + session-scoped: each teammate spawns via
-`Agent(run_in_background: true)` and `SendMessage` is built-in. Back-compat: older Claude Code
-builds may still use the flag — /mc:health Section 3.5 reports it as informational only.
+**Prerequisite — agent teams switched on:** agent teams are an experimental switch of Claude Code
+itself and are off unless `env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is `"1"` in settings.json or
+the environment; the framework's settings set it. Teams are implicit + session-scoped: each
+teammate spawns via `Agent(run_in_background: true)` and `SendMessage` is built-in. /mc:health
+Section 3.5 reports whether the switch is on.
 
 **Concrete tool calls — execute these directly, do not wrap them in prompt-style language:**
 
@@ -127,7 +127,7 @@ Agent(
   team_name: "<project>-adhoc",
   name: "Beta",
   run_in_background: true,
-  prompt: "STARTUP DIRECTIVE — Acknowledge readiness via SendMessage to \"team-lead\", then go idle. Do NOT claim tasks.\n\nYou are Alex β. Joining team <project>-adhoc as \"Beta\".\nLoad: .claude/agents/president/beta.md, .claude/agents/president/_system/policy/decision-policy.md, .claude/project/stage/current-stage.md\nSendMessage(to: \"team-lead\", summary: \"Beta online\", message: \"β online — ready for consultation.\")\nGo idle."
+  prompt: "STARTUP DIRECTIVE — Acknowledge readiness via SendMessage to \"team-lead\", then go idle. Do NOT claim tasks.\n\nYou are Alex β. Joining team <project>-adhoc as \"Beta\".\nLoad: .claude/agents/president/beta.md, .claude/agents/president/_system/policy/decision-policy.md, .claude/agents/president/_system/policy/current-stage.md\nSendMessage(to: \"team-lead\", summary: \"Beta online\", message: \"β online — ready for consultation.\")\nGo idle."
 )
 ```
 
@@ -195,21 +195,18 @@ operator re-run `/mode:adhoc` to refresh classification.
 
 ### Step 7 (only when `--turbo` is passed): Apply turbo authorization
 
-After all prior steps succeed, if the operator passed `--turbo`, invoke `scripts/turbo/apply.js` with the per-mode default scope merged with operator-supplied `--scope` / `--ttl` / `--reason`. Operator-supplied args win on every overlapping field.
+After all prior steps succeed, if the operator passed `--turbo`, do not run `scripts/turbo/apply.js` yourself: the speed profile is the person's own line. In your report, give the person this line to type, with the per-mode default scope merged with their `--scope` / `--ttl` / `--reason` (theirs win on every overlapping field):
 
-```bash
-node scripts/turbo/apply.js \
-  --scope manifest-edit,write-jsonl,worktree-ops \
-  --ttl 60m \
-  --reason "entered via /mode:adhoc --turbo"
+```
+/session:turbo --scope manifest-edit,write-jsonl,worktree-ops --ttl 60m --reason "entered via /mode:adhoc --turbo"
 ```
 
 If the operator passed their own `--scope`/`--ttl`/`--reason`, use those values instead of the defaults above.
 
 ## Recovery
 
-- If `mode-set` succeeded but `turbo apply` failed: mode is active without turbo. Re-run `/turbo` manually with the same args (or different ones).
-- If turbo was already active when you ran `/mode:adhoc --turbo`: `scripts/turbo/apply.js` overwrites the prior scope/TTL with the new one (no merge). Run `/turbo --status` first if you need to preserve what's already there.
+- If the person's `/session:turbo` line failed: the mode is active without turbo; they type that line again (same or different arguments).
+- If turbo was already active when `/mode:adhoc --turbo` was given: the person's new `/session:turbo` line replaces the earlier scope and time; they type it again to change them.
 
 ## Built-in primitive limits (honest disclosure)
 

@@ -9,6 +9,7 @@ const { spawnSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..", "..");
 const GUARD = path.join(__dirname, "change-trailer-guard.js");
 const G = require("./change-trailer-guard");
+const { hookEntryText } = require("./lib/hook-entry");
 const CT = require("../checks/change-trailer");
 const MCENV = require("./lib/mc-env");
 const FIXDIR = path.join(ROOT, "fixtures", "hooks", "change-trailer-guard");
@@ -359,7 +360,7 @@ test("registration: registry row (fail-open, PreToolUse Bash, fixture listed), s
   for (const f of row.testFixtures) assert.ok(fs.existsSync(path.join(ROOT, f)), `fixture exists: ${f}`);
   const settings = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude", "settings.json"), "utf8"));
   const bashBlocks = settings.hooks.PreToolUse.filter((b) => b.matcher === "Bash");
-  assert.ok(bashBlocks.some((b) => b.hooks.some((h) => /change-trailer-guard\.js/.test(h.command))), "settings.json registers it on PreToolUse Bash");
+  assert.ok(bashBlocks.some((b) => b.hooks.some((h) => /change-trailer-guard\.js/.test(hookEntryText(h)))), "settings.json registers it on PreToolUse Bash");
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts", "hooks", "hook-manifest.json"), "utf8"));
   assert.ok(manifest.hooks["change-trailer-guard.js"], "hook-manifest has it");
 });

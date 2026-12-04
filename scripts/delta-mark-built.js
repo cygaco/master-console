@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
+const { readStoreOrExit } = (() => {
+  try {
+    return require("./hooks/lib/oneshot-store");
+  } catch {
+    return { readStoreOrExit: (p) => JSON.parse(fs.readFileSync(p, "utf8")) };
+  }
+})();
 const { execSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -23,7 +30,7 @@ if (!feature || !commit) {
 const typecheckClean = String(typecheckArg).toLowerCase() === "true";
 const note = noteParts.join(" ").trim() || undefined;
 
-const s = JSON.parse(fs.readFileSync(STORE, "utf8"));
+const s = readStoreOrExit(STORE);
 if (!s.features[feature]) {
   console.error(`feature '${feature}' not in store.features`);
   process.exit(1);

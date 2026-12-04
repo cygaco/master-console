@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Joins the clips in a parts list, adds an optional score, sets the loudness in two passes and
+# encodes the master into out/. Usual way in: npm run assemble. By hand: bash tools/assemble.sh <parts-list>
+# Parts list: one clip per line as file|trimStart|trimEnd (seconds; empty = whole clip), plus optional
+# out=<name>.mp4, score=<audio file> and volume=<0 to 2> lines. Paths are relative to out/.
+set -euo pipefail
+die(){ echo "error: $*" >&2; exit 1; }
+num(){ [[ "$1" =~ ^[0-9]+([.][0-9]+)?$ ]]; }                                   # non-negative decimal
+base(){ [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [[ "$1" != *..* ]]; }     # plain file name: no / \ : .. or leading - .
+rel(){ [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$ ]] && [[ "$1" != *..* ]]; }  # relative path inside out/
+LIST="$(cd "$(dirname "${1:?usage: assemble.sh <parts-list> [no-score]}")" && pwd)/$(basename "$1")"
+VID="$(cd "$(dirname "$0")/.." && pwd -P)"                                  # canonical video folder
+cd "$VID/out" 2>/dev/null || die "missing out/ folder in $VID"
+[ "$(pwd -P)" = "$VID/out" ] || die "out/ does not resolve inside the video folder (symlink or junction?); refusing"
+[ ! -L "$VID/out" ] || die "refusing a symlinked out/"
+OUT="film.mp4"; SCORE="audio/score.wav"; VOL="0.9"; total=0
+[ "${2:-}" = "no-score" ] && SCORE=""
+inputs=(); filt=""; n=0
+while IFS= read -r line; do
+  line="$(printf '%s' "$line" | tr -d '\r')"
+  case "$line" in
+    ""|\#*) continue;;
+    out=*) OUT="${line#out=}"; continue;;
+    score=*) SCORE="${line#score=}"; continue;;
+    volume=*) VOL="${line#volume=}"; continue;;
+  esac
+  IFS='|' read -r f ts te extra <<<"$line"
+  [ -z "${extra:-}" ] || die "too many fields: $line"
+  rel "$f" || die "clip must be a relative path inside out/ (no .., no absolute path): $f"
+  [ -f "$f" ] || die "missing clip: $f"
+  inputs+=(-i "$f")
+  v="[$n:v]fps=30,format=yuv420p,setsar=1"; a="aresample=48000,aformat=channel_layouts=stereo"
+  if [ -n "${ts:-}${te:-}" ]; then
+    { num "${ts:-}" && num "${te:-}"; } || die "trim values must be non-negative decimals: $line"
+    awk -v ts="$ts" -v te="$te" 'BEGIN{exit !(te>ts)}' || die "trimEnd must be greater than trimStart: $line"
+    v="$v,trim=$ts:$te,setpts=PTS-STARTPTS"; a="$a,atrim=$ts:$te,asetpts=PTS-STARTPTS"
+    dur=$(awk -v ts="$ts" -v te="$te" 'BEGIN{print te-ts}')
+  else
+    # duration from the VIDEO stream: container duration can include an audio tail and drift sync
+    # keep only the leading digits: some ffprobe versions print a trailing comma or a CR
+    frames=$(ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets -of default=nw=1:nk=1 "$f" | tr -d '\r ' | sed -n '1s/^\([0-9]*\).*/\1/p')
+    num "$frames" || die "could not read the frame count of $f"
+    dur=$(awk -v n="$frames" 'BEGIN{print n/30}')
+  fi
+  if ffprobe -v error -select_streams a -show_entries stream=index -of default=nw=1:nk=1 "$f" | grep -q .; then
+    a="[$n:a]$a,apad,atrim=0:$dur"
+  else
+    a="anullsrc=r=48000:cl=stereo,atrim=0:$dur"   # clip has no audio stream
+  fi
+  filt="$filt$v[v$n];$a[a$n];"; n=$((n+1))
+  total=$(awk -v t="$total" -v d="$dur" 'BEGIN{print t+d}')
+done < "$LIST"
+[ "$n" -gt 0 ] || die "parts list has no clips"
+# output and score names are validated before anything is written or ffmpeg runs with -y
+{ base "$OUT" && [[ "$OUT" == *.mp4 ]]; } || die "out= must be a plain .mp4 file name, written inside out/: $OUT"
+[ ! -L "$OUT" ] || die "refusing to write through a symlink: $OUT"
+if [ -n "$SCORE" ]; then rel "$SCORE" || die "score= must be a relative path inside out/: $SCORE"; fi
+{ num "$VOL" && awk -v v="$VOL" 'BEGIN{exit !(v<=2)}'; } || die "volume= must be a number from 0 to 2: $VOL"
+cat_in=""; for ((i=0;i<n;i++)); do cat_in="$cat_in[v$i][a$i]"; done
+filt="$filt${cat_in}concat=n=$n:v=1:a=1[v][sfx]"
+amap="[sfx]"
+if [ -n "$SCORE" ] && [ -f "$SCORE" ]; then
+  inputs+=(-i "$SCORE")
+  # the music never makes the film longer than the picture: cut it there, with a short fade-out
+  fade=$(awk -v t="$total" 'BEGIN{f=(t<1)?t:1; printf "%.3f", f}')
+  start=$(awk -v t="$total" -v f="$fade" 'BEGIN{printf "%.3f", t-f}')
+  filt="$filt;[$n:a]aresample=48000,aformat=channel_layouts=stereo,volume=$VOL,atrim=0:$total,afade=t=out:st=$start:d=$fade[sc];[sfx][sc]amix=inputs=2:normalize=0:duration=first[mix]"
+  amap="[mix]"
+fi
+T="I=-13.7:TP=-2.0:LRA=11"
+# pass 1: measure ([v]nullsink consumes the video label so the graph is complete)
+m=$(ffmpeg -hide_banner -nostdin "${inputs[@]}" -filter_complex "$filt;[v]nullsink;${amap}loudnorm=$T:print_format=json[o]" -map "[o]" -f null - 2>&1 | tr -d '\r' | sed -n '/^{/,/^}/p')
+g(){ printf '%s' "$m" | grep "\"$1\"" | sed 's/[^0-9.-]*\(-\?[0-9.]*\).*/\1/'; }
+[ -n "$(g input_i)" ] || die "loudness measurement failed"
+# pass 2: apply, limit, encode the master
+ffmpeg -hide_banner -nostdin -y "${inputs[@]}" -filter_complex "$filt;${amap}loudnorm=$T:measured_I=$(g input_i):measured_TP=$(g input_tp):measured_LRA=$(g input_lra):measured_thresh=$(g input_thresh):offset=$(g target_offset):linear=true,alimiter=limit=0.7:attack=1:release=50:level=false,aresample=48000[a]" \
+  -map "[v]" -map "[a]" -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p -c:a aac -b:a 192k -ar 48000 -movflags +faststart -t "$total" "$OUT"
+ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$OUT" | tr -d '\r, '

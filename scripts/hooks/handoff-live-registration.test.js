@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
+const { hookEntryText } = require("./lib/hook-entry");
 const REGISTRY_FILE = path.join(ROOT, "framework", "hooks.registry.json");
 const SETTINGS_FILE = path.join(ROOT, ".claude", "settings.json");
 
@@ -40,7 +41,7 @@ test("handoff-live.js is wired into the generated .claude/settings.json for Stop
   for (const ev of REQUIRED_EVENTS) {
     const groups = settings.hooks[ev] || [];
     const hasIt = groups.some((g) =>
-      (g.hooks || []).some((h) => /handoff-live\.js/.test(h.command || "")),
+      (g.hooks || []).some((h) => /handoff-live\.js/.test(hookEntryText(h))),
     );
     assert.ok(
       hasIt,

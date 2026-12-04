@@ -8,16 +8,13 @@ If you've just installed, start at §1. If you want the mode summary, skip to §
 
 ## 1. First Session (15 min)
 
-1. Install (see [README.md](README.md))
-2. Open Claude Code in your project
-3. Type `/mc:tour` — guided introduction
-4. Type `/mc:health` — verifies every system; reports green/yellow/red
-5. Type `/scan:environment` — flags missing provider CLIs (codex for OpenAI, `agy` for Gemini/Antigravity)
-6. Type `/mode:solo` — stay solo for your first hour
-7. Fix anything red before doing real work
+1. Install: from your project folder run `node ../master-console/scripts/mc-setup.js .` (the full install lines are in [README.md](README.md))
+2. Open Claude Code in this folder: start a new Claude Code session (run `claude` here). If Claude Code asks whether you trust this folder, say yes; hooks do not run until you do. In the desktop app, click New session (same folder). No need to quit the app; a new session is enough. The hooks have not yet been seen running inside the desktop app. They need Claude Code 2.1.139 or later; on Windows they no longer need Git Bash.
+3. In the terminal, type `/mc:setup` to start the guided setup, or say yes if Claude offers it. That greeting has not yet been seen in a real interactive session, so don't wait for it: `/mc:setup` always starts the setup. In the desktop app, type `/mc:setup` too. It checks the install, sets up the trackers, then turns your idea into a product brief, a roadmap and a first screen, asking a few plain questions. If it stops midway, the next session offers to continue; say "not now" and it will not offer again.
+4. At the end it gives you the two lines to type: `/mode:sprint --turbo` (it hands you one more line for the speed profile), then `/sprint:full "<what to build first>"`.
+5. `/mc:health` is the optional full check: it verifies every system and reports green/yellow/red. Fix anything red before doing real work (Codex and Gemini are optional tools: they are not required and never show red when they are not installed).
 
-Don't touch the team modes yet. Don't run `/oneshot:preflight`. Don't spawn agents. Just type prompts and watch what fires:
-- Every prompt → `smart-context.js` runs, injects relevant memory
+Once things are running, watch what fires:
 - Every Edit/Write → format + typecheck + lint + guards fire
 - Every session end → handoff is generated
 

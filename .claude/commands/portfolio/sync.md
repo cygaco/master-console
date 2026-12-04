@@ -22,7 +22,7 @@ node scripts/portfolio/sync.js
 
 The script:
 1. Loads the registry via `scripts/portfolio/registry.js#load()`.
-2. For each product: emits a per-product line, spawns `node ../MC/scripts/mc/update.js --target <repo_path>` with a 5min timeout.
+2. For each product: emits a per-product line, spawns the `scripts/mc/update.js` of the engine folder sync.js itself sits in, as `node <engine>/scripts/mc/update.js --to <version> --source <engine> --target <repo_path>` plus `--apply` (or `--dry-run`), with a 5min timeout.
 3. **No fail-fast** — capture per-product failure in the summary and continue.
 4. Skip rows when `repo_path` no longer exists (emit SKIP, don't abort).
 5. Print final summary table: SLUG / FROM / TO / RESULT.

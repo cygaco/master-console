@@ -4,8 +4,18 @@
 const path = require("path");
 const { execFileSync } = require("child_process");
 
-const ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
-const VALIDATOR = path.join(ROOT, "scripts", "trackers", "validate.js");
+function resolveRoot() {
+  const named = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
+  try {
+    const { requireProjectRoot } = require("../sprint/project-root");
+    return requireProjectRoot("tracker-start-of-work", { hook: true }) || named;
+  } catch {
+    return named;
+  }
+}
+
+const ROOT = resolveRoot();
+const VALIDATOR = path.resolve(__dirname, "..", "trackers", "validate.js");
 
 function emit(ctx) {
   process.stdout.write(
@@ -22,6 +32,11 @@ function main() {
   try {
     require("fs").readFileSync(0, "utf8");
   } catch {
+  }
+
+  if (!require("fs").existsSync(path.join(ROOT, "TRACKER.md"))) {
+    emit("No TRACKER.md in this project yet, so the enforced trackers are not set up. /trackers:init sets them up when you want them.");
+    return;
   }
 
   let res;

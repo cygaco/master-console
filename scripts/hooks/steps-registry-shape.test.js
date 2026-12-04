@@ -85,6 +85,8 @@ function precommit(doc) {
     git("init", "-q");
     fs.mkdirSync(path.join(root, "scripts", "hooks"), { recursive: true });
     fs.copyFileSync(path.join(HOOKS, "pre-commit-steps-check.js"), path.join(root, "scripts", "hooks", "pre-commit-steps-check.js"));
+    fs.mkdirSync(path.join(root, "scripts", "hooks", "lib"), { recursive: true });
+    fs.copyFileSync(path.join(HOOKS, "lib", "tool-path.js"), path.join(root, "scripts", "hooks", "lib", "tool-path.js"));
     fs.mkdirSync(path.join(root, "_requirements", "00-canonical"), { recursive: true });
     fs.writeFileSync(path.join(root, ...STEPS_REL.split("/")), JSON.stringify(doc, null, 2));
     const add = git("add", STEPS_REL);

@@ -113,30 +113,7 @@ Create an approval record:
 
 ```bash
 # Pick the right level; level enum is in schemas/sprint/approval.schema.json.
-node -e "
-const { writeYaml, nowIso } = require('./scripts/sprint/fs');
-const { approvalId } = require('./scripts/sprint/ids');
-const SPRINT = require('./scripts/sprint/paths');
-const id = approvalId(SPRINT.approvals);
-const now = nowIso();
-writeYaml(require('path').join(SPRINT.approvals, id + '.yaml'), {
-  schema: 'mc/sprint/approval/v1',
-  id,
-  sprint: process.env.SPRINT_ID || 'SP-...',
-  level: 'release_approval_required',
-  required_for: 'production deploy of release <RL-id>',
-  linked_release: '<RL-id>',
-  state: 'pending',
-  requested_by: 'alpha',
-  decided_by: null,
-  decided_at: null,
-  reason: '',
-  evidence: [],
-  created_at: now,
-  updated_at: now,
-});
-console.log('approval:', id);
-"
+node scripts/sprint/request-approval.js --required-for "production deploy of release <RL-id>" --linked-release <RL-id> --sprint "$SPRINT_ID"
 ```
 
 Surface the pending approval to the user. After they decide, edit the

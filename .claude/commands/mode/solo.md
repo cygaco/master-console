@@ -5,7 +5,7 @@ description: Enter solo mode — just Alpha and the user, no agent team
 
 # /mode:solo — Solo Mode
 
-Enter solo mode. No agent team — just Alpha working directly with the user. Simple back-and-forth iteration.
+Solo mode is for quick one-off tasks and plain back-and-forth: it suits anyone who wants to work with Alex alone, with no agent team. Enter solo mode. No agent team — just Alpha working directly with the user. Simple back-and-forth iteration.
 
 ## When to use
 
@@ -77,18 +77,15 @@ Report: "Solo mode active. Working directly — no agents, no gauntlet. What do 
 
 ### Step 4 (only when `--turbo` is passed): Apply turbo authorization
 
-After `scripts/mode-set.js solo` exits 0, if the operator passed `--turbo`, invoke `scripts/turbo/apply.js` with the per-mode default scope merged with operator-supplied `--scope` / `--ttl` / `--reason`. Operator-supplied args win on every overlapping field.
+After `scripts/mode-set.js solo` exits 0, if the operator passed `--turbo`, do not run `scripts/turbo/apply.js` yourself: the speed profile is the person's own line. In your report, give the person this line to type, with the per-mode default scope merged with their `--scope` / `--ttl` / `--reason` (theirs win on every overlapping field):
 
-```bash
-node scripts/turbo/apply.js \
-  --scope manifest-edit,write-jsonl \
-  --ttl 60m \
-  --reason "entered via /mode:solo --turbo"
+```
+/session:turbo --scope manifest-edit,write-jsonl --ttl 60m --reason "entered via /mode:solo --turbo"
 ```
 
 If the operator passed their own `--scope`/`--ttl`/`--reason`, use those values instead of the defaults above.
 
 ## Recovery
 
-- If `mode-set` succeeded but `turbo apply` failed: mode is active without turbo. Re-run `/turbo` manually with the same args (or different ones).
-- If turbo was already active when you ran `/mode:solo --turbo`: `scripts/turbo/apply.js` overwrites the prior scope/TTL with the new one (no merge). Run `/turbo --status` first if you need to preserve what's already there.
+- If the person's `/session:turbo` line failed: the mode is active without turbo; they type that line again (same or different arguments).
+- If turbo was already active when `/mode:solo --turbo` was given: the person's new `/session:turbo` line replaces the earlier scope and time; they type it again to change them.

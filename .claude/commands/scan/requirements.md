@@ -234,11 +234,11 @@ For each approved entry:
 6. Append status update to `requirements-staged.jsonl` (use `appendFileSync`):
 
 ```bash
-node -e "const fs=require('fs'); fs.appendFileSync('.claude/project/events/requirements-staged.jsonl', JSON.stringify({id:'ENTRY_ID', ts:new Date().toISOString(), type:'status_update', status:'approved', reviewed_at:new Date().toISOString(), reviewed_by:'user'}) + '\n')"
+node scripts/scan/requirements-status.js ENTRY_ID approved
 ```
 
-For rejected entries: `status: "rejected"` + include `review_note`.
-For deferred entries: `status: "deferred"`.
+For rejected entries: `node scripts/scan/requirements-status.js ENTRY_ID rejected --note "<why>"` (the line carries `review_note`).
+For deferred entries: `node scripts/scan/requirements-status.js ENTRY_ID deferred`.
 
 **Each decision written immediately.** If the session crashes mid-review, already-decided entries keep their status.
 

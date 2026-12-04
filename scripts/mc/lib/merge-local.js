@@ -1,5 +1,6 @@
 "use strict";
 
+const { spawnTool } = require("../../hooks/lib/tool-path");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -19,9 +20,10 @@ function gitEnv() {
   return env;
 }
 
-function git(args, cwd) {
-  return spawnSync("git", args, {
+function git(args, cwd, input) {
+  return spawnTool("git", args, {
     cwd,
+    input,
     env: gitEnv(),
     timeout: GIT_TIMEOUT_MS,
     maxBuffer: GIT_MAX_BUFFER,
@@ -29,11 +31,76 @@ function git(args, cwd) {
   });
 }
 
+const FULL_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
+
+function isTreePath(src) {
+  return (
+    typeof src === "string" &&
+    src !== "" &&
+    !/^[-/]|^[A-Za-z]:|[\\\x00-\x1f]/.test(src) &&
+    !src.split("/").includes("..")
+  );
+}
+
+function isOwnRepoRoot(root) {
+  const res = git(["-C", root, "rev-parse", "--show-toplevel"]);
+  if (res.error || res.status !== 0) return false;
+  const top = res.stdout.toString("utf8").replace(/\r?\n$/, "");
+  return !!top && fs.realpathSync.native(top) === fs.realpathSync.native(root);
+}
+
+function readBlobs(root, specs) {
+  const res = git(["-C", root, "cat-file", "--batch"], undefined, specs.join("\n") + "\n");
+  if (res.error || res.status !== 0) return [];
+  const out = [];
+  let at = 0;
+  for (let index = 0; index < specs.length; index++) {
+    const eol = res.stdout.indexOf(10, at);
+    if (eol < 0) break;
+    const header = /^[0-9a-f]+ ([a-z]+) (\d+)$/.exec(res.stdout.toString("utf8", at, eol));
+    at = eol + 1;
+    if (!header) continue;
+    const size = Number(header[2]);
+    if (header[1] === "blob") out.push({ index, bytes: res.stdout.subarray(at, at + size) });
+    at += size + 1;
+  }
+  return out;
+}
+
+function openInstalledCopy(sourceRoot, installedCommit) {
+  let usable = null;
+  const isUsable = () => {
+    if (typeof installedCommit !== "string" || !FULL_OBJECT_ID.test(installedCommit)) return false;
+    if (!isOwnRepoRoot(sourceRoot)) return false;
+    const res = git(["-C", sourceRoot, "rev-parse", "--verify", "--quiet", `${installedCommit}^{commit}`]);
+    return !res.error && res.status === 0 && res.stdout.toString("utf8").trim() === installedCommit.toLowerCase();
+  };
+  return (src) => {
+    try {
+      if (!isTreePath(src)) return null;
+      if (usable === null) usable = isUsable();
+      if (!usable) return null;
+      const [blob] = readBlobs(sourceRoot, [`${installedCommit}^{commit}:${src}`]);
+      return blob ? { evidence: `commit ${installedCommit.slice(0, 7)}`, bytes: blob.bytes } : null;
+    } catch {
+      return null;
+    }
+  };
+}
+
+function decodeUtf8Strict(bytes) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
 function toLf(text) {
   return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 
-function readInstalledBase(opts) {
+function readVerifiedBase(opts) {
   try {
     const { sourceRoot, installedCommit, src, expectedHash } = opts;
     for (const v of [sourceRoot, installedCommit, src, expectedHash]) {
@@ -43,11 +110,22 @@ function readInstalledBase(opts) {
     const res = git(["-C", sourceRoot, "show", `${installedCommit}:${src}`]);
     if (res.error || res.status !== 0) return null;
     const hash = cHash.contentHash(res.stdout, { text: true });
-    if (!cHash.hashMatches(hash, expectedHash)) return null;
-    return res.stdout.toString("utf8");
+    return cHash.hashMatches(hash, expectedHash) ? res.stdout : null;
   } catch {
     return null;
   }
+}
+
+function readInstalledBaseResult(opts) {
+  const bytes = readVerifiedBase(opts);
+  if (bytes === null) return null;
+  const text = decodeUtf8Strict(bytes);
+  return text === null ? { notUtf8: true } : { text };
+}
+
+function readInstalledBase(opts) {
+  const result = readInstalledBaseResult(opts);
+  return result && !result.notUtf8 ? result.text : null;
 }
 
 function mergeMarkdown3(opts) {
@@ -64,7 +142,8 @@ function mergeMarkdown3(opts) {
     });
     const res = git(["merge-file", "-p", "l", "b", "t"], dir);
     if (res.error || res.status !== 0) return failed;
-    const merged = res.stdout.toString("utf8");
+    const merged = decodeUtf8Strict(res.stdout);
+    if (merged === null) return failed;
     return {
       clean: true,
       text: localText.includes("\r\n") ? merged.replace(/\n/g, "\r\n") : merged,
@@ -85,22 +164,27 @@ function isPlainObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
-function unionValue(local, target, keyPath) {
+function unionValue(local, target, keyPath, kept) {
   if (Array.isArray(local) && Array.isArray(target)) {
     if (![...local, ...target].every((v) => typeof v === "string")) {
       throw new Error(`array of non-strings at ${keyPath || "<root>"}`);
+    }
+    const inTarget = new Set(target);
+    for (const entry of new Set(local)) {
+      if (!inTarget.has(entry)) kept.push({ path: keyPath || "<root>", entry });
     }
     return [...new Set([...target, ...local])];
   }
   if (isPlainObject(local) && isPlainObject(target)) {
     const out = new Map(Object.entries(target));
     for (const [key, value] of Object.entries(local)) {
-      out.set(
-        key,
-        out.has(key)
-          ? unionValue(value, out.get(key), keyPath ? `${keyPath}.${key}` : key)
-          : value,
-      );
+      const at = keyPath ? `${keyPath}.${key}` : key;
+      if (out.has(key)) {
+        out.set(key, unionValue(value, out.get(key), at, kept));
+      } else {
+        out.set(key, value);
+        kept.push({ path: at });
+      }
     }
     return Object.fromEntries(out);
   }
@@ -169,27 +253,30 @@ function setMergeValue(local, target, base, keyPath) {
     const baseValue = has(base, key) ? base[key] : undefined;
     if (has(local, key)) {
       out.set(key, setMergeValue(local[key], value, baseValue, at));
-    } else {
-      if (baseValue !== undefined) assertCompatible(baseValue, value, at);
+    } else if (baseValue === undefined) {
       out.set(key, value);
+    } else {
+      assertCompatible(baseValue, value, at);
+      deletedOnOneSide(value, baseValue, at);
     }
   }
   for (const [key, value] of Object.entries(local)) {
     if (has(target, key)) continue;
+    const at = childPath(keyPath, key);
     if (!has(base, key)) {
       out.set(key, value);
       continue;
     }
-    assertCompatible(base[key], value, childPath(keyPath, key));
-    if (Array.isArray(value)) {
-      const was = new Set(base[key]);
-      const added = [...new Set(value.filter((v) => !was.has(v)))];
-      if (added.length) out.set(key, added);
-    } else if (!isDeepStrictEqual(value, base[key])) {
-      out.set(key, value);
-    }
+    assertCompatible(base[key], value, at);
+    deletedOnOneSide(value, base[key], at);
   }
   return Object.fromEntries(out);
+}
+
+function deletedOnOneSide(other, base, keyPath) {
+  if (!isDeepStrictEqual(other, base)) {
+    throw new Error(`deleted on one side and changed on the other at ${keyPath || "<root>"}`);
+  }
 }
 
 function parseJson(text, side) {
@@ -212,13 +299,14 @@ function mergeJsonUnion(opts) {
       return { ok: false, reason: "top level must be a JSON object on every side" };
     }
     const indent = (/^([ \t]+)\S/m.exec(localText) || [])[1] || 2;
+    const kept = [];
     const merged = threeWay
       ? setMergeValue(local, target, base, "")
-      : unionValue(local, target, "");
-    return { ok: true, text: JSON.stringify(merged, null, indent) + "\n" };
+      : unionValue(local, target, "", kept);
+    return { ok: true, text: JSON.stringify(merged, null, indent) + "\n", kept };
   } catch (e) {
     return { ok: false, reason: String((e && e.message) || e) };
   }
 }
 
-module.exports = { readInstalledBase, mergeMarkdown3, mergeJsonUnion };
+module.exports = { readInstalledBase, mergeMarkdown3, mergeJsonUnion, openInstalledCopy, decodeUtf8Strict, readInstalledBaseResult };

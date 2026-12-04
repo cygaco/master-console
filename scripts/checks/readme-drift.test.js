@@ -71,3 +71,99 @@ test("fail-closed: an unreadable README exits 2", () => {
   const r = run(["--readme", path.join(FIX, "does-not-exist.md"), ...EXPECT]);
   assert.strictEqual(r.code, 2, r.out);
 });
+
+const hookSettings = (n) => JSON.stringify({ hooks: { Stop: [{ hooks: Array.from({ length: n }, () => ({})) }] } });
+
+function gitFixture(t, files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "readme-drift-tree-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [rel, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), body);
+  }
+  for (const args of [["init", "-q"], ["add", "-f", "--", ...Object.keys(files)]]) {
+    const r = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    assert.strictEqual(r.status, 0, r.stderr);
+  }
+  return dir;
+}
+
+const SHARED = {
+  "package.json": JSON.stringify({ version: "1.2.0" }),
+  ".claude/commands/a/one.md": "one\n",
+  ".claude/commands/a/two.md": "two\n",
+};
+
+const privateFiles = (allow = [".claude/commands/a/one.md", ".claude/commands/a/two.md", ".claude/settings.json", "package.json"]) => ({
+  ...SHARED,
+  ".claude/commands/a/private.md": "private\n",
+  ".claude/settings.json": hookSettings(5),
+  "scripts/public-repo/allowlist.txt": "# header\n" + allow.join("\n") + "\n",
+  "scripts/public-repo/policy.json": JSON.stringify({
+    schema: "mc/public-repo-policy/v1",
+    exclude: [],
+    seeds: { ".claude/settings.json": ".claude/settings.json" },
+  }),
+  "scripts/public-repo/seeds/.claude/settings.json": hookSettings(2),
+});
+const publicFiles = () => ({ ...SHARED, ".claude/settings.json": hookSettings(2) });
+
+function runTree(dir, skills, hooks) {
+  fs.writeFileSync(
+    path.join(dir, "README.md"),
+    `**Version:** 1.2.0\n**Skills:** ${skills} slash commands\n**Hooks:** ${hooks} automated hooks\n`,
+  );
+  return run(["--root", dir]);
+}
+
+test("with a publish allowlist, a README stating the public copy's counts passes", (t) => {
+  const r = runTree(gitFixture(t, privateFiles()), 2, 2);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /public copy/);
+});
+
+test("with a publish allowlist, a README stating the full checkout's counts fails", (t) => {
+  const r = runTree(gitFixture(t, privateFiles()), 3, 5);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /skills: expected 2, found 3/);
+  assert.match(r.out, /hooks: expected 2, found 5/);
+});
+
+test("without a publish allowlist, the tracked tree is what gets counted", (t) => {
+  const dir = gitFixture(t, publicFiles());
+  fs.writeFileSync(path.join(dir, ".claude", "commands", "a", "untracked.md"), "x\n");
+  const r = runTree(dir, 2, 2);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /tracked tree/);
+});
+
+test("a README one skill off fails with and without a publish allowlist", (t) => {
+  for (const files of [privateFiles(), publicFiles()]) {
+    const dir = gitFixture(t, files);
+    for (const wrong of [1, 3]) {
+      const r = runTree(dir, wrong, 2);
+      assert.strictEqual(r.code, 1, r.out);
+      assert.match(r.out, new RegExp(`skills: expected 2, found ${wrong}`));
+    }
+  }
+});
+
+test("fail-closed: publish files without the allowlist exit 2 instead of counting the full tree", (t) => {
+  const files = privateFiles();
+  delete files["scripts/public-repo/allowlist.txt"];
+  const r = runTree(gitFixture(t, files), 3, 5);
+  assert.strictEqual(r.code, 2, r.out);
+});
+
+test("fail-closed: an allowlisted skill that is not tracked exits 2", (t) => {
+  const dir = gitFixture(t, privateFiles([".claude/commands/a/one.md", ".claude/commands/a/gone.md", ".claude/settings.json"]));
+  const r = runTree(dir, 2, 2);
+  assert.strictEqual(r.code, 2, r.out);
+  assert.match(r.out, /gone\.md/);
+});
+
+test("fail-closed: an allowlist that leaves out the settings file exits 2", (t) => {
+  const dir = gitFixture(t, privateFiles([".claude/commands/a/one.md", ".claude/commands/a/two.md"]));
+  const r = runTree(dir, 2, 2);
+  assert.strictEqual(r.code, 2, r.out);
+});

@@ -1,0 +1,30 @@
+// Loads the fonts before the first frame is drawn, so every render looks the same.
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/inter/700.css";
+import { useEffect, useState } from "react";
+import { cancelRender, continueRender, delayRender } from "remotion";
+
+export const FONT_FAMILY = "Inter";
+const WEIGHTS = [400, 600, 700];
+
+/** False until the fonts for this text are ready. Text is measured only after that. */
+export const useFonts = (text: string): boolean => {
+  const [handle] = useState(() => delayRender("Loading fonts"));
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    Promise.all(WEIGHTS.map((weight) => document.fonts.load(`${weight} 40px ${FONT_FAMILY}`, text)))
+      .then(() => setReady(true))
+      .catch((error) => cancelRender(error));
+  }, [text]);
+
+  // Release the frame only after the text has been drawn with the fonts.
+  useEffect(() => {
+    if (ready) {
+      continueRender(handle);
+    }
+  }, [ready, handle]);
+
+  return ready;
+};

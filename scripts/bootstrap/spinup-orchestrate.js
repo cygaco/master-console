@@ -4,7 +4,8 @@
 const fs = require("fs");
 const path = require("path");
 
-const STEPS = ["setup", "canon", "roadmap", "paint"];
+const STEPS = ["health", "trackers", "setup", "canon", "roadmap", "paint"];
+const CREATE_ORDER = ["setup", "health", "trackers", "canon", "roadmap", "paint"];
 const NEEDS_ORCH = 3;
 
 const RESEARCH_MODES = ["simple", "deep"];
@@ -37,6 +38,12 @@ function parseArgs(argv) {
     json: false,
     dryRun: false,
     force: false,
+    inPlace: false,
+    serveUrl: null,
+    runApp: null,
+    projectChecks: null,
+    answers: null,
+    _unknownFlags: [],
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
@@ -64,6 +71,12 @@ function parseArgs(argv) {
     else if (a === "--json") out.json = true;
     else if (a === "--dry-run") out.dryRun = true;
     else if (a === "--force") out.force = true;
+    else if (a === "--in-place") out.inPlace = true;
+    else if (a === "--serve-url") out.serveUrl = argv[++i];
+    else if (a === "--answers") out.answers = argv[++i];
+    else if (a === "--run-app") out.runApp = argv[++i];
+    else if (a === "--project-checks") out.projectChecks = argv[++i];
+    else if (a.startsWith("-")) out._unknownFlags.push(a);
     else if (!a.startsWith("-") && out.step === null && STEPS.includes(a)) out.step = a;
     else if (!a.startsWith("-") && out.step === null && out._badPositional == null) out._badPositional = a;
   }
@@ -93,7 +106,9 @@ function loadState(args) {
   const f = stateFile(args);
   if (fs.existsSync(f)) {
     try { return JSON.parse(fs.readFileSync(f, "utf8")); }
-    catch { }
+    catch {
+      process.stderr.write(`spinup: state file ${f} is not valid JSON — starting fresh\n`);
+    }
   }
   return { schema: "mc/bootstrap/spinup-state/v2", completed: [], phases: {} };
 }
@@ -101,7 +116,7 @@ function loadState(args) {
 function saveState(args, state) {
   if (args.dryRun) return;
   const f = stateFile(args);
-  ignoreLocalState(args.repoRoot);
+  if (!args.state) ignoreLocalState(args.repoRoot);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, JSON.stringify(state, null, 2) + "\n", "utf8");
 }
@@ -119,16 +134,22 @@ function loadPhase(name) {
   return require(path.join(__dirname, "phases", `${name}.js`));
 }
 
-function planSteps(args, state) {
+function wouldCreate(args, carry) {
+  const root = carry.repoRoot || args.repoRoot;
+  const name = args.name || args.product || carry.product || null;
+  return !!loadPhase("setup").wouldCreate({ repoRoot: root, name, product: name });
+}
+
+function stepList() { return STEPS.join("|"); }
+
+function planSteps(args, state, order) {
+  const seq = order || STEPS;
   if (args.step) {
-    if (!STEPS.includes(args.step)) return { error: `unknown step "${args.step}" (setup|canon|roadmap|paint)` };
+    if (!STEPS.includes(args.step)) return { error: `unknown step "${args.step}" (${stepList()})` };
     return { steps: [args.step] };
   }
-  if (args.resume) {
-    const lastIdx = state.completed.length ? Math.max(...state.completed.map((p) => STEPS.indexOf(p))) : -1;
-    return { steps: STEPS.slice(lastIdx + 1) };
-  }
-  return { steps: STEPS.slice() };
+  if (args.resume) return { steps: seq.filter((s) => !(state.completed || []).includes(s)) };
+  return { steps: seq.slice() };
 }
 
 function seedCarry(state) {
@@ -164,6 +185,9 @@ function buildCtx(args, research, carry) {
     },
     intentFile: args.intent || carry.intentFile || null,
     cloneTarget: args.clone,
+    serveUrl: args.serveUrl,
+    existingProject: typeof carry.existingProject === "boolean" ? carry.existingProject : undefined,
+    inPlace: args.inPlace,
     outDir: args.out,
     research,
     researchIn: args.researchIn,
@@ -186,11 +210,84 @@ function emitJson(obj) {
   process.stdout.write(JSON.stringify(obj, null, 2) + "\n");
 }
 
+function usageLine() {
+  return `usage: node scripts/bootstrap/spinup-orchestrate.js [${stepList()}] [--resume] [--json] [--dry-run] [--in-place] ` +
+    `[--name <n> --what <w> --who <c>] [--where <platform>] [--intent <file>] [--clone <url>] [--out <dir>] ` +
+    `[--research simple|deep] [--serve-url <local url>] [--run-app <script>] [--project-checks yes|no] [--answers <file>] [--repo-root <dir>] [--state <file>] [--force]`;
+}
+
+const MAX_ANSWER = 200;
+
+function isLocalServeUrl(v) {
+  if (typeof v !== "string") return false;
+  let u;
+  try { u = new URL(v); } catch { return false; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  if (u.username || u.password) return false;
+  return ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+}
+
+function sameFolder(a, b) {
+  const norm = (p) => {
+    let r = path.resolve(p);
+    try { r = fs.realpathSync(r); } catch { }
+    return process.platform === "win32" ? r.toLowerCase() : r;
+  };
+  return norm(a) === norm(b);
+}
+
+function loadAnswers(args) {
+  let raw;
+  try { raw = JSON.parse(fs.readFileSync(args.answers, "utf8").replace(/^\uFEFF/, "")); }
+  catch { return "the answers file is missing or is not valid JSON"; }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "the answers file must hold name, what and who";
+  for (const k of ["name", "what", "who"]) {
+    if (raw[k] === undefined) continue;
+    const v = raw[k];
+    if (typeof v !== "string" || v.length > MAX_ANSWER || /[\u0000-\u001f\u007f]/.test(v)) {
+      return `the answer for "${k}" must be text of at most ${MAX_ANSWER} characters with no control characters`;
+    }
+    args[k] = v;
+  }
+  return null;
+}
+
+function validateInputs(args) {
+  if (args.serveUrl != null && !isLocalServeUrl(args.serveUrl)) {
+    return "--serve-url must be an http:// or https:// address on localhost, 127.0.0.1 or [::1], with no user or password";
+  }
+  if (args.runApp != null && (typeof args.runApp !== "string" || !args.runApp)) {
+    return "--run-app needs the name of one package.json script";
+  }
+  if (args.projectChecks != null) {
+    if (args.projectChecks !== "yes" && args.projectChecks !== "no") return "--project-checks needs yes or no";
+    if (args.projectChecks === "no" && args.runApp != null) return "--run-app cannot be used with --project-checks no: a no runs nothing";
+  }
+  if (args.answers != null) {
+    if (typeof args.answers !== "string" || !args.answers) return "--answers needs a file";
+    const bad = loadAnswers(args);
+    if (bad) return bad;
+  }
+  if (args.inPlace) {
+    if (args.state) return "--state cannot be used with --in-place";
+    if (args.clone) return "--clone cannot be used with --in-place";
+    if (!sameFolder(args.repoRoot, process.cwd())) return "--repo-root must be the current folder when --in-place is used";
+  }
+  return null;
+}
+
 async function main() {
   const args = parseArgs(process.argv);
 
+  if (args._unknownFlags.length) {
+    const msg = `unknown flag ${args._unknownFlags.join(", ")}\n${usageLine()}`;
+    if (args.json) emitJson({ phase: "args", status: "failed", ran: [], orchestration_prompt: null, data: normalizeData(), message: msg });
+    else process.stderr.write(msg + "\n");
+    return 2;
+  }
+
   if (args._badPositional != null) {
-    const msg = `unknown step "${args._badPositional}" (setup|canon|roadmap|paint); product name goes via --name/--product`;
+    const msg = `unknown step "${args._badPositional}" (${stepList()}); product name goes via --name/--product`;
     if (args.json) emitJson({ phase: "args", status: "failed", ran: [], orchestration_prompt: null, data: normalizeData(), message: msg });
     else process.stderr.write(msg + "\n");
     return 2;
@@ -211,20 +308,57 @@ async function main() {
     }
   }
 
+  const bad = validateInputs(args);
+  if (bad) {
+    if (args.json) emitJson({ phase: "args", status: "failed", ran: [], orchestration_prompt: null, data: normalizeData(), message: bad });
+    else process.stderr.write(bad + "\n");
+    return 2;
+  }
+
   const { mode: research, source: researchSource } = resolveResearch(args);
   const state = loadState(args);
-  const plan = planSteps(args, state);
+  const carry = seedCarry(state);
+  const creating = !args.step && wouldCreate(args, carry);
+  const plan = planSteps(args, state, creating ? CREATE_ORDER : STEPS);
   if (plan.error) {
     if (args.json) emitJson({ phase: args.step || "args", status: "failed", ran: [], orchestration_prompt: null, data: normalizeData(), message: plan.error });
     else process.stderr.write(plan.error + "\n");
     return 2;
   }
 
-  if (!args.json) process.stdout.write(`spinup: research = ${research} (${researchSource}) — live research spend\n`);
+  if (!args.step && state.finishedAt) {
+    if (args.json) emitJson({ status: "already_finished", finishedAt: state.finishedAt, state_file: stateFile(args) });
+    else process.stdout.write(`spin-up already finished at ${state.finishedAt}\n`);
+    return 0;
+  }
 
-  const carry = seedCarry(state);
+  if (args.inPlace && plan.steps.includes("setup") && wouldCreate(args, carry)) {
+    const msg = "this command sets up the project it runs in; creating a new project is /portfolio:new";
+    if (args.json) emitJson({ phase: "args", status: "failed", ran: [], orchestration_prompt: null, data: normalizeData(), message: msg });
+    else process.stderr.write(msg + "\n");
+    return 2;
+  }
+
+  if (!args.json) process.stdout.write(`spinup: research mode = ${research} (${researchSource}); the engine runs no research itself — it only writes a research request file for the canon step\n`);
+
   const ran = [];
   let lastData = {};
+
+  let checksWritten = args.projectChecks == null || args.dryRun;
+  const writeProjectChecks = () => {
+    if (checksWritten) return null;
+    const r = require("./lib/project-checks-setting").setProjectChecks(carry.repoRoot || args.repoRoot, args.projectChecks === "yes");
+    if (r.ok) { checksWritten = true; return null; }
+    return r.missing ? null : r.message;
+  };
+  {
+    const why = writeProjectChecks();
+    if (why) {
+      if (args.json) emitJson({ phase: "args", status: "failed", ran: [], orchestration_prompt: null, data: normalizeData(), message: why });
+      else process.stderr.write(why + "\n");
+      return 1;
+    }
+  }
 
   for (const name of plan.steps) {
     let phaseObj;
@@ -244,6 +378,10 @@ async function main() {
     ran.push({ phase: name, ...res });
     if (res.data) { Object.assign(carry, res.data); lastData = Object.assign({}, lastData, res.data); }
 
+    if (res.status === "needs_orchestration" || !res.ok) {
+      state.lastAttempt = { step: name, status: res.status === "needs_orchestration" ? "needs_orchestration" : "failed", at: new Date().toISOString(), message: res.message || null };
+      saveState(args, state);
+    }
     if (res.status === "needs_orchestration") {
       const out = { phase: name, status: "needs_orchestration", ran: ran.map((r) => r.phase), orchestration_prompt: res.orchestration_prompt || null, data: normalizeData(lastData), message: res.message };
       if (args.json) emitJson(out);
@@ -259,8 +397,18 @@ async function main() {
       else process.stdout.write(`  FAILED (${name}): ${res.message}\n`);
       return 1;
     }
+    {
+      const why = writeProjectChecks();
+      if (why) {
+        if (args.json) emitJson({ phase: name, status: "failed", ran: ran.map((r) => r.phase), orchestration_prompt: null, data: normalizeData(lastData), message: why });
+        else process.stdout.write(`  FAILED (${name}): ${why}\n`);
+        return 1;
+      }
+    }
     if (!state.completed.includes(name)) state.completed.push(name);
     state.phases[name] = { ok: true, at: new Date().toISOString(), data: res.data || null };
+    if (state.lastAttempt && state.lastAttempt.step === name) delete state.lastAttempt;
+    if (STEPS.every((s) => state.completed.includes(s)) && !state.finishedAt) state.finishedAt = new Date().toISOString();
     saveState(args, state);
   }
 
@@ -270,9 +418,11 @@ async function main() {
     status: "ok",
     ran: ran.map((r) => r.phase),
     orchestration_prompt: null,
+    message: ran.length ? ran[ran.length - 1].message || null : null,
     data: normalizeData(lastData),
     state_file: stateFile(args),
     completed: state.completed,
+    finishedAt: state.finishedAt || null,
     research,
     research_source: researchSource,
   };
@@ -289,6 +439,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  parseArgs, planSteps, loadState, saveState, stateFile, buildCtx, seedCarry, normalizeData,
+  parseArgs, validateInputs, isLocalServeUrl, planSteps, wouldCreate, usageLine, CREATE_ORDER, loadState, saveState, stateFile, buildCtx, seedCarry, normalizeData,
   resolveResearch, RESEARCH_MODES, REJECTED_RESEARCH, DEFAULT_RESEARCH, STEPS, NEEDS_ORCH,
 };

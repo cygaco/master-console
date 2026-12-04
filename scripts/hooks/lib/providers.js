@@ -1,6 +1,6 @@
 
 const mcEnv = require("./mc-env");
-const { execSync } = require("child_process");
+const { execTool } = require("./tool-path");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -136,6 +136,10 @@ function classifyAgyError(stderr) {
   }
 }
 
+function finalMessageField(providerName, written = null) {
+  return providerName === "openai" ? { final_message_written: typeof written === "boolean" ? written : null } : {};
+}
+
 function handleProviderFailure(err, { providerName, model, cfg } = {}) {
   const errText = String(
     (err && (err.stderr || err.message)) || err || "",
@@ -182,6 +186,7 @@ function handleProviderFailure(err, { providerName, model, cfg } = {}) {
     fallback: true,
     error: String((err && err.message) || err).slice(0, 500),
     stderrBytes: err && typeof err.stderrBytes === "number" ? err.stderrBytes : 0,
+    ...finalMessageField(providerName, err && err.finalMessageWritten),
     failure: {
       kind: timeoutSource ? "timeout" : quota ? "quota" : "unknown",
       exit_code: exitCode,
@@ -377,7 +382,8 @@ function getProviderConfig(providerName) {
 
 function cliAvailable(cmd) {
   try {
-    execSync(`${cmd} --version`, {
+    execTool(cmd, ["--version"], {
+      shims: true,
       stdio: ["pipe", "pipe", "pipe"],
       timeout: 30000,
     });
@@ -457,9 +463,29 @@ function modelsMatch(requested, reported) {
   return false;
 }
 
+function roleWritesFiles(role, opts) {
+  try {
+    const { roleSpecFrontmatter } = require("../../dispatch/effective-pin");
+    const tools = String(roleSpecFrontmatter(normalizeRole(role), opts).tools || "");
+    return tools
+      .replace(/^\[|\]$/g, "")
+      .split(",")
+      .some((t) => ["Write", "Edit"].includes(t.trim().replace(/["']/g, "")));
+  } catch {
+    return false;
+  }
+}
+
+function codexSandboxArgs(opts) {
+  const writes = (!opts.sandbox || opts.sandbox === "workspace-write") && roleWritesFiles(opts.role, opts);
+  return writes ? ["--sandbox", "workspace-write"] : ["--disable", "code_mode_host", "--sandbox", "read-only"];
+}
+
 function buildProviderArgv(providerName, model, reasoningArgs = [], opts = {}) {
   if (providerName === "openai") {
-    return { toolId: "codex", argv: ["exec", "--sandbox", "workspace-write", ...reasoningArgs, "-m", model, "-"], usesStdin: true };
+    const sandboxArgs = codexSandboxArgs(opts);
+    const lastMessageArgs = opts.lastMessageFile && sandboxArgs.includes("read-only") ? ["-o", opts.lastMessageFile] : [];
+    return { toolId: "codex", argv: ["exec", ...sandboxArgs, ...reasoningArgs, "-m", model, ...lastMessageArgs, "-"], usesStdin: true };
   }
   if (providerName === "antigravity") {
     const agyModel = require("../../dispatch/catalog").agyModelName(model);
@@ -480,7 +506,9 @@ function buildProviderArgv(providerName, model, reasoningArgs = [], opts = {}) {
       agyTimeout = `${Math.floor(useMs / 1000)}s`;
       if (useMs < wantMs) printTimeoutNote = `print timeout clamped to ${agyTimeout} (wrapper bound ${Math.floor(wrapperMs / 1000)}s minus a 30s margin; set MC_DISPATCH_BACKGROUND=1 for the full 600s)`;
     }
-    return { toolId: "agy", argv: ["--model", agyModel, "--print-timeout", agyTimeout, "-p", opts.prompt || ""], usesStdin: false, printTimeout: agyTimeout, ...(printTimeoutNote ? { printTimeoutNote } : {}) };
+    const writes = (!opts.sandbox || opts.sandbox === "workspace-write") && roleWritesFiles(opts.role, opts);
+    const toolArgs = writes ? [] : require("../../dispatch/safe-spawn").AGY_NO_TOOLS_ARGS;
+    return { toolId: "agy", argv: ["--model", agyModel, "--print-timeout", agyTimeout, ...toolArgs, "-p", opts.prompt || ""], usesStdin: false, printTimeout: agyTimeout, ...(printTimeoutNote ? { printTimeoutNote } : {}) };
   }
   return {
     fail: true,
@@ -516,6 +544,7 @@ function runProvider(role, prompt, opts = {}) {
       output: "",
       fallback: true,
       error: `Unknown provider: ${providerName}`,
+      ...finalMessageField(providerName),
     };
   }
 
@@ -527,6 +556,7 @@ function runProvider(role, prompt, opts = {}) {
       output: "",
       fallback: true,
       error: `CLI "${cfg.cli}" not found — install it or switch provider to ${cfg.fallback || "claude"}`,
+      ...finalMessageField(providerName),
     };
   }
 
@@ -540,12 +570,17 @@ function runProvider(role, prompt, opts = {}) {
       output: "",
       fallback: false,
       strictFailure: true,
+      ...finalMessageField(providerName),
       error: `Model ${model} is not available on your ${providerName} account. Upgrade your tier, or edit manifest.providers.${providerName}.default_model to a model you have access to. Refusing to silently downgrade.`,
     };
   }
 
   const promptFile = tempFilePath(role);
   fs.writeFileSync(promptFile, prompt, "utf8");
+
+  const reading = providerName === "openai" && codexSandboxArgs({ role, sandbox: opts.sandbox }).includes("read-only");
+  const lastMessage = reading ? makeLastMessagePath() : null;
+  let lastMessageFile = null;
 
   try {
     const promptContent = fs.readFileSync(promptFile, "utf8");
@@ -559,13 +594,19 @@ function runProvider(role, prompt, opts = {}) {
     const reasoningArgs = reasoningFlag
       ? reasoningFlag.split(/\s+/).filter(Boolean)
       : [];
+    lastMessageFile =
+      lastMessage && safeSpawn && safeSpawn.assertArgs("codex", ["exec", "-o", lastMessage.file, "-"]).ok
+        ? lastMessage.file
+        : null;
     const built = buildProviderArgv(providerName, model, reasoningArgs, {
       prompt: promptContent,
       role,
+      sandbox: opts.sandbox,
       timeoutMs,
+      lastMessageFile,
     });
     if (built.fail) {
-      return { ok: false, provider: providerName, model, output: "", fallback: true, error: built.error };
+      return { ok: false, provider: providerName, model, output: "", fallback: true, error: built.error, ...finalMessageField(providerName) };
     }
     const { toolId, argv, usesStdin } = built;
 
@@ -584,15 +625,13 @@ function runProvider(role, prompt, opts = {}) {
       e.kernelMissing = true;
       throw e;
     }
-    const antigravityStartMs = providerName === "antigravity" ? Date.now() : null;
-    const agyLogPath =
-      providerName === "antigravity"
-        ? require("path").join(require("os").homedir(), ".gemini", "antigravity-cli", "cli.log")
-        : null;
-    let agyLogPre = null;
+    let antigravityStartMs = null;
+    let agyPromptBytes = null;
     if (providerName === "antigravity") {
-      const { snapshotAgyLog } = require("../../dispatch/agy-auth-tells");
-      agyLogPre = snapshotAgyLog(agyLogPath);
+      const pi = argv.indexOf("-p");
+      agyPromptBytes = pi >= 0 && typeof argv[pi + 1] === "string" ? Buffer.byteLength(argv[pi + 1], "utf8") : null;
+      require("../../dispatch/agy-start-slot").takeAgyStartSlot();
+      antigravityStartMs = Date.now();
     }
     const spawned = safeSpawn.safeSpawnSync(toolId, argv, {
       cwd: PROJECT,
@@ -601,6 +640,7 @@ function runProvider(role, prompt, opts = {}) {
       timeoutMs,
       maxBuffer: 32 * 1024 * 1024,
     });
+    const agyEndedMs = Date.now();
     const stderrText = spawned.stderr || "";
     const stderrBytes = Buffer.byteLength(stderrText, "utf8");
     if (!spawned.ok) {
@@ -623,15 +663,25 @@ function runProvider(role, prompt, opts = {}) {
     const actualModel = null;
 
     let authFallback;
+    let agyRunLogName = null;
+    let agySkippedLines = null;
     if (providerName === "antigravity") {
-      const { detectAgyAuthFallback, readAgyLogDelta } = require("../../dispatch/agy-auth-tells");
-      const delta = readAgyLogDelta(agyLogPath, agyLogPre);
-      authFallback = detectAgyAuthFallback({
-        agyLog: delta.ok ? delta.delta : null,
-        agyLogReadError: !delta.ok,
-        startedMs: antigravityStartMs,
-        runPid: spawned.pid,
-      }).auth_fallback;
+      const { findAgyRunLog, detectAgyRunAuth } = require("../../dispatch/agy-auth-tells");
+      const logDir = require("path").join(require("os").homedir(), ".gemini", "antigravity-cli", "log");
+      const found = findAgyRunLog({ logDir, startedMs: antigravityStartMs, runPid: spawned.pid });
+      const runAuth =
+        found.runLog === null
+          ? null
+          : detectAgyRunAuth({
+              runLog: found.runLog,
+              startedMs: antigravityStartMs,
+              runPid: spawned.pid,
+              promptBytes: agyPromptBytes,
+              endedMs: agyEndedMs,
+            });
+      authFallback = runAuth === null ? "indeterminate" : runAuth.auth_fallback;
+      agyRunLogName = runAuth && runAuth.checks_passed === true ? found.file : null;
+      agySkippedLines = runAuth && Number.isInteger(runAuth.skipped_lines) ? runAuth.skipped_lines : null;
     }
 
     if (strict && !modelsMatch(model, actualModel)) {
@@ -643,6 +693,7 @@ function runProvider(role, prompt, opts = {}) {
         output,
         fallback: false,
         strictFailure: true,
+        ...finalMessageField(providerName, lastMessageFile ? hasFinalMessage(lastMessageFile) : null),
         error: `Silent downgrade: requested ${model}, CLI served ${actualModel}. Refusing to accept — the whole point of cross-provider is model-specific review. Options: (1) upgrade provider tier, (2) edit manifest.providers.${providerName}.default_model to "${actualModel}", (3) pass opts.strict=false to accept any model returned.`,
       };
     }
@@ -666,10 +717,13 @@ function runProvider(role, prompt, opts = {}) {
           }
         : {}),
       ...(authFallback !== undefined ? { auth_fallback: authFallback } : {}),
+      ...(providerName === "antigravity" ? { agy_pid: spawned.pid, agy_run_log: agyRunLogName, agy_skipped_lines: agySkippedLines } : {}),
       ...(built.printTimeout ? { agy_print_timeout: built.printTimeout } : {}),
       ...(built.printTimeoutNote ? { agy_print_timeout_note: built.printTimeoutNote } : {}),
+      ...finalMessageField(providerName),
     };
   } catch (err) {
+    if (lastMessageFile && err && typeof err === "object") err.finalMessageWritten = hasFinalMessage(lastMessageFile);
     return handleProviderFailure(err, { providerName, model, cfg });
   } finally {
     if (!mcEnv.readEnv("PROVIDER_DEBUG")) {
@@ -678,6 +732,33 @@ function runProvider(role, prompt, opts = {}) {
       } catch {
       }
     }
+    if (lastMessage) {
+      try {
+        fs.rmSync(lastMessage.dir, { recursive: true, force: true, maxRetries: 3 });
+      } catch {
+      }
+    }
+  }
+}
+
+const MAX_FINAL_MESSAGE_BYTES = 4 * 1024 * 1024;
+
+function hasFinalMessage(file) {
+  try {
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size === 0 || stat.size > MAX_FINAL_MESSAGE_BYTES) return false;
+    return fs.readFileSync(file, "utf8").trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function makeLastMessagePath() {
+  try {
+    const dir = fs.mkdtempSync(path.join(os_mod.tmpdir(), "mc-codex-"));
+    return { dir, file: path.join(dir, "last-message.txt") };
+  } catch {
+    return null;
   }
 }
 

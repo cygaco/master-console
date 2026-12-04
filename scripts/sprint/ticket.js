@@ -4,6 +4,21 @@
 
 const fs = require("fs");
 const path = require("path");
+const { refuseArg } = require("../hooks/lib/project-path");
+
+if (require.main === module) {
+  for (let i = 2; i < process.argv.length; i++) {
+    const flag = process.argv[i];
+    const value = process.argv[i + 1];
+    if (!["--id", "--sprint"].includes(flag) || value === undefined) continue;
+    const refusal = refuseArg(value, { kind: "name", flag });
+    if (refusal) {
+      process.stderr.write(refusal + "\n");
+      process.exit(2);
+    }
+  }
+}
+
 const SPRINT = require("./paths");
 const {
   readYamlMaybe,

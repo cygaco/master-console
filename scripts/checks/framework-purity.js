@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 "use strict";
+const { spawnTool, execTool } = require("../hooks/lib/tool-path");
 const mcEnv = require("../hooks/lib/mc-env");
 
 const fs = require("fs");
@@ -83,7 +84,7 @@ function loadClientSlugs() {
   }
   if (st.isSymbolicLink() || !st.isFile()) throw new Error(BAD);
   if (mcEnv.readEnv("REQUIRE_PRIVATE_DENYLIST") === "1") {
-    const t = require("child_process").spawnSync("git", ["ls-files", "--error-unmatch", "--", path.basename(file)], { cwd: path.dirname(file), stdio: "ignore" });
+    const t = spawnTool("git", ["ls-files", "--error-unmatch", "--", path.basename(file)], { cwd: path.dirname(file), stdio: "ignore" });
     if (t.status === 0) throw new Error(BAD);
   }
   let cfg;
@@ -279,8 +280,8 @@ function scanPath(rel, findings) {
   }
 }
 
-function gitLines(cmd) {
-  const out = execSync(cmd, {
+function gitLines(args) {
+  const out = execTool("git", args, {
     encoding: "utf8",
     cwd: REPO_ROOT,
     maxBuffer: 64 * 1024 * 1024,
@@ -294,7 +295,7 @@ function gitLines(cmd) {
 
 function gitTrackedFiles() {
   try {
-    return gitLines("git ls-files");
+    return gitLines(["ls-files"]);
   } catch {
     return null;
   }
@@ -302,10 +303,10 @@ function gitTrackedFiles() {
 
 function gitChangedFiles(stagedOnly) {
   try {
-    const staged = gitLines("git diff --cached --name-only --diff-filter=ACMR");
+    const staged = gitLines(["diff", "--cached", "--name-only", "--diff-filter=ACMR"]);
     const unstaged = stagedOnly
       ? []
-      : gitLines("git diff --name-only --diff-filter=ACMR");
+      : gitLines(["diff", "--name-only", "--diff-filter=ACMR"]);
     return Array.from(new Set([...staged, ...unstaged]));
   } catch {
     return null;

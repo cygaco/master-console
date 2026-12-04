@@ -329,3 +329,91 @@ test("public-tree safety: a bare copy of privacy.js (no sibling modules) loads a
   assert.ok(!/Cannot find module/.test((r.stderr || "") + (r.stdout || "")), r.stderr);
   assert.strictEqual(r.status, 1, (r.stdout || "") + (r.stderr || ""));
 });
+
+function homeSeeded(plantedRel, tracked, homeForm) {
+  const seeded = makeSeededRoot(1010);
+  const fakeHome = path.join(seeded.root, "fakehome", "someone");
+  fs.mkdirSync(fakeHome, { recursive: true });
+  const shown = homeForm(fakeHome);
+  const file = path.join(seeded.root, plantedRel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "log: " + shown + "/proj/out.txt\n");
+  if (tracked) spawnSync("git", ["add", plantedRel], { cwd: seeded.root });
+  const r = spawnSync(process.execPath, [seeded.script, "--no-name-check"], {
+    cwd: seeded.root,
+    encoding: "utf8",
+    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome },
+  });
+  return { code: r.status, out: (r.stdout || "") + (r.stderr || ""), plantedRel };
+}
+const forward = (p) => p.split("\\").join("/");
+const backslash = (p) => p.split("/").join("\\");
+const jsonEscaped = (p) => backslash(p).split("\\").join("\\\\");
+
+for (const [label, form] of [["forward slashes", forward], ["backslashes", backslash], ["JSON-escaped backslashes", jsonEscaped]]) {
+  test(`this machine's home folder in a tracked file FAILS by default and names file:line and the fix (${label})`, () => {
+    const r = homeSeeded("notes/record.md", true, form);
+    assert.strictEqual(r.code, 1, r.out);
+    assert.match(r.out, /MED\s+notes\/record\.md:1\s+homedir-this-machine/);
+    assert.match(r.out, /fix: make the path relative to the project folder/);
+  });
+}
+
+test("this machine's home folder in an UNTRACKED file does not fail", () => {
+  const r = homeSeeded("notes/untracked.md", false, forward);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /homedir-this-machine/);
+});
+
+test("a generic placeholder home path stays LOW and does not fail", () => {
+  const f = tmpFile("see " + ["C:", "Users", "user", "x.txt"].join("/") + "\n");
+  const r = spawnSync(process.execPath, [SCRIPT, "--files", f, "--no-name-check"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: { ...process.env, HOME: os.tmpdir(), USERPROFILE: os.tmpdir() },
+  });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /LOW\s/);
+  assert.doesNotMatch(r.stdout, /homedir-this-machine/);
+});
+
+test("a folder that only shares the home folder's name as a prefix is not this machine's home", () => {
+  const { machineHomeMatchers } = require("./privacy");
+  const home = path.join(os.tmpdir(), "fakehome", "someone");
+  const [re] = machineHomeMatchers([home]);
+  assert.ok(re, "a matcher is built for a real home folder");
+  assert.ok(re.test("x " + forward(home) + "/a/b"));
+  re.lastIndex = 0;
+  assert.ok(!re.test("x " + forward(home) + "extra/a"));
+});
+
+test("runtime roots are project-relative so the tracked-runtime check can match git's names", () => {
+  const { loadRuntimeRoots } = require("./privacy");
+  for (const r of loadRuntimeRoots()) {
+    assert.ok(!path.isAbsolute(r) && !/^[A-Za-z]:/.test(r), `root is project-relative: ${r}`);
+  }
+});
+
+test("a one-folder home is a real home; a filesystem root is not", () => {
+  const { machineHomeMatchers } = require("./privacy");
+  const hit = (home, text) => machineHomeMatchers([home]).some((re) => ((re.lastIndex = 0), re.test(text)));
+  assert.ok(hit("/root", "log: /root/.cache/x"));
+  assert.ok(hit("/alice", "file:///alice/notes"));
+  assert.ok(!hit("/root", "log: /rootless/x"));
+  assert.ok(!hit("/root", "src/app/root/index.js"), "a folder inside another path is not the home folder");
+  for (const root of ["/", "C:\\", "C:/"]) assert.deepStrictEqual(machineHomeMatchers([root]), [], root);
+});
+
+test("a tracked file naming a path under a one-folder home FAILS", () => {
+  const seeded = makeSeededRoot(1010);
+  fs.mkdirSync(path.join(seeded.root, "notes"), { recursive: true });
+  fs.writeFileSync(path.join(seeded.root, "notes", "record.md"), "log: /root/.cache/x\n");
+  spawnSync("git", ["add", "notes/record.md"], { cwd: seeded.root });
+  const r = spawnSync(process.execPath, [seeded.script, "--no-name-check"], {
+    cwd: seeded.root,
+    encoding: "utf8",
+    env: { ...process.env, HOME: "/root", USERPROFILE: "/root" },
+  });
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /MED\s+notes\/record\.md:1\s+homedir-this-machine/);
+});

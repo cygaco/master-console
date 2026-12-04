@@ -5,7 +5,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { dispatchTarget, packetSha256 } = require("./dispatch-agent");
+const { dispatchTarget, packetSha256, presetDispatchId, panelPacketFlag, makeDispatchId } = require("./dispatch-agent");
 
 const ROOT = __dirname;
 const REPO = path.join(ROOT, "..");
@@ -128,32 +128,182 @@ test("the completion record carries the FULL sha256 of the prompt bytes it sent 
   assert.ok(/packet_sha256:\s*packetSha256\(prompt\)/.test(src), "recordCompletion must write packet_sha256 from the prompt it sent");
 });
 
-test("the printed envelope carries the dispatch id that the signed completion record carries", () => {
+function runStubbed(extraArgs = [], { role = "security-reviewer", extraEnv = {}, available = "true", run = null, slot = "({})", promptText = "review this", promptPath = null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "da-id-"));
   const preload = path.join(dir, "stub.js");
   const lib = (...p) => JSON.stringify(path.join(ROOT, ...p));
+  const defaultRun = `() => ({ ok: true, provider: "openai", model: "gpt-6.2-sol", output: '{"verdict":"pass"}' })`;
   fs.writeFileSync(preload, [
     `const providers = require(${lib("hooks", "lib", "providers.js")});`,
-    `providers.providerAvailable = () => true;`,
-    `providers.runProvider = () => ({ ok: true, provider: "openai", model: "gpt-6.2-sol", output: '{"verdict":"pass"}' });`,
+    `providers.providerAvailable = () => ${available};`,
+    `providers.runProvider = ${run || defaultRun};`,
     `const slots = require(${lib("hooks", "lib", "concurrency-lock.js")});`,
-    `slots.acquireSlotSync = () => ({});`,
+    `slots.acquireSlotSync = () => ${slot};`,
     `slots.releaseSlot = () => {};`,
     `require(${lib("agents", "provider-trace.js")}).record = () => {};`,
   ].join("\n"));
-  const prompt = path.join(dir, "prompt.txt");
-  fs.writeFileSync(prompt, "review this");
-  const env = { ...process.env, DISPATCH_LEDGER_DIR: path.join(dir, "ledger"), MC_ATTEST_SECRET_FILE: path.join(dir, "secret") };
+  const prompt = promptPath || path.join(dir, "prompt.txt");
+  if (!promptPath) fs.writeFileSync(prompt, promptText);
+  const env = { ...process.env, DISPATCH_LEDGER_DIR: path.join(dir, "ledger"), MC_ATTEST_SECRET_FILE: path.join(dir, "secret"), ...extraEnv };
   delete env.CLAUDE_PROJECT_DIR;
-  const r = spawnSync(process.execPath, ["-r", preload, path.join(ROOT, "dispatch-agent.js"), "security-reviewer", prompt, "--provider", "openai", "--model", "gpt-6.2-sol"], { env, encoding: "utf8", timeout: 60000 });
+  const r = spawnSync(process.execPath, ["-r", preload, path.join(ROOT, "dispatch-agent.js"), role, prompt, "--provider", "openai", "--model", "gpt-6.2-sol", ...extraArgs], { env, encoding: "utf8", timeout: 60000 });
+  const ledger = path.join(dir, "ledger", "dispatch-completions.jsonl");
+  const rows = fs.existsSync(ledger) ? fs.readFileSync(ledger, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  const last = r.stdout.trim().split("\n").filter(Boolean).pop();
+  let envelope = null;
+  try { envelope = last ? JSON.parse(last) : null; } catch { envelope = null; }
+  return { r, rows, envelope, secretFile: env.MC_ATTEST_SECRET_FILE };
+}
+test("the printed envelope carries the dispatch id that the signed completion record carries", () => {
+  const { r, rows, envelope } = runStubbed();
   assert.strictEqual(r.status, 0, `exit ${r.status}: ${r.stderr}`);
-  const envelope = JSON.parse(r.stdout.trim().split("\n").filter(Boolean).pop());
-  const rows = fs.readFileSync(path.join(dir, "ledger", "dispatch-completions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const done = rows.filter((x) => x.phase !== "started");
   assert.strictEqual(done.length, 1);
   assert.ok(typeof envelope.dispatch_id === "string" && envelope.dispatch_id, "the envelope names its dispatch");
   assert.strictEqual(envelope.dispatch_id, done[0].dispatch_id);
   assert.deepStrictEqual([envelope.ok, envelope.provider, envelope.parsed.verdict], [true, "openai", "pass"], "the other envelope fields are unchanged");
+});
+test("presetDispatchId: absent flag -> null; an id shaped like the ones this script makes -> that id; anything else throws", () => {
+  const id = makeDispatchId();
+  assert.strictEqual(presetDispatchId(["--provider", "openai"]), null);
+  assert.strictEqual(presetDispatchId(undefined), null);
+  assert.strictEqual(presetDispatchId(["--dispatch-id", id, "--provider", "openai"]), id);
+  for (const bad of [[], ["d-x"], ["d-abc-1234567"], ["d-abc-1234567G"], ["D-abc-12345678"], ["d-abc-12345678 "], ["--provider"], ["d-abc-12345678\nx"]]) {
+    assert.throws(() => presetDispatchId(["--dispatch-id", ...bad]), /--dispatch-id/, JSON.stringify(bad));
+  }
+  assert.throws(() => presetDispatchId(["--dispatch-id", id, "--dispatch-id", id]), /more than once/);
+});
+test("each lab record carries the dispatch id the runner gave it", () => {
+  const id = makeDispatchId();
+  const { r, rows, envelope, secretFile } = runStubbed(["--dispatch-id", id]);
+  assert.strictEqual(r.status, 0, `exit ${r.status}: ${r.stderr}`);
+  assert.ok(rows.length >= 2, "a started row and a completion record");
+  assert.ok(rows.every((x) => x.dispatch_id === id), "every row this dispatch wrote names the given id");
+  const done = rows.filter((x) => x.phase !== "started");
+  assert.strictEqual(done.length, 1);
+  assert.strictEqual(envelope.dispatch_id, id);
+  const hex = fs.readFileSync(secretFile, "utf8").trim();
+  const { verifyRecord } = require("./dispatch/attest-signing");
+  assert.strictEqual(verifyRecord(done[0], Buffer.from(hex, "hex")), true, "the completion record with the given id is signed");
+});
+test("panelPacketFlag: absent -> null; <index>/<count> with a dispatch id -> that packet; anything else throws", () => {
+  const id = makeDispatchId();
+  assert.strictEqual(panelPacketFlag(["--dispatch-id", id]), null);
+  assert.strictEqual(panelPacketFlag(undefined), null);
+  assert.deepStrictEqual(panelPacketFlag(["--dispatch-id", id, "--panel-packet", "2/3"]), { index: 2, count: 3 });
+  assert.deepStrictEqual(panelPacketFlag(["--panel-packet", "8/8", "--dispatch-id", id]), { index: 8, count: 8 });
+  for (const bad of [[], ["0/2"], ["3/2"], ["1/1"], ["01/2"], ["1/02"], [" 1/2"], ["1/2 "], ["1/2\nx"], ["1-2"], ["a/b"], ["1/10000"], ["--provider"]]) {
+    assert.throws(() => panelPacketFlag(["--dispatch-id", id, "--panel-packet", ...bad]), /--panel-packet/, JSON.stringify(bad));
+  }
+  assert.throws(() => panelPacketFlag(["--dispatch-id", id, "--panel-packet", "1/2", "--panel-packet", "1/2"]), /more than once/);
+  assert.throws(() => panelPacketFlag(["--dispatch-id", id, "--panel-packet=1/2"]), /next argument/);
+  assert.throws(() => panelPacketFlag(["--panel-packet", "1/2"]), /only given with --dispatch-id/);
+});
+test("a lab child of a run of several packets signs its packet mark on its record; a malformed mark refuses the dispatch with no record", () => {
+  const id = makeDispatchId();
+  const { r, rows, secretFile } = runStubbed(["--dispatch-id", id, "--panel-packet", "2/3"]);
+  assert.strictEqual(r.status, 0, `exit ${r.status}: ${r.stderr}`);
+  const done = rows.filter((x) => x.phase !== "started");
+  assert.strictEqual(done.length, 1);
+  assert.deepStrictEqual(done[0].panel_packet, { index: 2, count: 3 }, "the record says which packet of how many it reviewed");
+  const hex = fs.readFileSync(secretFile, "utf8").trim();
+  const { verifyRecord } = require("./dispatch/attest-signing");
+  assert.strictEqual(verifyRecord(done[0], Buffer.from(hex, "hex")), true, "the marked record is signed");
+  const { panel_packet, ...dropped } = done[0];
+  assert.ok(panel_packet);
+  assert.strictEqual(verifyRecord(dropped, Buffer.from(hex, "hex")), false, "dropping the mark breaks the signature");
+  const plain = runStubbed(["--dispatch-id", makeDispatchId()]).rows.filter((x) => x.phase !== "started");
+  assert.ok(plain.length === 1 && !("panel_packet" in plain[0]), "a one-packet lab record carries no mark");
+  const bad = runStubbed(["--dispatch-id", makeDispatchId(), "--panel-packet", "3/2"]);
+  assert.strictEqual(bad.r.status, 2, "a malformed mark refuses the dispatch");
+  assert.deepStrictEqual(bad.rows.filter((x) => x.phase !== "started"), [], "and writes no record");
+});
+test("a lab dispatch never writes a runner start record, whatever role, env or flag it is given", () => {
+  const pv = require("./dispatch/provenance-verifier");
+  const startEnv = { MC_ROLE: pv.PANEL_START_ROLE, MC_SHAPE: pv.PANEL_START_SHAPE, MC_PANEL_START_ROLE: pv.PANEL_START_ROLE, MC_PANEL_START_SHAPE: pv.PANEL_START_SHAPE, MC_PANEL_RUN_ID: "panel-x" };
+  for (const [args, opts] of [[[], { extraEnv: startEnv }], [["--shape", pv.PANEL_START_SHAPE, "--role", pv.PANEL_START_ROLE], { extraEnv: startEnv }], [[], { role: pv.PANEL_START_ROLE, extraEnv: startEnv }]]) {
+    const { rows } = runStubbed(args, opts);
+    assert.ok(!rows.some((x) => pv.isPanelStartRecord(x)), JSON.stringify([args, opts.role]));
+    assert.ok(rows.every((x) => x.shape !== pv.PANEL_START_SHAPE), "the lab writer never stamps the start shape");
+  }
+  const asStart = runStubbed([], { role: pv.PANEL_START_ROLE });
+  const done = asStart.rows.filter((x) => x.phase !== "started");
+  if (done.length === 0) assert.notStrictEqual(asStart.r.status, 0, "no record means the dispatch was refused");
+  assert.ok(done.every((x) => x.shape === pv.CROSS_PROVIDER_SHAPE), "a lab record given the start role keeps the cross-provider shape");
+  const withEnv = runStubbed([], { extraEnv: startEnv }).rows.filter((x) => x.phase !== "started");
+  assert.equal(withEnv.length, 1);
+  assert.deepStrictEqual([withEnv[0].role, withEnv[0].shape], ["security-reviewer", pv.CROSS_PROVIDER_SHAPE]);
+});
+test("a malformed --dispatch-id is refused with exit 2 and no record", () => {
+  for (const bad of [["--dispatch-id", "not-an-id"], ["--dispatch-id"], ["--dispatch-id", "d-abc-12345678", "--dispatch-id", "d-abc-87654321"]]) {
+    const { r, rows } = runStubbed(bad);
+    assert.strictEqual(r.status, 2, `${JSON.stringify(bad)} exit ${r.status}`);
+    assert.match(r.stderr, /dispatch_id_malformed/);
+    assert.deepStrictEqual(rows, [], "no record is written");
+  }
+});
+
+test("presetDispatchId refuses the --dispatch-id=<id> form, alone or beside the spaced form", () => {
+  const id = makeDispatchId();
+  for (const args of [["--dispatch-id=" + id], ["--dispatch-id="], ["--dispatch-id", id, "--dispatch-id=" + id], ["--dispatch-id=" + id, "--dispatch-id", id]]) {
+    assert.throws(() => presetDispatchId(args), /--dispatch-id/, JSON.stringify(args));
+  }
+  const { r, rows } = runStubbed(["--dispatch-id=" + id]);
+  assert.strictEqual(r.status, 2, "exit " + r.status);
+  assert.match(r.stderr, /dispatch_id_malformed/);
+  assert.deepStrictEqual(rows, [], "refused before any record, and no id is minted in its place");
+});
+test("a dispatch handed an id leaves one signed ok:false record for it on every way it stops before its review", () => {
+  const { verifyRecord } = require("./dispatch/attest-signing");
+  const cases = [
+    ["the lab CLI is not available", { available: "false" }, 1],
+    ["no concurrency slot", { slot: "null" }, 1],
+    ["the provider call throws", { run: "() => { throw new Error('provider call failed'); }" }, 1],
+    ["an empty prompt", { promptText: "   " }, 2],
+    ["a missing prompt file", { promptPath: path.join(os.tmpdir(), "da-id-no-such-prompt-" + process.pid + ".txt") }, 2],
+  ];
+  for (const [why, opts, status] of cases) {
+    const id = makeDispatchId();
+    const { r, rows, secretFile } = runStubbed(["--dispatch-id", id], { ...opts, extraEnv: { MC_PANEL_RUN_ID: "panel-stop-1" } });
+    assert.strictEqual(r.status, status, why + ": exit " + r.status + ": " + r.stderr);
+    const done = rows.filter((x) => x.phase !== "started");
+    assert.strictEqual(done.length, 1, why + ": exactly one record for the id");
+    const rec = done[0];
+    assert.deepStrictEqual([rec.dispatch_id, rec.ok, rec.failure_kind, rec.shape, rec.panel_run_id], [id, false, "stopped_before_review", "subprocess-cross-provider", "panel-stop-1"], why);
+    assert.notStrictEqual(rec.exit_code, 0, why);
+    const hex = fs.readFileSync(secretFile, "utf8").trim();
+    assert.strictEqual(verifyRecord(rec, Buffer.from(hex, "hex")), true, why + ": the record is signed");
+  }
+  const plain = runStubbed([], { available: "false" });
+  assert.strictEqual(plain.r.status, 1);
+  assert.deepStrictEqual(plain.rows.filter((x) => x.phase !== "started"), []);
+  const id = makeDispatchId();
+  const normal = runStubbed(["--dispatch-id", id]);
+  assert.strictEqual(normal.r.status, 0, normal.r.stderr);
+  assert.strictEqual(normal.rows.filter((x) => x.phase !== "started").length, 1, "one record, the review's own");
+});
+test("an id the runner named whose lab stopped early cannot be filled in later: a second record for it refuses the run", () => {
+  const pv = require("./dispatch/provenance-verifier");
+  const { signRecord, verifyRecord } = require("./dispatch/attest-signing");
+  const id = makeDispatchId();
+  const { rows, secretFile } = runStubbed(["--dispatch-id", id], { available: "false", extraEnv: { MC_PANEL_RUN_ID: "panel-stop-2" } });
+  const stopped = rows.find((x) => x.phase !== "started");
+  assert.ok(stopped, "the stopped dispatch left its record");
+  const key = Buffer.from(fs.readFileSync(secretFile, "utf8").trim(), "hex");
+  const sign = (o) => { const c = { ...o }; delete c.attest_sig; return { ...c, attest_sig: signRecord(c, key) }; };
+  const t = new Date(Date.parse(stopped.started_at) - 1000).toISOString();
+  const start = sign({
+    role: pv.PANEL_START_ROLE, shape: pv.PANEL_START_SHAPE, dispatch_id: makeDispatchId(), panel_run_id: "panel-stop-2", started_at: t, completed_at: t,
+    packet_sha256: stopped.packet_sha256, panel_invocation_id: "pi-" + "c".repeat(32), panel_lanes: [{ dispatch_id: id, provider: "openai" }],
+    panel_hunter_dispatch_ids: [], panel_outcome_dispatch_id: makeDispatchId(),
+  });
+  const verify = (r) => verifyRecord(r, key);
+  const before = pv.selectPanelInvocation([start, stopped], { panelRunId: "panel-stop-2", verify });
+  assert.deepStrictEqual([before.ok, before.labRecords.length, before.lanes[0].record && before.lanes[0].record.ok], [true, 1, false], "the stopped lane is a dead lane: " + JSON.stringify(before.rejected));
+  const later = sign({ ...stopped, ok: true, fallback: false, output_digest: "sha256:late", completed_at: new Date().toISOString() });
+  const after = pv.selectPanelInvocation([start, stopped, later], { panelRunId: "panel-stop-2", verify });
+  assert.strictEqual(after.ok, false, "a later record carrying the named id refuses the run");
+  assert.match(after.reason, /two signed records carry one dispatch id the runner start names/);
 });
 
 if (failures.length) {

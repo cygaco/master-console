@@ -14,7 +14,10 @@ const DEFAULT_DOC_DIRS = [
 ];
 const DEFAULT_DOC_FILES = [path.join(REPO, "ROADMAP.md"), path.join(REPO, "trackers", "ROADMAP-ARCHIVE.md")];
 
-const CITATION_RE = /(?<![A-Za-z])(?:β|beta|Beta)[\s:\u2014\u2013-]*(?:DECIDE|DIRECTIVE|ESCALATE|ruled|verdict|approved|DECIDES)\b/;
+const CITATION_HEAD_RE = /(?:β|beta|Beta)[\s:\u2014\u2013-]*/;
+const VERDICT_TOKENS = ["DECIDES", "DECIDE", "DIRECTIVE", "ESCALATE", "ruled", "verdict", "approved"];
+const GLUED_BEFORE_RE = /^[A-Za-z]$/;
+const GLUED_AFTER_RE = /^[A-Za-z0-9_]$/;
 const MSGID_IN_TEXT_RE = /\bmsg_id[:=\s]+[`'"]?([A-Za-z0-9][A-Za-z0-9_-]*)/i;
 const MSGID_SHAPE_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const EMPHASIS_RE = /[*_`~]/u;
@@ -89,6 +92,23 @@ function normalizeForDetection(src) {
   map.push(srcIdx);
   return { norm, map };
 }
+function findCitationStarts(norm, mapNorm, rendered) {
+  const behind = (i) => String.fromCodePoint(rendered.codePointAt(mapNorm[i]));
+  const head = new RegExp(CITATION_HEAD_RE.source, "g");
+  const starts = [];
+  let m;
+  while ((m = head.exec(norm)) !== null) {
+    head.lastIndex = m.index + 1;
+    if (m.index > 0 && GLUED_BEFORE_RE.test(behind(m.index - 1))) continue;
+    const at = m.index + m[0].length;
+    const found = VERDICT_TOKENS.some((token) => {
+      const end = at + token.length;
+      return norm.startsWith(token, at) && !(end < norm.length && GLUED_AFTER_RE.test(behind(end)));
+    });
+    if (found) starts.push(m.index);
+  }
+  return starts;
+}
 function buildClause(text, map, fold) {
   let cur = fold ? mapNFKD(text, map) : { text, map };
   cur = mapReplace(cur.text, cur.map, SPACE_MAP_G, () => " ");
@@ -101,7 +121,7 @@ function extractReceipts(clauseText, clauseMap) {
   const re = new RegExp(MSGID_IN_TEXT_RE.source, "gid");
   let m;
   while ((m = re.exec(clauseText)) !== null) {
-    if (MSGID_SHAPE_RE.test(m[1])) out.push({ id: m[1], origStart: clauseMap[m.indices[1][0]] });
+    if (MSGID_SHAPE_RE.test(m[1])) out.push({ id: m[1], labelStart: clauseMap[m.index], origStart: clauseMap[m.indices[1][0]] });
     if (re.lastIndex === m.index) re.lastIndex++;
   }
   return out;
@@ -178,7 +198,6 @@ function evaluate({ docs, betaEventsText }) {
   const hard = [];
   const soft = [];
   let scannedCitations = 0;
-  const citationGlobal = new RegExp(CITATION_RE.source, "g");
   for (const d of docs || []) {
     const rawLines = String(d.text || "").split(LINE_SPLIT_RE);
     const inHistory = historyMask(rawLines);
@@ -200,13 +219,12 @@ function evaluate({ docs, betaEventsText }) {
       }
       if (inHistory[i]) continue;
       const { norm, map: mapNorm } = normalizeForDetection(rendered);
-      const starts = [];
-      citationGlobal.lastIndex = 0;
-      let cm;
-      while ((cm = citationGlobal.exec(norm)) !== null) {
-        starts.push(cm.index);
-        if (citationGlobal.lastIndex === cm.index) citationGlobal.lastIndex++;
-      }
+      const starts = findCitationStarts(norm, mapNorm, rendered);
+      if (!starts.length) continue;
+      const wholeCited = buildClause(rendered, decoded.map, true);
+      const lineCited = extractReceipts(wholeCited.text, wholeCited.map);
+      const wholeRaw = buildClause(origLine, identityMap(origLine), false);
+      const lineRaw = extractReceipts(wholeRaw.text, wholeRaw.map);
       for (let c = 0; c < starts.length; c++) {
         scannedCitations++;
         const decStart = mapNorm[starts[c]];
@@ -218,19 +236,16 @@ function evaluate({ docs, betaEventsText }) {
         for (let j = 0; j <= decClauseText.length; j++) decClauseMap[j] = decoded.map[decStart + j];
         const citedClause = buildClause(decClauseText, decClauseMap, true);
         const clause = citedClause.text;
-        const origClauseText = origLine.slice(origStart, origEnd);
-        const origClauseMap = new Array(origClauseText.length + 1);
-        for (let j = 0; j <= origClauseText.length; j++) origClauseMap[j] = origStart + j;
-        const rawClause = buildClause(origClauseText, origClauseMap, false);
-        const rawReceipts = extractReceipts(rawClause.text, rawClause.map);
-        const cited = extractReceipts(citedClause.text, citedClause.map);
+        const cited = lineCited.filter((occ) => occ.labelStart >= origStart && occ.labelStart < origEnd);
+        const inClause = extractReceipts(citedClause.text, citedClause.map);
         if (cited.length === 0) {
           soft.push({
             doc: d.path, line: i + 1,
             reason: `load-bearing β-verdict citation with NO msg_id receipt — add the delivered verdict's msg_id (conductor-side contract). Citation: ${clause.trim().slice(0, 120)}`,
           });
         } else {
-          const isLaundered = (occ) => !rawReceipts.some((r) => r.origStart === occ.origStart && r.id === occ.id);
+          const isLaundered = (occ) => !lineRaw.some((r) => r.origStart === occ.origStart && r.id === occ.id);
+          const isCut = (occ) => !inClause.some((r) => r.origStart === occ.origStart && r.id === occ.id);
           const unresolved = cited.filter((occ) => isLaundered(occ) || !known.has(occ.id));
           if (unresolved.length) {
             const first = unresolved[0];
@@ -238,7 +253,7 @@ function evaluate({ docs, betaEventsText }) {
               doc: d.path, line: i + 1, msg_id: first.id,
               reason: isLaundered(first)
                 ? `β-verdict citation cites msg_id '${first.id}' that exists ONLY via a render/normalization transformation (character-reference decode, compat-fold or mark-strip minted it from an obfuscated payload — e.g. &#x72;… / fullwidth / accented id) and is NOT a raw ASCII receipt at that position — a transformation must never mint a credential. Citation: ${clause.trim().slice(0, 120)}`
-                : `β-verdict citation cites msg_id '${first.id}' which does NOT resolve to a betaEvents VERDICT row — unverified receipt (${unresolved.length} of ${cited.length} cited receipt(s) unresolved; forged/typo/stale). Citation: ${clause.trim().slice(0, 120)}`,
+                : `β-verdict citation cites msg_id '${first.id}' which does NOT resolve to a betaEvents VERDICT row${isCut(first) ? " (the receipt id continues past the citation clause, so the complete id is checked)" : ""} — unverified receipt (${unresolved.length} of ${cited.length} cited receipt(s) unresolved; forged/typo/stale). Citation: ${clause.trim().slice(0, 120)}`,
             });
           }
         }

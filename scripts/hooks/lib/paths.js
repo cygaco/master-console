@@ -1,8 +1,9 @@
 
 const path = require("path");
 const fs = require("fs");
+const os = require("os");
 
-const PROJECT = path.resolve(process.env.CLAUDE_PROJECT_DIR || ".");
+const PROJECT =path.resolve(process.env.CLAUDE_PROJECT_DIR || ".");
 
 let PATHS = {};
 try {
@@ -193,4 +194,54 @@ function relPath(filePath) {
   return abs.replace(/\\/g, "/");
 }
 
-module.exports = { PROJECT, relPath, PATHS };
+function machineOwnerNames() {
+  const names = [];
+  for (const read of [() => os.userInfo().username, () => path.win32.basename(os.homedir())]) {
+    try {
+      const name = read();
+      if (name) names.push(name.toLowerCase());
+    } catch {
+    }
+  }
+  return names;
+}
+
+function outsideProject(text) {
+  let name = text.split(/[\\/]+/).filter(Boolean).pop() || "";
+  name = name.replace(/^[A-Za-z]:/, "");
+  let decoded = name;
+  try {
+    decoded = decodeURIComponent(name);
+  } catch {
+  }
+  const carries = machineOwnerNames().some((n) => `${name}\n${decoded}`.toLowerCase().includes(n));
+  const bare = name === "" || name === "." || name === ".." || name.startsWith("~");
+  return bare || carries ? "<outside-project>" : `<outside-project>/${name}`;
+}
+
+function toRepoRelative(filePath, root) {
+  if (typeof filePath !== "string" || filePath === "") return filePath;
+  const text = filePath.trim().replace(/^["']+|["']+$/g, "").trim();
+  const base = root || PROJECT;
+  const windowsShape = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+  if (/^(?:file:|~)/i.test(text) || /^[A-Za-z]:(?![\\/])/.test(text)) return outsideProject(text);
+  const isWindows = windowsShape.test(text);
+  if (isWindows && process.platform !== "win32" && !windowsShape.test(base)) return outsideProject(text);
+  const flavor = isWindows || process.platform === "win32" ? path.win32 : path.posix;
+  const slashed = text.split("\\").join("/");
+  const absolute = isWindows || slashed.startsWith("/");
+  const proj = flavor.resolve(base);
+  const abs = absolute ? flavor.resolve(isWindows ? text : slashed) : flavor.resolve(proj, slashed);
+  const rel = flavor.relative(proj, abs);
+  const inside = rel !== ".." && !rel.startsWith(".." + flavor.sep) && !flavor.isAbsolute(rel);
+  if (!inside) {
+    const down = flavor.relative(abs, os.homedir());
+    const aboveHome = down !== ".." && !down.startsWith(".." + flavor.sep) && !flavor.isAbsolute(down);
+    return aboveHome ? "<outside-project>" : outsideProject(abs);
+  }
+  const walked = path.posix.normalize(slashed);
+  if (!absolute && walked !== ".." && !walked.startsWith("../")) return slashed;
+  return rel === "" ? "." : rel.split("\\").join("/");
+}
+
+module.exports = { PROJECT, relPath, toRepoRelative, PATHS };

@@ -2,7 +2,8 @@
 
 const fs = require("fs");
 const path = require("path");
-const { execFileSync, spawnSync } = require("child_process");
+const { spawnSync } = require("child_process");
+const { execTool, spawnTool } = require("./lib/tool-path");
 
 const PROJECT = path.resolve(__dirname, "..", "..");
 const STEPS_JSON_REL = "_requirements/00-canonical/STEPS.json";
@@ -14,7 +15,7 @@ const CANONICAL_DOC_RELS = [
 
 function stagedFiles() {
   try {
-    const out = execFileSync(
+    const out = execTool(
       "git",
       ["diff", "--cached", "--name-only", "--diff-filter=ACMR"],
       { cwd: PROJECT, encoding: "utf8" },
@@ -30,7 +31,7 @@ function stagedFiles() {
 }
 
 function stagedBlob(relPath) {
-  const res = spawnSync("git", ["show", `:${relPath}`], {
+  const res = spawnTool("git", ["show", `:${relPath}`], {
     cwd: PROJECT,
     encoding: "utf8",
   });
@@ -164,7 +165,7 @@ function runDriftCheck() {
   if (!fs.existsSync(script)) {
     return { ok: true, stdout: "", stderr: "(generator missing, skipped)" };
   }
-  const res = spawnSync("node", [script, "--check"], {
+  const res = spawnSync(process.execPath, [script, "--check"], {
     cwd: PROJECT,
     encoding: "utf8",
   });

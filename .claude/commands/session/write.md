@@ -96,7 +96,7 @@ Recompose the message so it is *about* the topic the user specified. Steps:
 
 Use the centralized logger to write the inbox event:
 ```bash
-node -e "const {log}=require('./scripts/hooks/lib/logger'); log('inbox', {from:'...', message:'...', files_changed:[...]}, {session:'...'}); console.log('OK')"
+node scripts/events/record.js add inbox --session '<session id>' --say-ok --json '{"from":"...","message":"...","files_changed":[...]}'
 ```
 
 No cleanup needed — events.jsonl is append-only, context-enhancer already filters by 24h TTL.

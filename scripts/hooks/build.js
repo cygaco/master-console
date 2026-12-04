@@ -2,6 +2,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { execHookEntry } = require("./lib/hook-entry");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const REGISTRY_FILE = path.join(ROOT, "framework", "hooks.registry.json");
@@ -14,6 +15,7 @@ const OUT_HOOK_MANIFEST = path.join(
   "hook-manifest.json",
 );
 const OUT_SETTINGS = path.join(ROOT, ".claude", "settings.json");
+const EXIT_LEFT_AS_IS = 3;
 
 function readRegistry() {
   const raw = fs.readFileSync(REGISTRY_FILE, "utf8");
@@ -98,11 +100,7 @@ function buildSettingsHooks(registry) {
       const matcher = reg.matcher || "";
       byEvent[event] = byEvent[event] || {};
       byEvent[event][matcher] = byEvent[event][matcher] || [];
-      byEvent[event][matcher].push({
-        type: "command",
-        command: `node "$CLAUDE_PROJECT_DIR/${h.script}"`,
-        ...extra,
-      });
+      byEvent[event][matcher].push(execHookEntry(h.script, extra));
     }
   }
   const out = {};
@@ -117,12 +115,55 @@ function buildSettingsHooks(registry) {
   return out;
 }
 
-function readJsonOr(file, fallback) {
+function leftAsIs(why) {
+  const err = new Error(`.claude/settings.json ${why}; left as it is, the hooks in it were not updated`);
+  err.exitCode = EXIT_LEFT_AS_IS;
+  return err;
+}
+
+function parseErrorText(err) {
+  return err.message
+    .replace(/, (\.\.\.)?".*"(\.\.\.)? is not valid JSON$/s, "")
+    .replace(/[\u0000-\u001f]+/g, " ");
+}
+
+function readSettings(file) {
+  let bytes;
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return fallback;
+    bytes = fs.readFileSync(file);
+  } catch (err) {
+    if (err.code === "ENOENT") return {};
+    throw err;
   }
+  const { decodeUtf8Strict } = require("../mc/lib/merge-local");
+  const text = decodeUtf8Strict(bytes);
+  if (text === null) throw leftAsIs("is not UTF-8 text");
+  let value;
+  try {
+    value = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (err) {
+    throw leftAsIs(`is not valid JSON (${parseErrorText(err)})`);
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw leftAsIs("is not valid JSON (it does not hold an object)");
+  }
+  return value;
+}
+
+function linkRefusal(file) {
+  let outsideRoot;
+  try {
+    ({ outsideRoot } = require("../mc/transaction"));
+  } catch {
+  }
+  if (typeof outsideRoot !== "function") {
+    return "is not known to be inside the project (the link check, scripts/mc/transaction.js, could not be loaded)";
+  }
+  const found = outsideRoot(ROOT, file);
+  if (!found) return null;
+  if (found.includes("resolves outside the project")) return "is not inside the project (it leads out through a link)";
+  if (found.includes("does not resolve")) return "is not known to be inside the project (it goes through a link that does not resolve)";
+  return "is not known to be inside the project (it cannot be checked)";
 }
 
 function writeIfChanged(file, content) {
@@ -147,15 +188,28 @@ function fmtJson(obj) {
 function main() {
   const registry = readRegistry();
 
-  const manifest = buildHookManifest(registry);
-  const manifestRes = writeIfChanged(OUT_HOOK_MANIFEST, fmtJson(manifest));
+  const settingsRefused = CHECK_MODE ? null : linkRefusal(OUT_SETTINGS);
+  const manifestRefused = CHECK_MODE ? null : linkRefusal(OUT_HOOK_MANIFEST);
+  if (settingsRefused && settingsRefused.includes("could not be loaded")) throw leftAsIs(settingsRefused);
 
-  const existing = readJsonOr(OUT_SETTINGS, {});
+  const existing = settingsRefused ? null : readSettings(OUT_SETTINGS);
+
+  const manifest = buildHookManifest(registry);
+  const manifestRes = manifestRefused ? null : writeIfChanged(OUT_HOOK_MANIFEST, fmtJson(manifest));
+
+  if (settingsRefused) {
+    const also = manifestRefused ? `; scripts/hooks/hook-manifest.json ${manifestRefused} and was not written` : "";
+    const err = leftAsIs(settingsRefused);
+    err.message += also;
+    throw err;
+  }
+
   const merged = { ...existing, hooks: buildSettingsHooks(registry) };
   const settingsRes = writeIfChanged(OUT_SETTINGS, fmtJson(merged));
+  const results = [manifestRes, settingsRes].filter(Boolean);
 
   console.log(`\nscripts/hooks/build.js — registry v${registry.version}`);
-  for (const r of [manifestRes, settingsRes]) {
+  for (const r of results) {
     const rel = path.relative(ROOT, r.file).replace(/\\/g, "/");
     if (CHECK_MODE) {
       console.log(`  ${r.stale ? "STALE" : "ok   "}  ${rel}`);
@@ -166,7 +220,11 @@ function main() {
     }
   }
 
-  if (CHECK_MODE && [manifestRes, settingsRes].some((r) => r.stale)) {
+  if (manifestRefused) {
+    throw new Error(`scripts/hooks/hook-manifest.json ${manifestRefused}; it was not written`);
+  }
+
+  if (CHECK_MODE && results.some((r) => r.stale)) {
     console.error(`\nHook artifacts stale. Run: node scripts/hooks/build.js`);
     process.exit(1);
   }
@@ -177,7 +235,7 @@ if (require.main === module) {
     main();
   } catch (e) {
     console.error(`hooks/build: ${e.message}`);
-    process.exit(2);
+    process.exit(e.exitCode || 2);
   }
 }
 

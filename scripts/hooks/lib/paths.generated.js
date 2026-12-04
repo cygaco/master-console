@@ -53,6 +53,7 @@ const PATHS = {
   "docsRoot": path.join(PROJECT, "_docs"),
   "frameworkRoot": path.join(PROJECT, "framework"),
   "appScaffoldTemplates": path.join(PROJECT, "_mc", "templates", "app-scaffold"),
+  "launchFilmTemplates": path.join(PROJECT, "_mc", "templates", "launch-film"),
   "manifest": path.join(PROJECT, ".claude", "manifest.json"),
   "settings": path.join(PROJECT, ".claude", "settings.json"),
   "store": path.join(PROJECT, ".claude", "agents", "store.json"),
@@ -150,7 +151,27 @@ const PATHS = {
   "etcDecisions": path.join(PROJECT, "runtime", "etc", "decisions"),
   "etcConsults": path.join(PROJECT, "runtime", "etc", "consults"),
   "watchDir": path.join(PROJECT, "runtime", "watch"),
-  "plainState": path.join(PROJECT, ".claude", "runtime", "plain")
+  "plainState": path.join(PROJECT, ".claude", "runtime", "plain"),
+  "planArchive": path.join(PROJECT, ".claude", "plans"),
+  "compactSummary": path.join(PROJECT, ".claude", ".compact-summary.md"),
+  "agentResultHashes": path.join(PROJECT, ".claude", ".agent-result-hashes.json"),
+  "lastCheckpoint": path.join(PROJECT, ".claude", ".last-checkpoint"),
+  "sessionStartCommit": path.join(PROJECT, ".claude", ".session-start-commit"),
+  "storeLock": path.join(PROJECT, ".claude", ".store-lock"),
+  "buildsDir": path.join(PROJECT, ".claude", "project", "builds"),
+  "mcState": path.join(PROJECT, ".mc"),
+  "mcBackup": path.join(PROJECT, ".mc-backup"),
+  "betaConsultDir": path.join(PROJECT, "runtime", "beta-consult"),
+  "settingsLocal": path.join(PROJECT, ".claude", "settings.local.json"),
+  "reviewsDir": path.join(PROJECT, "runtime", "reviews"),
+  "skillRunsDir": path.join(PROJECT, "runtime", "skill-runs"),
+  "arbitrationDir": path.join(PROJECT, "runtime", "arbitration"),
+  "notesDir": path.join(PROJECT, "runtime", "notes"),
+  "modelsResearchDir": path.join(PROJECT, "runtime", "models-research"),
+  "epsilonPromptsDir": path.join(PROJECT, "runtime", "epsilon-prompts"),
+  "growthRuntimeDir": path.join(PROJECT, "runtime", "growth"),
+  "certAttestDir": path.join(PROJECT, "runtime", "cert-attest"),
+  "adminPreviewDir": path.join(PROJECT, "runtime", "admin-preview")
 };
 
 module.exports = { PROJECT, PATHS };

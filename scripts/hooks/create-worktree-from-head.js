@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-const { execSync } = require("child_process");
+const { execTool } = require("./lib/tool-path");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
@@ -13,9 +13,7 @@ function toWinPath(p) {
 }
 
 function git(args, cwd) {
-  const cmd =
-    "git " + args.map((a) => (/[\s"]/.test(a) ? '"' + a + '"' : a)).join(" ");
-  return execSync(cmd, { cwd, stdio: ["pipe", "pipe", "pipe"] })
+  return execTool("git", args, { cwd, stdio: ["pipe", "pipe", "pipe"] })
     .toString()
     .trim();
 }

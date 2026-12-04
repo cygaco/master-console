@@ -100,7 +100,7 @@ function createProductRepo(opts) {
   if (fromBrief) {
     const adoptScript = path.resolve(__dirname, "adopt.js");
     const adopt = spawnSync(
-      "node", [adoptScript, fromBrief, "--target-path", repoPath, "--skip-new"],
+      process.execPath, [adoptScript, fromBrief, "--target-path", repoPath, "--skip-new"],
       { cwd: MC_ROOT, encoding: "utf8", timeout: 30_000 },
     );
     if (adopt.stdout) process.stdout.write(adopt.stdout);
@@ -345,15 +345,13 @@ function _nodeInstallerPath(root) {
 
 function _isValidInstallSource(root) {
   const hasContract = _SOURCE_CONTRACT.every((f) => fs.existsSync(path.join(root, f)));
-  const hasInstaller =
-    fs.existsSync(path.join(root, "install.ps1")) ||
-    _nodeInstallerPath(root) !== null;
-  return hasContract && hasInstaller;
+  return hasContract && _nodeInstallerPath(root) !== null;
 }
 
 function _installSourceCandidates(startRoot) {
   return [
     startRoot,
+    path.resolve(startRoot, "..", "master-console"),
     path.resolve(startRoot, "..", "MC"),
     path.resolve(startRoot, "..", "mc"),
   ];
@@ -365,7 +363,7 @@ function _resolveInstallerRoot(startRoot = MC_ROOT) {
   return null;
 }
 
-// (.claude/framework-installed.json) — never a silent no-op (silent-install-guard). Returns
+// A missing installer is never skipped silently (silent-install-guard): a silent skip would leave a
 function _installMC(repoPath, { spawn = spawnSync, resolveRoot = _resolveInstallerRoot } = {}) {
   const installerRoot = resolveRoot(MC_ROOT);
   if (!installerRoot) {
@@ -373,38 +371,26 @@ function _installMC(repoPath, { spawn = spawnSync, resolveRoot = _resolveInstall
       ok: false,
       error:
         `No valid MC engine source found. The running MC root ` +
-        `(${MC_ROOT}) is a consumer install — it is missing ` +
-        `.claude/framework-manifest.json, so install.ps1 refuses it as a source ` +
-        `— and no sibling canonical engine was found. Tried: ` +
+        `(${MC_ROOT}) is not the framework source checkout (it has no ` +
+        `${_NODE_INSTALLER}) and no sibling canonical engine was found. Tried: ` +
         `${_installSourceCandidates(MC_ROOT).join(", ")}. A valid source must ` +
-        `carry ${_SOURCE_CONTRACT.join(", ")} plus an installer. Clone the ` +
-        `canonical MC engine as a sibling (../MC) to enable Create.`,
+        `carry ${_SOURCE_CONTRACT.join(", ")} plus ${_NODE_INSTALLER}. Clone the ` +
+        `canonical MC engine as a sibling (../master-console) to enable Create.`,
     };
   }
-  const psInstaller = path.resolve(installerRoot, "install.ps1");
   const nodeSetup = _nodeInstallerPath(installerRoot);
-  let res;
-  if (fs.existsSync(psInstaller)) {
-    res = spawn(
-      "powershell",
-      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", psInstaller,
-        "-Target", repoPath, "-SkipPrompt"],
-      { cwd: installerRoot, encoding: "utf8", timeout: 120_000 },
-    );
-  } else if (nodeSetup) {
-    res = spawn(
-      "node", [nodeSetup, repoPath, "--yes", "--skip-backup"],
-      { cwd: installerRoot, encoding: "utf8", timeout: 120_000 },
-    );
-  } else {
+  if (!nodeSetup) {
     return {
       ok: false,
       error:
-        `No MC installer found at ${installerRoot} (neither install.ps1 nor ` +
-        `${_NODE_INSTALLER}). The resolved MC source is incomplete — ` +
-        `cannot install MC into ${repoPath}.`,
+        `No MC installer found at ${installerRoot} (${_NODE_INSTALLER} is missing). ` +
+        `The resolved MC source is incomplete — cannot install MC into ${repoPath}.`,
     };
   }
+  const res = spawn(
+    process.execPath, [nodeSetup, "--yes", "--skip-backup", "--", repoPath],
+    { cwd: installerRoot, encoding: "utf8", timeout: 120_000 },
+  );
   if (res.status !== 0) {
     return {
       ok: false,

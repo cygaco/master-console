@@ -117,8 +117,8 @@ function scaffoldApp(opts) {
   if (!repoRoot || !fs.existsSync(repoRoot)) {
     return { ok: false, error: `repoRoot does not exist: ${repoRoot}` };
   }
-  if (path.resolve(repoRoot) === REPO_ROOT) {
-    return { ok: false, error: "refusing to scaffold into the MC repo root itself — target a product repo, not canonical" };
+  if (fs.existsSync(path.join(repoRoot, "scripts", "mc-setup.js"))) {
+    return { ok: false, error: "refusing to scaffold into the MC repo root itself (scripts/mc-setup.js is present: this is the framework source checkout) — target a product repo, not canonical" };
   }
   const slug = o.slug || defaultSlug(repoRoot);
   const srcDir = o.srcDir || templatesDir();

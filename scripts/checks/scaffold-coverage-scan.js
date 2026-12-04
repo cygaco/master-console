@@ -570,7 +570,9 @@ function addAdminSurfaceChecks(dir, errors) {
     ) {
       errors.push("admin config must verify a signed request-bound admin session cookie");
     }
-    if (!/base64url/.test(configScan) || !/\.split\("\."\)/.test(configScan)) {
+    const encodesEmail = /Buffer\.from\([^)]*\)\.toString\("base64url"\)/.test(configScan);
+    const decodesEmail = /Buffer\.from\([^)]*,\s*"base64url"\)/.test(configScan);
+    if (!encodesEmail || !decodesEmail || !/\.split\("\."\)/.test(configScan)) {
       errors.push("admin signed session cookie must encode the email segment safely");
     }
     if (
@@ -803,12 +805,23 @@ function addTelemetryChecks(dir, errors) {
   for (const file of walkTemplates(dir)) {
     const rel = path.relative(dir, file).replace(/\\/g, "/");
     if (rel === "src/lib/telemetry/sink.ts.tmpl") continue;
-    const text = fs.readFileSync(file, "utf8");
+    let text = fs.readFileSync(file, "utf8");
+    for (const entry of RAW_EMIT_EXEMPTIONS) {
+      if (entry.file === rel) text = text.replace(entry.call, "");
+    }
     if (/\b(posthog|gtag|plausible|mixpanel)\b|\.capture\s*\(|\banalytics\s*\.\s*track\s*\(|\btracker\s*\.\s*track\s*\(|\bnavigator\s*\.\s*sendBeacon\s*\(|\bXMLHttpRequest\s*\(|\bfetch\s*\(/i.test(text)) {
       errors.push(`duplicate telemetry sink/raw emit outside sink.ts: ${rel}`);
     }
   }
 }
+
+const RAW_EMIT_EXEMPTIONS = [
+  {
+    file: "src/hooks/useVoiceInput.ts.tmpl",
+    call: /\bfetch\s*\(\s*transcribeUrl\b/,
+    reason: "posts the recorded voice audio to the product-configured transcribe address; it is not usage telemetry",
+  },
+];
 
 function main(argv) {
   const json = argv.includes("--json");

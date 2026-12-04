@@ -154,6 +154,8 @@ This is the other species: messaging people who **opted in** to hear from you.
 
 > 🧒 *Newbie note:* Unsubscribe is not a courtesy — it's the law, and providers enforce it. Honoring it also *helps* you: someone who'd otherwise hit "spam" (which hurts everyone's deliverability) just quietly leaves the list instead.
 
+> **Writing to people who never signed up?** That is a different routine with its own sending identity: see [`COLD_OUTREACH_GUIDE.md`](./COLD_OUTREACH_GUIDE.md).
+
 ---
 
 ## 7. Who does what — the clean split

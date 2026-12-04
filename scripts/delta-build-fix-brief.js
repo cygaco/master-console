@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
+const { readStoreOrExit } = (() => {
+  try {
+    return require("./hooks/lib/oneshot-store");
+  } catch {
+    return { readStoreOrExit: (p) => JSON.parse(fs.readFileSync(p, "utf8")) };
+  }
+})();
 
 const ROOT = path.resolve(__dirname, "..");
 const STORE = (() => {
@@ -17,7 +24,7 @@ if (!feature) {
   process.exit(1);
 }
 
-const store = JSON.parse(fs.readFileSync(STORE, "utf8"));
+const store = readStoreOrExit(STORE);
 const featData = store.features[feature];
 if (!featData) {
   console.error(`feature '${feature}' not in store`);

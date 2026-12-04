@@ -253,10 +253,12 @@ function warnRow(msg) {
   process.stderr.write("catalog-models.json: " + msg + "\n");
 }
 
-function mergeDataRows(providers, file) {
+const PLANNED_DATA_TEXT = Symbol.for("mc.catalog-edit.planned-data-text");
+
+function mergeDataRows(providers, file, text) {
   let doc;
   try {
-    doc = JSON.parse(require("fs").readFileSync(file, "utf8"));
+    doc = JSON.parse(typeof text === "string" ? text : require("fs").readFileSync(file, "utf8"));
   } catch (_) {
     return 0;
   }
@@ -318,10 +320,25 @@ function mergeDataRows(providers, file) {
     p.models.push(m);
     added++;
   }
+  const lab = (name) => (own.call(providers, name) && Array.isArray(providers[name].models) ? providers[name] : null);
+  for (const [name, id] of Object.entries((doc && doc.defaults) || {})) {
+    const p = lab(name);
+    if (p && p.models.some((m) => m.id === id)) p.defaultModel = id;
+    else warnRow(`ignored default ${JSON.stringify(id)} for ${JSON.stringify(name)} (not in the catalog)`);
+  }
+  for (const r of doc && Array.isArray(doc.retired) ? doc.retired : []) {
+    const p = r && lab(r.provider);
+    if (!p || r.id === p.defaultModel) {
+      warnRow(`ignored retirement of ${JSON.stringify(r && r.id)} (unknown provider, or the provider default)`);
+      continue;
+    }
+    const at = p.models.findIndex((m) => m.id === r.id);
+    if (at >= 0) p.models.splice(at, 1);
+  }
   return added;
 }
 
-mergeDataRows(PROVIDERS, CATALOG_MODELS_FILE);
+mergeDataRows(PROVIDERS, CATALOG_MODELS_FILE, globalThis[PLANNED_DATA_TEXT]);
 const PROVIDER_LIST = [ANTHROPIC, OPENAI, ANTIGRAVITY];
 
 const PROVIDER_ALIASES = {
@@ -524,4 +541,5 @@ module.exports = {
   normalizeProviderId,
   validateTuple,
   mergeDataRows,
+  PLANNED_DATA_TEXT,
 };

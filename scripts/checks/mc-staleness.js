@@ -2,6 +2,7 @@
 const mcEnv = require("../hooks/lib/mc-env");
 const fs = require("fs");
 const path = require("path");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("../hooks/lib/network-path");
 
 const ROOT = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const JSON_OUT = process.argv.includes("--json");
@@ -47,6 +48,13 @@ const installed = JSON.parse(fs.readFileSync(installedFile, "utf8"));
 const installedVersion = installed.installedVersion;
 const installedSource = installed.source;
 const installedAt = installed.installedAt;
+
+if (isNetworkPath(installedSource)) {
+  const refusal = REFUSAL_MESSAGE(".claude/framework-installed.json source");
+  process.stderr.write(`${refusal}
+`);
+  pass(`installed ${installedVersion}; ${refusal}; not compared`, { installedVersion });
+}
 
 const canonicalVersionFile = findCanonicalVersionFile(installedSource);
 if (!canonicalVersionFile || !fs.existsSync(canonicalVersionFile)) {

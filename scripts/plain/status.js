@@ -8,6 +8,7 @@ const where = require(path.join(PLAIN_LIB, 'where.js'));
 const safefs = require(path.join(PLAIN_LIB, 'safefs.js'));
 const core = require(path.join(PLAIN_LIB, 'core.js'));
 const guard = require(path.join(PLAIN_LIB, 'guard.js'));
+const { hookEntryText } = require(path.join(PLAIN_LIB, '..', 'hook-entry.js'));
 const risk = require(path.join(PLAIN_LIB, 'risk.js'));
 const misslog = require(path.join(PLAIN_LIB, 'misslog.js'));
 const { readCatalog } = require(path.join(PLAIN_LIB, 'catalog.js'));
@@ -157,7 +158,7 @@ function guardRegistration(root) {
     const coversSkill = m === '' || m === '*' || m.split('|').map((x) => x.trim()).includes('Skill');
     if (!coversSkill || !Array.isArray(g.hooks)) continue;
     for (const h of g.hooks) {
-      if (h && typeof h.command === 'string' && /scripts[\\/]hooks[\\/]plain-guard\.js/.test(h.command)) {
+      if (h && /scripts[\\/]hooks[\\/]plain-guard\.js/.test(hookEntryText(h))) {
         out.registered = true;
         out.onFailure = h.onFailure || null;
         out.timeout = h.timeout || null;
@@ -225,6 +226,7 @@ function render(st, note) {
 
 function main() {
   const a = parseArgs(process.argv.slice(2));
+  if (!a.root && a.action !== 'status') require(path.join(__dirname, '..', 'sprint', 'project-root.js')).requireProjectRoot('plain-status');
   const root = projectRoot(a.root);
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) usage(`not a folder: ${root}`);
   let note = '';

@@ -52,6 +52,7 @@
  * acceptance-record.js's spawnSync array-argv call).
  */
 
+const { spawnTool } = require("../hooks/lib/tool-path");
 const crypto = require("crypto");
 const path = require("path");
 const fs = require("fs");
@@ -362,7 +363,7 @@ function materializeResultTree(resultCommit, opts = {}) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "result-tree-materialize-"));
   const cleanup = () => {
     try {
-      spawnSync("git", ["worktree", "remove", "--force", tmpDir], { cwd: gitRoot, encoding: "utf8", windowsHide: true });
+      spawnTool("git", ["worktree", "remove", "--force", tmpDir], { cwd: gitRoot, encoding: "utf8", windowsHide: true });
     } catch {
     }
     try {
@@ -371,7 +372,7 @@ function materializeResultTree(resultCommit, opts = {}) {
     }
   };
 
-  const add = spawnSync("git", ["worktree", "add", "--detach", "-q", tmpDir, resultCommit], {
+  const add = spawnTool("git", ["worktree", "add", "--detach", "-q", tmpDir, resultCommit], {
     cwd: gitRoot,
     encoding: "utf8",
     windowsHide: true,
@@ -463,7 +464,7 @@ function verifyActiveHookInstalled(opts = {}) {
 
   let gitPathOut;
   try {
-    const r = spawnSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: gitRoot, encoding: "utf8", windowsHide: true });
+    const r = spawnTool("git", ["rev-parse", "--git-path", "hooks"], { cwd: gitRoot, encoding: "utf8", windowsHide: true });
     if (!r || r.status !== 0) return { ok: false, reason: "hooks-dir-unresolvable" };
     gitPathOut = String(r.stdout || "").trim();
   } catch {
@@ -705,7 +706,7 @@ const { TRANSPORT_SKIP_ALLOWED } = require("./transport-skip-allowlist");
 
 function gitRead(args, gitRoot) {
   try {
-    const r = spawnSync("git", args, { cwd: gitRoot || PROJECT_ROOT, encoding: "utf8", windowsHide: true });
+    const r = spawnTool("git", args, { cwd: gitRoot || PROJECT_ROOT, encoding: "utf8", windowsHide: true });
     if (!r || r.status !== 0) return null;
     return String(r.stdout || "").trim();
   } catch {
@@ -759,7 +760,7 @@ function reconcileTransportSuite(expectedChecks, results, nonce) {
 
 function defaultRefUpdater(targetRef, newHead, expectedHead, gitRoot) {
   try {
-    const r = spawnSync("git", ["update-ref", targetRef, newHead, expectedHead], {
+    const r = spawnTool("git", ["update-ref", targetRef, newHead, expectedHead], {
       cwd: gitRoot || PROJECT_ROOT,
       encoding: "utf8",
       windowsHide: true,

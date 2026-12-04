@@ -2,19 +2,26 @@
 
 const { spawnSync } = require("child_process");
 
-let prettierBin = null;
-try {
-  prettierBin = require.resolve("prettier/bin/prettier.cjs");
-} catch {
+const { projectChecksAllowed } = require("./lib/project-checks");
+
+function findPrettier() {
+  try {
+    return require.resolve("prettier/bin/prettier.cjs");
+  } catch {
+    return null;
+  }
 }
 
 function killChildTree(pid) {
   if (!pid) return;
   try {
     if (process.platform === "win32") {
-      spawnSync("taskkill", ["/F", "/T", "/PID", String(pid)], {
-        stdio: "ignore",
-      });
+      const taskkill = require("./lib/tool-path").systemTool("taskkill");
+      if (taskkill) {
+        spawnSync(taskkill, ["/F", "/T", "/PID", String(pid)], {
+          stdio: "ignore",
+        });
+      }
     } else {
       process.kill(pid, "SIGKILL");
     }
@@ -33,6 +40,8 @@ process.stdin.on("end", () => {
     if (!filePath || !/\.(ts|tsx|js|jsx|json|css)$/.test(filePath)) {
       process.exit(0);
     }
+    if (!projectChecksAllowed(process.env.CLAUDE_PROJECT_DIR || event.cwd)) process.exit(0);
+    const prettierBin = findPrettier();
     if (!prettierBin) process.exit(0);
 
     const r = spawnSync(

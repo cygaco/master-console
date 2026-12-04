@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
 
+require("./sprint/project-root").requireProjectRoot("sync-run-number");
 const PROJECT_ROOT = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const RUN_FILE = path.join(PROJECT_ROOT, ".claude", "runtime", "run.json");
 const SETTINGS_FILE = path.join(PROJECT_ROOT, ".claude", "settings.json");

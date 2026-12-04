@@ -8,7 +8,7 @@ Run the Red Team Orchestrator in **full mode** — both deterministic scanning (
 
 ## What it does
 
-Dispatches the `redteam` agent with `scan_type: "full"`, which runs both sub-agents in parallel:
+Dispatches the `redteam` agent with `scan_type: "full"`, which runs the RT-Scan pass and then the RT-Analyze pass, one after the other:
 
 ### RT-Scan (deterministic, personas 1-6)
 1. **Dependency Auditor** — `npm audit`, known CVEs, supply chain risks
@@ -45,6 +45,11 @@ echo "Prompt/AI files: $PROMPT_FILES"
    - `{{SCAN_TYPE}}` = `full`
    - `{{TARGET_SCOPE}}` = `full-stack`
    - `{{FILE_LIST}}` = discovered files from step 1
+3b. The security reviewer's spec lists no shell, so before dispatching run `git diff base...head`,
+    `git worktree list`, `git ls-files` and (with a lockfile) `npm audit --json` yourself, plus the tests
+    that cover the scanned files. Write the diff file, test result file and repo facts file under
+    `.claude/runtime/` and add the `REVIEW INPUTS` block naming them (shape: the reviewer's spec). A
+    command-line lab route gets the contents inline.
 4. Dispatch the `redteam` agent
 5. Parse the merged `RedTeamResult` JSON (scan + analyze findings combined)
 6. Report findings with full context

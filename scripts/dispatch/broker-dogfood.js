@@ -1,4 +1,5 @@
 "use strict";
+const { spawnTool } = require("../hooks/lib/tool-path");
 const mcEnv = require("../hooks/lib/mc-env");
 const fs = require("fs");
 const path = require("path");
@@ -218,7 +219,7 @@ function refusalBanner(transport, reason, classification, detail) {
 }
 
 function git(args, cwd, env) {
-  const r = spawnSync("git", args, {
+  const r = spawnTool("git", args, {
     cwd: cwd || ROOT,
     encoding: "utf8",
     windowsHide: true,

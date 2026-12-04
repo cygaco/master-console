@@ -62,6 +62,10 @@ async function run(ctx) {
   const { repoRoot, product, intentFile, outDir, research, dryRun, log } = ctx;
   const allow = new Set((ctx.allowNeedsInput || (ctx.args && ctx.args.allowNeedsInput) || []).map(String));
 
+  if (!product || !String(product).trim()) {
+    return { ok: false, status: "failed", message: "no product name: re-run setup with --name" };
+  }
+
   if (!intentFile) {
     return { ok: false, status: "failed", message: "canon step requires an intent file from the setup step" };
   }

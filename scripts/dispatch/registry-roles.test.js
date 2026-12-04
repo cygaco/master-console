@@ -234,12 +234,16 @@ test("route: a project choosing another Claude model for the third pass keeps th
   });
 });
 
-test("the shipped manifest has no reviewPasses block and no security fallback switch", () => {
-  const m = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", ".claude", "manifest.json"), "utf8"));
-  assert.ok(!Object.prototype.hasOwnProperty.call(m, "reviewPasses"), "reviewPasses must not ship");
-  assert.ok(!(m.mc && Object.prototype.hasOwnProperty.call(m.mc, "securityClaudeOnlyFallback")), "the opt-in must not ship");
-  assert.deepStrictEqual(m.agentProviders, {});
-});
+if (fs.existsSync(path.resolve(__dirname, "..", "..", "scripts", "public-repo"))) {
+  test("the shipped manifest has no reviewPasses block and no security fallback switch", () => {
+    const m = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", ".claude", "manifest.json"), "utf8"));
+    assert.ok(!Object.prototype.hasOwnProperty.call(m, "reviewPasses"), "reviewPasses must not ship");
+    assert.ok(!(m.mc && Object.prototype.hasOwnProperty.call(m.mc, "securityClaudeOnlyFallback")), "the opt-in must not ship");
+    assert.deepStrictEqual(m.agentProviders, {});
+  });
+} else {
+  process.stdout.write("SKIP [registry-roles.test] shipped-manifest check: no scripts/public-repo/ here, so this is an installed project and .claude/manifest.json holds its own choices\n");
+}
 
 if (failures.length) {
   process.stderr.write(`FAIL [registry-roles.test] ${failures.length} failure(s):\n${failures.map((f) => `  - ${f}`).join("\n")}\n`);

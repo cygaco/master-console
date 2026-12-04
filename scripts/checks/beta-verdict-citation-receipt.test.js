@@ -642,6 +642,138 @@ t("an astral char INSIDE the clause between the label and a fullwidth id -> stil
   assert.strictEqual(r.hard[0].msg_id, "real000");
 });
 
+const runReal = (text, ids = ["real000"]) => evaluate({ docs: [{ path: "a.md", text }], betaEventsText: beta(ids.map((i) => vrow(i))) });
+for (const [label, text, id] of [
+  ["a citation word glued to the id after a digit", "β DECIDE, msg_id real000betaruled", "real000betaruled"],
+  ["a hyphen before the citation word", "β DECIDE, msg_id real000-betaruled", "real000-betaruled"],
+  ["an underscore before the citation word", "β DECIDE, msg_id real000_betaruled", "real000_betaruled"],
+  ["an id that STARTS with a citation word", "β DECIDE, msg_id betaruled-123", "betaruled-123"],
+]) {
+  t(`whole-token receipt: ${label} -> HARD on the complete id`, () => {
+    const r = runReal(text);
+    assert.ok(r.hard.some((h) => h.msg_id === id), `expected HARD naming '${id}', got ${JSON.stringify(r.hard.map((h) => h.msg_id))}`);
+  });
+}
+t("whole-token receipt: a cut whose prefix IS a ledger id -> HARD, reason says the id continues", () => {
+  const r = runReal("β DECIDE, msg_id real000-beta ruled", ["real000-"]);
+  assert.strictEqual(r.hard.length, 1);
+  assert.strictEqual(r.hard[0].msg_id, "real000-beta");
+  assert.ok(/continues past the citation clause/.test(r.hard[0].reason));
+});
+t("whole-token receipt: a ledger id that contains a citation word resolves on the complete token", () => {
+  const r = runReal("β DECIDE (msg_id msg-beta-verdict-7)", ["msg-beta-verdict-7"]);
+  assert.strictEqual(r.scannedCitations, 2);
+  assert.strictEqual(r.hard.length, 0);
+});
+t("GREEN: a real id followed by a clause boundary that does not continue it stays clean", () => {
+  const r = runReal("β DECIDE (msg_id real000) β ruled (msg_id real000)");
+  assert.strictEqual(r.scannedCitations, 2);
+  assert.strictEqual(r.hard.length + r.soft.length, 0);
+});
+t("GREEN: an id exactly equal to a ledger id stays clean", () => {
+  const r = runReal("β DECIDE, msg_id real000");
+  assert.strictEqual(r.scannedCitations, 1);
+  assert.strictEqual(r.hard.length + r.soft.length, 0);
+});
+
+for (const [label, text] of [
+  ["superscript one after the verdict token", "β DECIDE\u00b9 (msg_id fake123)"],
+  ["the same superscript as a character reference", "β DECIDE&#xB9; (msg_id fake123)"],
+  ["fullwidth low line after the verdict token", "β DECIDE\uff3f (msg_id fake123)"],
+  ["modifier letter before β", "\u1d43β DECIDE (msg_id fake123)"],
+  ["control: a non-folding character after the token", "β DECIDE\u00b1 (msg_id fake123)"],
+  ["a rejected longer token does not hide the shorter one", "β DECIDE\uff33X (msg_id fake123)"],
+]) {
+  t(`pre-fold boundary: ${label} -> scanned and HARD`, () => {
+    const r = runReal(text);
+    assert.strictEqual(r.scannedCitations, 1);
+    assert.ok(r.hard.some((h) => h.msg_id === "fake123"));
+  });
+}
+for (const text of ["β DECIDEX (msg_id fake123)", "β DECIDE&#x31; (msg_id fake123)", "alphabeta ruled", "β DECIDE_*X* (msg_id fake123)"]) {
+  t(`pre-fold boundary: '${text}' is glued to an ASCII word character -> not a citation`, () => {
+    assert.strictEqual(runReal(text).scannedCitations, 0);
+  });
+}
+t("a digit directly before the Greek β does not hide the citation -> scanned and HARD", () => {
+  const r = runReal("1β DECIDE (msg_id fake123)");
+  assert.strictEqual(r.scannedCitations, 1);
+  assert.strictEqual(r.hard.length, 1);
+  assert.strictEqual(r.hard[0].msg_id, "fake123");
+});
+for (const text of [
+  "2*beta ruled (msg_id fake123)",
+  "2&#42;beta ruled (msg_id fake123)",
+  "`v2`beta ruled (msg_id fake123)",
+  "**2**beta ruled (msg_id fake123)",
+  "2~beta ruled (msg_id fake123)",
+  "1.0beta ruled (msg_id fake123)",
+  "0beta ruled (msg_id fake123)",
+]) {
+  t(`a digit before the spelled-out name does not hide the citation: '${text}' -> scanned and HARD`, () => {
+    const r = runReal(text);
+    assert.ok(r.scannedCitations >= 1, "expected the citation to be scanned");
+    assert.ok(r.hard.some((h) => h.msg_id === "fake123"), "expected HARD naming fake123");
+  });
+}
+t("a citation word glued to the id after a digit: HARD on the complete id, plus one SOFT for the inner word", () => {
+  const r = runReal("β DECIDE, msg_id real000betaruled");
+  assert.deepStrictEqual(r.hard.map((h) => h.msg_id), ["real000betaruled"]);
+  assert.strictEqual(r.scannedCitations, 2);
+  assert.strictEqual(r.soft.length, 1);
+});
+t("an ASCII letter directly before the Greek β -> not a citation", () => {
+  assert.strictEqual(runReal("aβ DECIDE").scannedCitations, 0);
+});
+t("known gap: a folding character BETWEEN β and the verdict word is not scanned", () => {
+  const r = runReal("β¹DECIDE (msg_id fake123)");
+  assert.strictEqual(r.scannedCitations, 0);
+  assert.strictEqual(r.hard.length + r.soft.length, 0);
+});
+t("sweep: no code point that only FOLDS to an ASCII word character can hide a citation on either side", () => {
+  const started = Date.now();
+  const hidden = [];
+  let swept = 0;
+  for (let n = 0; n <= 0x10ffff; n++) {
+    if ((n >= 0xd800 && n <= 0xdfff) || n === 0x0a || n === 0x0d) continue;
+    const cp = String.fromCodePoint(n);
+    if (/^[A-Za-z0-9_]$/.test(cp) || !/[A-Za-z0-9_]/.test(cp.normalize("NFKD"))) continue;
+    swept++;
+    for (const [side, text] of [["after", "β DECIDE" + cp + " (msg_id fake123)"], ["before", cp + "β DECIDE (msg_id fake123)"]]) {
+      if (runReal(text).scannedCitations < 1) hidden.push(side + " U+" + n.toString(16).toUpperCase());
+    }
+  }
+  console.log(`        (${swept} code points swept in ${Date.now() - started} ms)`);
+  assert.ok(swept > 1000, `the sweep must cover the folding class, saw ${swept}`);
+  assert.strictEqual(hidden.length, 0, `${hidden.length} hidden, first: ${hidden.slice(0, 8).join(", ")}`);
+});
+
+for (const [name, x] of [
+  ["combining acute", "́"],
+  ["variation selector 16", "️"],
+  ["zero width joiner", "‍"],
+]) {
+  for (const [label, text, scanned, hard, soft = 0] of [
+    ["trailing a real id, it leaves the id unchanged", "β DECIDE (msg_id real000" + x + ")", 1, 0],
+    ["between a real id and a citation word, the id token continues", "β DECIDE, msg_id real000" + x + "betaruled", 2, 1, 1],
+    ["between a real id and digits, the id token continues", "β DECIDE (msg_id real000" + x + "123)", 1, 1],
+    ["between the verdict word and a letter, they read as one longer word", "β DECIDE" + x + "X (msg_id fake123)", 0, 0],
+    ["before a folding character, the citation is not hidden", "β DECIDE" + x + "¹ (msg_id fake123)", 1, 1],
+    ["before a space after the verdict word, the citation is not hidden", "β DECIDE" + x + " (msg_id fake123)", 1, 1],
+    ["after a letter that precedes β, there is no citation", "a" + x + "β DECIDE (msg_id fake123)", 0, 0],
+    ["after a modifier letter that precedes β, the citation is not hidden", "ᵃ" + x + "β DECIDE (msg_id fake123)", 1, 1],
+    ["after a digit that precedes the spelled-out name, the citation is not hidden", "0" + x + "beta ruled (msg_id fake123)", 1, 1],
+  ]) {
+    t(`two code points: ${name} ${label}`, () => {
+      const r = runReal(text);
+      assert.deepStrictEqual(
+        { scanned: r.scannedCitations, hard: r.hard.length, soft: r.soft.length },
+        { scanned, hard, soft },
+      );
+    });
+  }
+}
+
 console.log("");
 console.log(pass + "/" + (pass + fail) + " passed" + (fail ? " (" + fail + " FAILED)" : ""));
 process.exit(fail ? 1 : 0);

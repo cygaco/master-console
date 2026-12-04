@@ -1,0 +1,18 @@
+import { useCurrentFrame } from "remotion";
+import type { LineSceneInput } from "../inputs";
+import { SAFE_WIDTH, fitSize } from "../layout";
+import { pushIn, slideUp } from "../motion";
+import { Backdrop } from "./Backdrop";
+
+export const LineScene = ({ scene, duration }: { scene: LineSceneInput; duration: number }) => {
+  const frame = useCurrentFrame();
+  const size = fitSize(scene.text, { size: 88, weight: 600, maxWidth: SAFE_WIDTH * 0.85, maxLines: 3 });
+
+  return (
+    <Backdrop>
+      <div style={{ transform: pushIn(frame, duration, 0.03), width: "85%" }}>
+        <div style={{ ...slideUp(frame), fontSize: size, fontWeight: 600, lineHeight: 1.25 }}>{scene.text}</div>
+      </div>
+    </Backdrop>
+  );
+};

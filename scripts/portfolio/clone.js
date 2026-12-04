@@ -7,6 +7,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { spawnSync, execFileSync } = require("child_process");
 
+if (require.main === module) require("../sprint/project-root").requireProjectRoot("portfolio-clone");
 const PROJECT = resolveProjectRoot();
 
 function resolveProjectRoot() {

@@ -33,7 +33,8 @@ function loadLegacyRename() {
     loader = require("../open-source/partition-loader");
     renamePath = require("../open-source/rename-mc").renamePath;
   } catch (e) {
-    return { ...resolveLegacyRename({ partition: null, loadError: e.message }), renamePath: null };
+    const missing = e && e.code === "MODULE_NOT_FOUND";
+    return { ...resolveLegacyRename({ partition: null, loadError: missing ? "the rename tooling is framework source and not part of this install" : e.message }), renamePath: null };
   }
   if (typeof renamePath !== "function") {
     return { ...resolveLegacyRename({ partition: null, loadError: "the codemod exports no renamePath" }), renamePath: null };
@@ -99,10 +100,13 @@ function stripFragment(t) {
   return t.replace(/[#?].*$/, "");
 }
 
-function evaluate({ refs, allowlist, legacyRename }) {
+function evaluate({ refs, allowlist, legacyRename, installAbsent }) {
   const findings = [];
   const allowed = [];
   let allowedRenamed = 0;
+  let allowedInstallAbsent = 0;
+  const absentPrefixes = (installAbsent && installAbsent.pathPrefixes) || [];
+  const absentLiterals = new Set((installAbsent && installAbsent.literals) || []);
   const tolerance = legacyRename || { active: false, reason: "no legacy-rename tolerance supplied — tolerance OFF (fail closed)" };
   const prefixes = (allowlist && allowlist.pathPrefixes) || [];
   const literals = new Set((allowlist && allowlist.literals) || []);
@@ -121,6 +125,11 @@ function evaluate({ refs, allowlist, legacyRename }) {
     }
     if (allowedByPrefix) {
       allowed.push({ ...r, allowedBy: `prefix-allowlist (${allowedByPrefix})` });
+      continue;
+    }
+    if (candidates.some((c) => absentLiterals.has(c) || absentPrefixes.some((p) => c.startsWith(p)))) {
+      allowed.push({ ...r, installAbsent: true, allowedBy: "install-absent (framework source only)" });
+      allowedInstallAbsent += 1;
       continue;
     }
     if (r.legacyCounterpart && r.legacyCounterpartExists && tolerance.active) {
@@ -144,7 +153,7 @@ function evaluate({ refs, allowlist, legacyRename }) {
       message: `${r.file}:${r.line} cites '${r.target}' which does not resolve on disk (relative to repo root or the doc's dir). The path likely moved/renamed and this prose drifted. Repoint it, or — if the ref is legitimately absent (ephemeral/design/illustrative) — add it to doc-ref-integrity.allowlist.json or mark the line with ${IGNORE_MARK}.${legacyNote}`,
     });
   }
-  return { findings, allowed, allowedRenamed };
+  return { findings, allowed, allowedRenamed, allowedInstallAbsent };
 }
 
 function collectMd(absStart, relStart, out) {
@@ -232,12 +241,35 @@ function refExists(relFile, target) {
 }
 
 function loadAllowlist() {
-  if (!fs.existsSync(ALLOWLIST_FILE)) return { pathPrefixes: [], literals: [] };
+  if (!fs.existsSync(ALLOWLIST_FILE)) return { pathPrefixes: [], literals: [], installAbsent: { pathPrefixes: [], literals: [] } };
   const raw = JSON.parse(fs.readFileSync(ALLOWLIST_FILE, "utf8").replace(/^﻿/, ""));
+  const ia = raw.installAbsent && typeof raw.installAbsent === "object" ? raw.installAbsent : {};
   return {
     pathPrefixes: Array.isArray(raw.pathPrefixes) ? raw.pathPrefixes.map(norm) : [],
     literals: Array.isArray(raw.literals) ? raw.literals.map(norm) : [],
+    installAbsent: {
+      pathPrefixes: Array.isArray(ia.pathPrefixes) ? ia.pathPrefixes.map(norm) : [],
+      literals: Array.isArray(ia.literals) ? ia.literals.map(norm) : [],
+    },
   };
+}
+
+function isInstalledProduct() {
+  const names = mcEnv.envNames("REPO_ROLE");
+  const saved = {};
+  for (const n of [names.current, names.legacy]) {
+    saved[n] = process.env[n];
+    delete process.env[n];
+  }
+  try {
+    const { resolveRepoRole } = require("../mc/repo-role");
+    const res = resolveRepoRole({ root: ROOT });
+    return res.role === "consumer" && !/^(env|arg):/.test(String(res.source));
+  } catch {
+    return false;
+  } finally {
+    for (const n of Object.keys(saved)) if (saved[n] !== undefined) process.env[n] = saved[n];
+  }
 }
 
 function run() {
@@ -271,14 +303,21 @@ function run() {
   }
 
   const legacyRename = { active: legacy.active, surface: legacy.surface, expires: legacy.expires, reason: legacy.reason };
-  const { findings, allowed, allowedRenamed } = evaluate({ refs, allowlist, legacyRename });
+  const installed = isInstalledProduct();
+  const { findings, allowed, allowedRenamed, allowedInstallAbsent } = evaluate({
+    refs,
+    allowlist,
+    legacyRename,
+    installAbsent: installed ? allowlist.installAbsent : null,
+  });
 
   notes.push(
-    `${files.length} canon doc(s) · ${refs.length} repo-path ref(s) · ${findings.length} broken · ${allowed.length - allowedRenamed} allowed-absent · ${allowedRenamed} allowed-renamed`,
+    `${files.length} canon doc(s) · ${refs.length} repo-path ref(s) · ${findings.length} broken · ${allowed.length - allowedRenamed - allowedInstallAbsent} allowed-absent · ${allowedRenamed} allowed-renamed`,
   );
+  if (installed) notes.push(`${allowedInstallAbsent} refs to framework files an install does not carry`);
   notes.push(`legacy-rename tolerance ${legacyRename.active ? "ON" : "OFF"}: ${legacyRename.reason}`);
   const problems = findings.map((f) => f.message);
-  return { ok: findings.length === 0, fatal: false, problems, notes, findings, allowed, allowedRenamed, legacyRename };
+  return { ok: findings.length === 0, fatal: false, problems, notes, findings, allowed, allowedRenamed, allowedInstallAbsent, legacyRename, installed };
 }
 
 function main() {
@@ -325,6 +364,7 @@ module.exports = {
   refExists,
   scanFiles,
   loadAllowlist,
+  isInstalledProduct,
   isExternalOrAnchor,
   resolveLegacyRename,
   loadLegacyRename,

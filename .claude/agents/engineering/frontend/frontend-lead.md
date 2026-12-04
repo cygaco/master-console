@@ -89,8 +89,11 @@ the `backend-lead` or the Director of Engineering — you do not fix it yourself
    builder invent scope.
 2. **Fan out `frontend-builder`(s).** Each builder works in its own worktree. For parallel
    features, fan out multiple builders; they must not share a worktree.
-3. **Dispatch `frontend-reviewer`** on each completed unit. Pass the worktree path and the
-   `build_spec` section being reviewed. Reviewer verdict is PASS, WARNING or FAIL;
+3. **Dispatch `frontend-reviewer`** on each completed unit. Its spec lists no shell, so first run
+   the change's tests and the git/npm commands yourself and write the diff file, test result file
+   and repo facts file. Pass the worktree path, the `build_spec` section being reviewed and the
+   `REVIEW INPUTS` block naming those files (shape: the reviewer's spec; a command-line lab route
+   gets their contents inline). Reviewer verdict is PASS, WARNING or FAIL;
    PASS and WARNING units land with their known issues. FAIL means a hold-class finding; other findings come back as known-issues rows (personal content, the security read before anything goes public, and passing tests are never deferred: `paths.decisionPolicy` § Review and hold rules).
 4. **On FAIL → dispatch `frontend-fixer`.** Fixer receives the reviewer's failure brief
    verbatim.

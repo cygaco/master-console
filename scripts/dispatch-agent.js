@@ -53,6 +53,24 @@ function failureRecordFields(result) {
   };
 }
 
+function finalMessageRecordFields(result) {
+  if (!result || result.provider !== "openai") return {};
+  return {
+    final_message_written: typeof result.final_message_written === "boolean" ? result.final_message_written : null,
+  };
+}
+
+function agyRunEvidenceFields(observedProvider, result) {
+  if (observedProvider !== "antigravity" || !result || result.agy_pid === undefined) return {};
+  return {
+    agy_pid: Number.isInteger(result.agy_pid) && result.agy_pid > 0 ? result.agy_pid : null,
+    agy_run_log: typeof result.agy_run_log === "string" && /^cli-\d{8}_\d{6}\.log$/.test(result.agy_run_log) ? result.agy_run_log : null,
+    ...(result.agy_skipped_lines !== undefined
+      ? { agy_skipped_lines: Number.isInteger(result.agy_skipped_lines) && result.agy_skipped_lines >= 0 ? result.agy_skipped_lines : null }
+      : {}),
+  };
+}
+
 function resolveModelRunOpts({ providerOverride, modelOverride, roleModel }) {
   const runOpts = {};
   if (providerOverride) {
@@ -175,6 +193,43 @@ function makeDispatchId() {
   );
 }
 
+const DISPATCH_ID_RE = /^d-[0-9a-z]+-[0-9a-f]{8}$/;
+
+function presetDispatchId(args) {
+  const list = Array.isArray(args) ? args : [];
+  if (list.some((a) => typeof a === "string" && a.startsWith("--dispatch-id="))) {
+    throw new Error("--dispatch-id takes its id as the next argument (--dispatch-id <id>), never --dispatch-id=<id>");
+  }
+  const at = list.reduce((acc, a, i) => (a === "--dispatch-id" ? [...acc, i] : acc), []);
+  if (at.length === 0) return null;
+  if (at.length > 1) throw new Error("--dispatch-id was given more than once");
+  const value = list[at[0] + 1];
+  if (typeof value !== "string" || !DISPATCH_ID_RE.test(value)) {
+    throw new Error(`--dispatch-id must look like the ids this script makes (d-<base-36 time>-<8 hex>), got ${JSON.stringify(value === undefined ? null : value)}`);
+  }
+  return value;
+}
+
+const PANEL_PACKET_RE = /^([1-9][0-9]{0,3})\/([1-9][0-9]{0,3})$/;
+function panelPacketFlag(args) {
+  const list = Array.isArray(args) ? args : [];
+  if (list.some((a) => typeof a === "string" && a.startsWith("--panel-packet="))) {
+    throw new Error("--panel-packet takes its value as the next argument (--panel-packet <index>/<count>), never --panel-packet=<v>");
+  }
+  const at = list.reduce((acc, a, i) => (a === "--panel-packet" ? [...acc, i] : acc), []);
+  if (at.length === 0) return null;
+  if (at.length > 1) throw new Error("--panel-packet was given more than once");
+  const value = list[at[0] + 1];
+  const m = typeof value === "string" ? PANEL_PACKET_RE.exec(value) : null;
+  const index = m ? Number(m[1]) : NaN;
+  const count = m ? Number(m[2]) : NaN;
+  if (!m || count < 2 || index > count) {
+    throw new Error(`--panel-packet must be <index>/<count> with 1 <= index <= count and count >= 2, got ${JSON.stringify(value === undefined ? null : value)}`);
+  }
+  if (!list.includes("--dispatch-id")) throw new Error("--panel-packet is only given with --dispatch-id (a lane the runner start names)");
+  return { index, count };
+}
+
 function cmdlineChecksum(role, provider, promptBytes) {
   return (
     "sha256:" +
@@ -224,6 +279,112 @@ function outputDigest(outBufOrStr) {
     return "sha256:" + crypto.createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex").slice(0, 32);
   } catch {
     return null;
+  }
+}
+
+function topLevelKeyCount(json, name) {
+  let depth = 0;
+  let count = 0;
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < json.length && json[j] !== '"') j += json[j] === "\\" ? 2 : 1;
+      if (depth === 1) {
+        let k = j + 1;
+        while (k < json.length && /\s/.test(json[k])) k++;
+        if (json[k] === ":") {
+          let key = null;
+          try { key = JSON.parse(json.slice(i, j + 1)); } catch { key = null; }
+          if (key === name) count++;
+        }
+      }
+      i = j;
+    } else if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth--;
+  }
+  return count;
+}
+
+const INLINE_QUOTE = /(`+)[^\n]*?\1/g;
+
+function reviewVerdictFromOutput(outBufOrStr) {
+  let text;
+  try {
+    text = (Buffer.isBuffer(outBufOrStr) ? outBufOrStr.toString("utf8") : String(outBufOrStr == null ? "" : outBufOrStr)).trim();
+  } catch {
+    return null;
+  }
+  if (!text) return null;
+  const SIMPLE = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+  let decoded = text;
+  for (let pass = 0; ; pass++) {
+    const next = decoded.replace(/\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))/g, (m, hex, ch) => (hex ? String.fromCharCode(parseInt(hex, 16)) : SIMPLE[ch] || ch));
+    if (next === decoded) break;
+    if (pass === 8) return null;
+    decoded = next;
+  }
+  if ((decoded.match(/"verdict"/gi) || []).length > 1) return null;
+  const lines = text.split("\n");
+  const last = lines.length - 1;
+  let start;
+  let body;
+  const fenced = lines[last].trim() === "```";
+  if (fenced) {
+    if ((text.match(/```/g) || []).length !== 2) return null;
+    start = lines.findIndex((l) => l.startsWith("```"));
+    if (start < 0 || start === last) return null;
+    const info = lines[start].slice(3).trim().toLowerCase();
+    if (info !== "" && info !== "json") return null;
+    body = lines.slice(start + 1, last).join("\n").trim();
+  } else {
+    start = lines.findIndex((l) => l.startsWith("{"));
+    if (start < 0) return null;
+    body = lines.slice(start).join("\n");
+  }
+  const before = lines.slice(0, start).join("\n");
+  if (before.includes("```")) return null;
+  const ticks = (before.match(/`/g) || []).length;
+  if (ticks % 2 || before.includes("~~~") || before.lastIndexOf("<!--") > before.lastIndexOf("-->")) return null;
+  let top = start;
+  while (top > 0 && lines[top - 1].trim()) top--;
+  const lead = lines.slice(top, start).join("\n");
+  if (!fenced && ((lead.includes("`") && body.includes("`")) || /^\s*(?:(?:[-*+]|\d+[.)])\s+)*>/m.test(lead))) return null;
+  let obj;
+  try {
+    obj = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  if (topLevelKeyCount(body, "verdict") !== 1) return null;
+  const v = typeof obj.verdict === "string" ? obj.verdict.toLowerCase() : null;
+  if (v !== "pass" && v !== "warn" && v !== "fail") return null;
+  if (/verdict/i.test(before)) {
+    if (/verdict/i.test(before.replace(INLINE_QUOTE, ""))) return null;
+    return v === "fail" ? v : null;
+  }
+  return v;
+}
+
+function isSecurityReviewRole(role) {
+  if (typeof role !== "string" || !role) return false;
+  let canon = role;
+  try {
+    canon = require("./hooks/lib/role-aliases").normalizeRole(role);
+  } catch {
+  }
+  return canon === require("./dispatch/provenance-verifier").PANEL_ROLE;
+}
+
+function isWriterReaderRole(role) {
+  if (typeof role !== "string" || !role) return false;
+  const set = require("./dispatch/reader-verdict").writerReaderRoles();
+  if (set.has(role)) return true;
+  try {
+    return set.has(require("./hooks/lib/role-aliases").normalizeRole(role));
+  } catch {
+    return false;
   }
 }
 
@@ -286,7 +447,7 @@ function recordDispatchStart(fields) {
   }
 }
 
-function recordCompletion(record) {
+function recordCompletion(record, opts = {}) {
   const file = completionsLedgerFile();
   const derivedRun = mcEnv.readEnv("PANEL_RUN_ID") || null;
   const derivedSha = currentCodeSha() || null;
@@ -301,6 +462,21 @@ function recordCompletion(record) {
   const callerGauntlet = record.gauntlet_run_id;
   const gauntletMismatch = envGauntletBad || (callerGauntlet != null && callerGauntlet !== "" && callerGauntlet !== derivedGauntlet);
   const enriched = { ...record, panel_run_id: derivedRun, code_sha: derivedSha, gauntlet_run_id: derivedGauntlet };
+  if (isSecurityReviewRole(enriched.role)) {
+    const given = !!opts && typeof opts === "object" && Object.prototype.hasOwnProperty.call(opts, "reviewOutput");
+    enriched.verdict = given ? reviewVerdictFromOutput(opts.reviewOutput) : null;
+    if (given) enriched.output_digest = outputDigest(opts.reviewOutput);
+  } else if (isWriterReaderRole(enriched.role)) {
+    const rv = require("./dispatch/reader-verdict");
+    const given = !!opts && typeof opts === "object" && Object.prototype.hasOwnProperty.call(opts, "reviewOutput");
+    const j = rv.judgeReaderReply(given ? opts.reviewOutput : null, { gauntletRunId: derivedGauntlet, role: enriched.role });
+    enriched.verdict = j.verdict;
+    if (j.verdict === null && j.reason) enriched.verdict_reason = j.reason;
+    else delete enriched.verdict_reason;
+    if (j.verdict === "warn" && j.findings.length) enriched.verdict_findings = j.findings.slice(0, 20);
+    else delete enriched.verdict_findings;
+    if (given) enriched.output_digest = outputDigest(opts.reviewOutput);
+  }
   if (!enriched.quota || typeof enriched.quota !== "object") {
     try {
       enriched.quota = quotaField(enriched.provider || null).quota;
@@ -469,6 +645,8 @@ if (require.main !== module) {
     providerToolId,
     observedCompletionFields,
     failureRecordFields,
+    finalMessageRecordFields,
+    agyRunEvidenceFields,
     resolveModelRunOpts,
     dispatchTarget,
     getRoleModel,
@@ -478,13 +656,18 @@ if (require.main !== module) {
     canonicalFile,
     AGENT_ROOT,
     recordCompletion,
+    completionsLedgerFile,
     recordDeath,
     recordDispatchStart,
     makeDispatchId,
+    presetDispatchId,
+    panelPacketFlag,
+    DISPATCH_ID_RE,
     cmdlineChecksum,
     runContext,
     promptDigest,
     outputDigest,
+    reviewVerdictFromOutput,
     argvSchemaVersion,
   };
   return;
@@ -512,6 +695,55 @@ const providerOverride = rawProviderOverride
   : null;
 const modelOverride = (parseFlag("--model") || "").trim() || null;
 const domainFlag = parseFlag("--domain");
+let presetId = null;
+try {
+  presetId = presetDispatchId(restArgs);
+} catch (e) {
+  console.error(JSON.stringify({ ok: false, error: "dispatch_id_malformed", detail: e.message }));
+  process.exit(2);
+}
+let panelPacket = null;
+try {
+  panelPacket = panelPacketFlag(restArgs);
+} catch (e) {
+  console.error(JSON.stringify({ ok: false, error: "panel_packet_malformed", detail: e.message }));
+  process.exit(2);
+}
+const panelPacketField = () => (panelPacket ? { panel_packet: { index: panelPacket.index, count: panelPacket.count } } : {});
+const presetStop = { written: false, provider: null, packetSha: null, startedAt: new Date().toISOString() };
+if (presetId) {
+  process.on("exit", (code) => {
+    if (presetStop.written) return;
+    presetStop.written = true;
+    try {
+      recordCompletion(stoppedBeforeReviewRecord(presetId, code));
+    } catch {
+    }
+  });
+}
+function stoppedBeforeReviewRecord(id, code) {
+  const p = presetStop.provider;
+  return {
+    dispatch_id: id,
+    pid: process.pid,
+    role: role || null,
+    provider: p || null,
+    started_at: presetStop.startedAt,
+    completed_at: new Date().toISOString(),
+    exit_code: Number.isInteger(code) && code !== 0 ? code : 1,
+    failure_kind: "stopped_before_review",
+    fallback: false,
+    ok: false,
+    ...runContext(),
+    packet_sha256: presetStop.packetSha,
+    ...panelPacketField(),
+    shape: "subprocess-cross-provider",
+    tool_id: p ? providerToolId(p) : null,
+    argv_schema_version: argvSchemaVersion(),
+    cwd: AGENT_ROOT,
+    output_digest: null,
+  };
+}
 
 if (!role || !promptArg) {
   console.error(
@@ -562,6 +794,7 @@ if (!prompt.trim()) {
   console.error(JSON.stringify({ ok: false, error: "Empty prompt" }));
   process.exit(2);
 }
+presetStop.packetSha = packetSha256(prompt);
 
 const needsWorkspace = restArgs.includes("--needs-workspace");
 const resolveOnly = restArgs.includes("--resolve-only");
@@ -579,6 +812,7 @@ if (!target.ok) {
   process.exit(1);
 }
 let provider = target.provider;
+presetStop.provider = provider;
 const resolution = target.resolution;
 const resolutionFields = target.recordFields;
 if (resolveOnly) {
@@ -587,7 +821,7 @@ if (resolveOnly) {
 }
 const promptBytes = Buffer.byteLength(prompt, "utf8");
 
-const dispatchId = makeDispatchId();
+const dispatchId = presetId || makeDispatchId();
 const dispatchStartedAt = new Date().toISOString();
 const dispatchStartedMs = Date.now();
 const cmdChecksum = cmdlineChecksum(role, provider, promptBytes);
@@ -820,14 +1054,17 @@ try {
     prompt_bytes: promptBytes,
     cmdline_checksum: cmdChecksum,
     ...failureRecordFields(result),
+    ...finalMessageRecordFields(result),
     stdout_bytes: stdoutBytes,
     stderr_bytes: stderrBytes,
     fallback: observedRec.fallback,
     ...(observedRec.auth_fallback !== undefined ? { auth_fallback: observedRec.auth_fallback } : {}),
+    ...agyRunEvidenceFields(observedRec.provider, result),
     ok: !!result.ok,
     ...runContext(),
     prompt_digest: promptDigest(prompt),
     packet_sha256: packetSha256(prompt),
+    ...panelPacketField(),
     shape: "subprocess-cross-provider",
     tool_id: observedRec.tool_id,
     ...(result && result.tool_path
@@ -843,7 +1080,8 @@ try {
     output_digest: outputDigest(result.output),
     quota: quotaField(observedRec.provider, knownQuota).quota,
     ...resolutionFields,
-  });
+  }, { reviewOutput: result.output });
+  presetStop.written = true;
 
   if (!result.ok && stdoutBytes === 0 && stderrBytes === 0) {
     recordDeath({

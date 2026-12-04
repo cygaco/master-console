@@ -22,7 +22,11 @@ Also invoked by `/mode:<solo|adhoc|oneshot>` when `--turbo` is passed; see those
 The skill is a thin wrapper around `scripts/turbo/apply.js`. The apply script
 snapshots `.claude/settings.json`, additively merges curated `permissions.allow`
 entries by scope, writes a runtime state file with a TTL, and prints status.
-It grants no push: it checks (read-only) whether the operator's user settings
+It grants no push, publish or deploy permission. The walk-away mode asks one question at
+switch-on (`node scripts/turbo/walkaway.js propose` prints the screen); you answer `OK <N>`, `OK <N> without <i>` or `none`. A named step is an exact command: it is taken only exactly as written, alone, from the folder shown, and only while what it reaches is unchanged. A step you did not name is not allowed. The guard refuses the forms it
+recognises and reports them at the end, each with its exact line, a very long one cut after 4,000 characters (`node scripts/turbo/walkaway.js report`); the rest rests on the run's instructions. A branch push the screen does not name is not allowed while the mode is on; the guard refuses the forms it recognises, and a refused push never stalls the run. Forced pushes,
+deletes on a remote, spend, sign-ups and anything new and public are never taken, named or not; the guard refuses the forms it recognises. It does not see the PowerShell tool, other agent sessions the run starts, preview deploys, npm run scripts or commands it does not know (the full list is in `/session:turbo`);
+the walk-away list ends at `--off`, a new session or 24 hours, and a switch-off is recorded for the report, on a best-effort basis. It checks (read-only) whether the operator's user settings
 trust this repository and, if not, prints `node scripts/operator/trust-my-repos.js`
 for the operator to run — a dry run by default; `--write` applies it (see `/session:turbo`).
 Pair with the registered `scripts/hooks/authorization-gate.js` PreToolUse hook
@@ -39,7 +43,7 @@ authorization while it is active.
 - `--scope all` — every scope except those in the safety floor.
 - `--ttl <duration>` — e.g. `30m`, `60m`, `2h`. Default: `60m`.
 - `--reason "<text>"` — operator-readable reason logged with the authorization.
-- `--off` — restores `.claude/settings.json` from the pre-`/turbo` snapshot and deletes the runtime authorization file.
+- `--off` — restores `.claude/settings.json` from the pre-`/turbo` snapshot, deletes the runtime authorization file and removes the walk-away list; the switch-off is recorded for the closing report.
 - `--status` — prints active scopes, TTL remaining, snapshot path, bypass counter.
 
 ## Scope vocabulary
@@ -60,8 +64,9 @@ authorization while it is active.
 - API spend ≥ 5 USD per session
 - Beta consultation `ESCALATE` returns
 - Delete tracked uncommitted user work
+- A step that starts or raises a charge, or whose cost cannot be told, and any destructive migration (an ordinary deploy of a host project already linked in this folder, with no change of plan and no new resource, is allowed only when named at switch-on, and nothing asks the host whether that project or its plan still exists; a fly or wrangler deploy cannot be named)
 
-Enforced at write time in `apply.js` and again in `authorization-gate.js`.
+The permission layer's floor is enforced in `scripts/turbo/apply.js` and `scripts/hooks/authorization-gate.js`. The walk-away refusals are in `scripts/turbo/walkaway.js`, called by the Bash guard `scripts/hooks/merge-guard.js`. The named list is written by the prompt hook `scripts/hooks/plain-prompt.js` from the person's typed answer; a shell command that calls the hook's code is not stopped.
 
 ## Procedure
 

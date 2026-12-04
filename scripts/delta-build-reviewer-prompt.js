@@ -1,16 +1,74 @@
 #!/usr/bin/env node
+const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { readOneshotStore } = require("./hooks/lib/oneshot-store");
+const { reviewInputsText } = require("./dispatch/review-inputs");
 
 const PROJ = path.join(__dirname, "..");
 const [role, feature, worktreePath, outputFile] = process.argv.slice(2);
 
-if (!role || !feature || !worktreePath || !outputFile) {
+function usage(problem) {
+  if (problem) console.error(problem);
   console.error(
-    "Usage: node delta-build-reviewer-prompt.js <role> <feature> <worktree-path> <output-file>",
+    "Usage: node delta-build-reviewer-prompt.js <role> <feature> <worktree-path> <output-file> [--diff-file <file>] [--test-result-file <file>] [--repo-facts-file <file>]",
   );
   process.exit(1);
+}
+
+if (!role || !feature || !worktreePath || !outputFile) usage();
+
+const INPUT_FLAGS = {
+  "--diff-file": "diff",
+  "--test-result-file": "tests",
+  "--repo-facts-file": "facts",
+};
+const inputFiles = {};
+const extra = process.argv.slice(6);
+for (let i = 0; i < extra.length; i++) {
+  const key = INPUT_FLAGS[extra[i]];
+  if (!key) continue;
+  const value = extra[i + 1];
+  if (!value || value.startsWith("--")) usage(extra[i] + " needs a file");
+  inputFiles[key] = path.resolve(value);
+  i++;
+}
+
+function checkoutFact(args) {
+  try {
+    return execFileSync("git", ["-C", worktreePath, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 60000,
+      windowsHide: true,
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function reviewInputsSection() {
+  if (!Object.keys(inputFiles).length) return "";
+  const inline = {};
+  for (const [key, file] of Object.entries(inputFiles)) {
+    try {
+      inline[key] = fs.readFileSync(file, "utf8");
+    } catch (e) {
+      console.error("Cannot read " + file + " (" + (e.code || e.message) + ")");
+      process.exit(1);
+    }
+  }
+  const branch = checkoutFact(["rev-parse", "--abbrev-ref", "HEAD"]);
+  return reviewInputsText({
+    root: path.resolve(worktreePath),
+    branch: branch === "HEAD" ? "detached" : branch,
+    head: checkoutFact(["rev-parse", "HEAD"]),
+    base: "none",
+    diffFile: inputFiles.diff,
+    testFile: inputFiles.tests,
+    factsFile: inputFiles.facts,
+    inline,
+  });
 }
 
 const store = readOneshotStore();
@@ -228,6 +286,8 @@ ${builtFileContents}`;
   console.error("Unknown role: " + role);
   process.exit(1);
 }
+
+prompt += reviewInputsSection();
 
 fs.writeFileSync(outputFile, prompt, "utf8");
 console.log(

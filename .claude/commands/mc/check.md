@@ -10,7 +10,7 @@ Compare your project's MC installation against the latest version in the MC repo
 
 ### Step 1: Find MC repo
 
-Read `manifest.mc.source` — the repo URL configured at install time. Check for a local clone at `../MC/`. If not found, tell the user to `git clone {manifest.mc.source} ../MC` first.
+Read `manifest.mc.source` — the repo URL configured at install time. Check for a local clone at `../master-console/` (then `../MC/`, then `../mc/`). If not found, tell the user to `git clone {manifest.mc.source} ../master-console` first.
 
 ### Step 2: Compare files
 
@@ -18,12 +18,12 @@ For each category, compare your project's files against MC:
 
 | Category | Your project | MC repo | What to compare |
 |----------|-------------|-------------|-----------------|
-| Agents | `.claude/agents/` | `../MC/.claude/agents/` | File list + content diff |
-| Skills | `.claude/commands/` | `../MC/.claude/commands/` | File list + content diff |
-| Hooks | `scripts/hooks/` | `../MC/scripts/hooks/` | File list + content diff |
-| Reference | `.claude/project/reference/` | `../MC/.claude/project/reference/` | File list |
-| CLAUDE.md | `./CLAUDE.md` | `../MC/CLAUDE.md` | Content diff |
-| AGENTS.md | `./AGENTS.md` | `../MC/AGENTS.md` | Content diff |
+| Agents | `.claude/agents/` | `../master-console/.claude/agents/` | File list + content diff |
+| Skills | `.claude/commands/` | `../master-console/.claude/commands/` | File list + content diff |
+| Hooks | `scripts/hooks/` | `../master-console/scripts/hooks/` | File list + content diff |
+| Reference | `.claude/project/reference/` | `../master-console/.claude/project/reference/` | File list |
+| CLAUDE.md | `./CLAUDE.md` | `../master-console/CLAUDE.md` | Content diff |
+| AGENTS.md | `./AGENTS.md` | `../master-console/AGENTS.md` | Content diff |
 
 ### Step 3: Classify each file
 

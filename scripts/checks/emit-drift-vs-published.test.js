@@ -8,20 +8,15 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 
 const ENFORCER = path.join(__dirname, "emit-drift-vs-published.js");
-const GENERATOR = path.join(__dirname, "..", "public-repo", "generate.js");
-const STRIP = path.join(__dirname, "..", "public-repo", "comment-strip.js");
 const lib = require("./emit-drift-vs-published.js");
 const CONFIG_REL = "scripts/public-repo/emit-drift.json";
-const HAS_GEN = fs.existsSync(GENERATOR) && fs.existsSync(STRIP);
-const NO_GEN = HAS_GEN ? false : "scripts/public-repo/generate.js is absent (shipped copy)";
 
 const cleanup = [];
 process.on("exit", () => { for (const d of cleanup) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { } } });
 
-const GENV = Object.assign({}, process.env, {
+const GENV = Object.assign(Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))), {
   GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid",
 });
-for (const k of Object.keys(GENV)) if (/^GIT_(DIR|INDEX_FILE|WORK_TREE)$/.test(k)) delete GENV[k];
 function git(dir, ...args) {
   const r = spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "-C", dir, ...args], { env: GENV, encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
@@ -181,6 +176,16 @@ test("F11a source mode with neither generator nor config at the ref is SKIP exit
   assert.strictEqual(j.json.skipped, true);
 });
 
+test("source mode in a tree without the generator file prints the named SKIP and exits 0", () => {
+  const tree = mkRepo({ "scripts/checks/emit-drift-vs-published.js": fs.readFileSync(ENFORCER) });
+  assert.strictEqual(fs.existsSync(path.join(tree.dir, "scripts", "public-repo", "generate.js")), false);
+  const copy = path.join(tree.dir, "scripts", "checks", "emit-drift-vs-published.js");
+  const r = spawnSync(process.execPath, [copy, "--source", tree.dir, "--ref", "HEAD"], { encoding: "utf8", cwd: tree.dir, env: GENV });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.strictEqual(r.stdout.trimEnd(), "SKIP: publisher source only (no generator here)");
+  assert.doesNotMatch(r.stdout + r.stderr, /Cannot find module|MODULE_NOT_FOUND|cannot be loaded/);
+});
+
 test("F11b generator present but no config at the ref exits 2", () => {
   const src = mkRepo({ "scripts/public-repo/generate.js": "// stub\n" });
   assert.strictEqual(run(["--source", src.dir]).code, 2);
@@ -212,76 +217,13 @@ test("F14 structural guard: only the enforcer, its test and docs name the config
   const hits = ls.stdout.split(/\r?\n/).filter(Boolean);
   assert.ok(hits.includes("scripts/checks/emit-drift-vs-published.js"), "the scan must find the enforcer itself");
   const FIXTURE_WRITERS = ["scripts/checks/emit-drift-wire.test.js", "tests/public-repo/release-evidence.test.js", "tests/public-repo/cr4.test.js",
-    "tests/public-repo/evidence-r1fix.test.js", "tests/public-repo/evidence-r2fix.test.js"];
+    "tests/public-repo/evidence-r1fix.test.js", "tests/public-repo/evidence-r2fix.test.js",
+    "tests/public-repo/emit-drift-source.test.js"];
   const DISPLAY_READERS = ["scripts/public-repo/release-evidence.js"];
   const allowed = (p) => p === "scripts/checks/emit-drift-vs-published.js" || p === "scripts/checks/emit-drift-vs-published.test.js" ||
     FIXTURE_WRITERS.includes(p) || DISPLAY_READERS.includes(p) || /\.md$/.test(p) || /(^|\/)(framework-manifest|framework-installed|MANIFEST)\.json$/.test(p);
   const extra = hits.filter((p) => !allowed(p));
   assert.deepStrictEqual(extra, [], `unexpected readers of the exceptions config: ${extra.join(", ")}`);
-});
-
-const ROOT = path.join(__dirname, "..", "..");
-function realGeneratorFiles() {
-  const out = {};
-  const queue = [GENERATOR];
-  while (queue.length) {
-    const abs = path.resolve(queue.shift());
-    const rel = path.relative(ROOT, abs).split(path.sep).join("/");
-    if (out[rel]) continue;
-    const bytes = fs.readFileSync(abs);
-    out[rel] = bytes;
-    const re = /require\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g;
-    let m;
-    while ((m = re.exec(bytes.toString("utf8")))) {
-      const base = path.resolve(path.dirname(abs), m[1]);
-      const hit = [base, base + ".js", path.join(base, "index.js")].find((c) => { try { return fs.statSync(c).isFile(); } catch (_) { return false; } });
-      if (hit) queue.push(hit);
-    }
-  }
-  return out;
-}
-function sourceFixture({ readme, allow, docs }) {
-  const files = {
-    ...(HAS_GEN ? realGeneratorFiles() : { "scripts/public-repo/generate.js": "// stub\n" }),
-    "scripts/public-repo/comment-strip.js": fs.existsSync(STRIP) ? fs.readFileSync(STRIP) : "",
-    "scripts/public-repo/policy.json": JSON.stringify({ schema: "mc/public-repo-policy/v1", exclude: [], seeds: {} }),
-    "scripts/public-repo/allowlist.txt": "# header\n" + allow.join("\n") + "\n",
-    [CONFIG_REL]: cfgJson([]),
-    "README.md": readme,
-  };
-  for (const [p, c] of Object.entries(docs || {})) files[p] = c;
-  return mkRepo(files);
-}
-const CI_KEYS = (wf) => ["ci/no-personal-content.js", "ci/public-allowlist.txt", "ci/seeds.json", "ci/narrative-allowlist.json", wf, "ci/GENERATED"];
-const ciAllowText = (paths, wf) => "# Public allowlist: every path that may exist in this repository (exact, one per line).\n" + [...paths, ...CI_KEYS(wf)].sort().join("\n") + "\n";
-
-test("F15 source mode: a published side equal to the would-emit view exits 0", { skip: NO_GEN }, () => {
-  const allow = ["README.md", "docs/pic.png"];
-  const src = sourceFixture({ readme: "# Product\nline one\n", allow, docs: { "docs/pic.png": PNG } });
-  const pub = mkRepo({ "README.md": "# Product\nline one\n", "ci/public-allowlist.txt": ciAllowText(allow, "ci/workflows/no-personal-content.yml"), "docs/pic.png": PNG });
-  const r = run(["--source", src.dir, "--ref", "HEAD", "--published-dir", pub.dir, "--published-ref", "HEAD", "--json"]);
-  assert.strictEqual(r.code, 0, r.out + r.err);
-  assert.strictEqual(r.json.ok, true);
-  const dropped = run(["--source", src.dir, "--ref", "HEAD", "--published-dir", mkRepo({ "README.md": "# Product\nline one\nline gone\n", "ci/public-allowlist.txt": ciAllowText(allow, "ci/workflows/no-personal-content.yml"), "docs/pic.png": PNG }).dir, "--published-ref", "HEAD", "--json"]);
-  assert.strictEqual(dropped.code, 1);
-});
-
-test("F16 source mode: an activated published side does not false-RED (wfKey derives from the published tree)", { skip: NO_GEN }, () => {
-  const allow = ["README.md"];
-  const src = sourceFixture({ readme: "# Product\nline one\n", allow });
-  const activated = mkRepo({ "README.md": "# Product\nline one\n", "ci/public-allowlist.txt": ciAllowText(allow, ".github/workflows/no-personal-content.yml"), ".github/workflows/no-personal-content.yml": "name: x\n" });
-  const r = run(["--source", src.dir, "--ref", "HEAD", "--published-dir", activated.dir, "--published-ref", "HEAD", "--json"]);
-  assert.strictEqual(r.code, 0, r.out + r.err);
-});
-
-test("F16b source mode: emitSurface refuses a surface path that a later transform touches (exit 2)", { skip: NO_GEN }, () => {
-  const src = sourceFixture({ readme: "# Product\n", allow: ["README.md", "scripts/tool.js"], docs: { "scripts/tool.js": "// c\nvar a = 1;\n" } });
-  const gen = require(GENERATOR);
-  assert.doesNotThrow(() => gen.emitSurface(src.dir, "HEAD", { wfKey: gen.CI_WORKFLOW }));
-  const scoped = sourceFixture({ readme: "# Product\n", allow: ["README.md", "docs/helper.js"], docs: { "docs/helper.js": "// c\nvar a = 1;\n" } });
-  assert.throws(() => gen.emitSurface(scoped.dir, "HEAD", { wfKey: gen.CI_WORKFLOW }), /cannot model docs\/helper\.js/);
-  const pub = mkRepo(baseFiles());
-  assert.strictEqual(run(["--source", scoped.dir, "--published-dir", pub.dir, "--published-ref", "HEAD"]).code, 2);
 });
 
 test("F17 an exception present only in the working tree does not excuse a removal", () => {
@@ -381,37 +323,6 @@ test("normalisation: trailing whitespace and whitespace-only lines are ignored",
   assert.deepStrictEqual(lib.normLines("\uFEFFa \r\n \t\nb\t\n"), ["a", "b"]);
 });
 
-function corruptObject(dir, oid, how) {
-  const p = path.join(dir, ".git", "objects", oid.slice(0, 2), oid.slice(2));
-  fs.chmodSync(p, 0o666);
-  if (how === "delete") fs.rmSync(p);
-  else fs.writeFileSync(p, "not a git object");
-}
-function genSource() {
-  return sourceFixture({ readme: "# Product\nline one\n", allow: ["README.md"] });
-}
-
-test("F25 the tree object at the source ref is missing: exit 2, never SKIP", { skip: NO_GEN }, () => {
-  const src = genSource();
-  corruptObject(src.dir, git(src.dir, "rev-parse", "HEAD^{tree}"), "delete");
-  const r = run(["--source", src.dir, "--ref", "HEAD", "--json"]);
-  assert.strictEqual(r.code, 2, r.out + r.err);
-  assert.strictEqual(r.json.skipped, false);
-});
-
-test("F26 a degraded repo (a subtree missing, then a corrupt root tree) exits 2, never SKIP", { skip: NO_GEN }, () => {
-  const src = genSource();
-  corruptObject(src.dir, git(src.dir, "rev-parse", "HEAD:scripts"), "delete");
-  const r = run(["--source", src.dir, "--ref", "HEAD", "--json"]);
-  assert.strictEqual(r.code, 2, r.out + r.err);
-  assert.strictEqual(r.json.skipped, false);
-  const src2 = genSource();
-  corruptObject(src2.dir, git(src2.dir, "rev-parse", "HEAD^{tree}"), "garbage");
-  const r2 = run(["--source", src2.dir, "--ref", "HEAD", "--json"]);
-  assert.strictEqual(r2.code, 2, r2.out + r2.err);
-  assert.strictEqual(r2.json.skipped, false);
-});
-
 test("F27 a subdirectory of a repository is refused for --emit and --published-dir", () => {
   const f = baseFiles();
   const outer = mkRepo(Object.assign({ "sub/keep.txt": "x\n" }, f));
@@ -482,22 +393,6 @@ test("F31 undecodable README bytes on either side exit 2", () => {
   assert.match(pubBad.json.error, /UTF-8/);
   const emBad = emitRun({ emit: mkRepo(Object.assign(baseFiles(), { "README.md": junk })), published: mkRepo(f) });
   assert.strictEqual(emBad.code, 2, emBad.out);
-});
-
-test("F32 source mode refuses a generator whose bytes differ from the ref", { skip: NO_GEN }, () => {
-  const src = genSource();
-  const pub = mkRepo(baseFiles());
-  fs.appendFileSync(path.join(src.dir, "scripts", "public-repo", "generate.js"), "\n// a different generator at the ref\n");
-  git(src.dir, "commit", "-q", "-am", "diverge");
-  const r = run(["--source", src.dir, "--ref", "HEAD", "--published-dir", pub.dir, "--published-ref", "HEAD", "--json"]);
-  assert.strictEqual(r.code, 2, r.out + r.err);
-  assert.match(r.json.error, /generator in this checkout differs from the ref/);
-  const src2 = genSource();
-  fs.appendFileSync(path.join(src2.dir, "scripts", "public-repo", "settings-seed.js"), "\n// differs\n");
-  git(src2.dir, "commit", "-q", "-am", "diverge module");
-  const r2 = run(["--source", src2.dir, "--ref", "HEAD", "--published-dir", pub.dir, "--published-ref", "HEAD", "--json"]);
-  assert.strictEqual(r2.code, 2, r2.out + r2.err);
-  assert.match(r2.json.error, /differs from the ref \(scripts\/public-repo\/settings-seed\.js\)/);
 });
 
 function docsFixture(emitBytes) {
@@ -571,80 +466,9 @@ test("F37 a live exception that excuses nothing is reported stale", () => {
   assert.strictEqual(r.json.stale_exceptions[0].reason, "excuses nothing");
 });
 
-function enforcerCheckout() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "edvp-co-"));
-  cleanup.push(root);
-  fs.mkdirSync(path.join(root, "scripts", "checks"), { recursive: true });
-  fs.mkdirSync(path.join(root, "scripts", "public-repo"), { recursive: true });
-  fs.copyFileSync(ENFORCER, path.join(root, "scripts", "checks", "emit-drift-vs-published.js"));
-  const pr = path.join(__dirname, "..", "public-repo");
-  for (const f of fs.readdirSync(pr)) {
-    if (f.endsWith(".js") && !f.endsWith(".test.js")) fs.copyFileSync(path.join(pr, f), path.join(root, "scripts", "public-repo", f));
-  }
-  return root;
-}
-function runIn(root, args) {
-  const r = spawnSync(process.execPath, [path.join(root, "scripts", "checks", "emit-drift-vs-published.js"), ...args], { encoding: "utf8", env: GENV });
-  let json = null;
-  try { json = JSON.parse(r.stdout); } catch (_) { json = null; }
-  return { code: r.status, out: r.stdout, err: r.stderr, json };
-}
-function trySymlink(target, link) {
-  try { fs.symlinkSync(target, link, "file"); return true; } catch (_) { return false; }
-}
-
-test("F38 a generator or local require that is a symlink to identical bytes exits 2", { skip: NO_GEN }, (t) => {
-  const pub = mkRepo(baseFiles());
-  const src = genSource();
-  const args = (root) => ["--source", src.dir, "--ref", "HEAD", "--published-dir", pub.dir, "--published-ref", "HEAD", "--json"];
-  const ok = enforcerCheckout();
-  const rOk = runIn(ok, args(ok));
-  assert.ok(!/symlink|lexical path/.test(String(rOk.json && rOk.json.error)), rOk.out + rOk.err);
-  for (const rel of ["generate.js", "settings-seed.js"]) {
-    const root = enforcerCheckout();
-    const file = path.join(root, "scripts", "public-repo", rel);
-    const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "edvp-ext-")), rel);
-    cleanup.push(path.dirname(outside));
-    fs.copyFileSync(file, outside);
-    fs.rmSync(file);
-    if (!trySymlink(outside, file)) {
-      const dir = path.join(root, "scripts", "public-repo");
-      const ext = fs.mkdtempSync(path.join(os.tmpdir(), "edvp-extdir-"));
-      cleanup.push(ext);
-      fs.cpSync(dir, ext, { recursive: true });
-      fs.copyFileSync(outside, path.join(ext, rel));
-      fs.rmSync(dir, { recursive: true, force: true });
-      try { fs.symlinkSync(ext, dir, "junction"); } catch (_) { t.skip("neither symlinks nor junctions are permitted on this host"); return; }
-    }
-    const r = runIn(root, args(root));
-    assert.strictEqual(r.code, 2, r.out + r.err);
-    assert.match(r.json.error, /symlink|lexical path/);
-  }
-});
-
 test("F39 assertCanonicalPublished pins the published repo and ref", () => {
   assert.doesNotThrow(() => lib.assertCanonicalPublished({ published: { repo: "cygaco/master-console", ref: "main" } }));
   assert.throws(() => lib.assertCanonicalPublished({ published: { repo: "attacker/evil", ref: "main" } }), lib.CannotRun);
   assert.throws(() => lib.assertCanonicalPublished({ published: { repo: "cygaco/master-console", ref: "old-tag" } }), lib.CannotRun);
   assert.throws(() => lib.assertCanonicalPublished({}), lib.CannotRun);
-});
-
-test("F40 a refs/replace ref in the source repo does not turn a source-mode exit 1 into exit 0", { skip: NO_GEN }, () => {
-  const allow = ["README.md"];
-  const src = sourceFixture({ readme: "# Product\nline one\n", allow });
-  const ci = ciAllowText(allow, "ci/workflows/no-personal-content.yml");
-  const pub = mkRepo({ "README.md": "# Product\nline one\nline gone\n", "ci/public-allowlist.txt": ci });
-  const args = ["--source", src.dir, "--ref", "HEAD", "--published-dir", pub.dir, "--published-ref", "HEAD", "--json"];
-  const before = run(args);
-  assert.strictEqual(before.code, 1, before.out + before.err);
-  const orig = git(src.dir, "rev-parse", "HEAD:README.md");
-  const tmp = path.join(src.dir, ".swap");
-  fs.writeFileSync(tmp, "# Product\nline one\nline gone\n");
-  const fake = git(src.dir, "hash-object", "-w", ".swap");
-  fs.rmSync(tmp);
-  git(src.dir, "replace", orig, fake);
-  assert.match(git(src.dir, "cat-file", "blob", "HEAD:README.md"), /line gone/, "the replacement must be live for plain git");
-  const after = run(args);
-  assert.strictEqual(after.code, 1, after.out + after.err);
-  assert.deepStrictEqual(after.json.removals, before.json.removals);
 });

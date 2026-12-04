@@ -1,0 +1,173 @@
+// The shape of film.json, and the checks that run before anything is drawn.
+
+type Timed = { hold?: number };
+
+export type TitleSceneInput = Timed & { type: "title"; text: string; sub: string };
+export type LineSceneInput = Timed & { type: "line"; text: string };
+export type FeatureSceneInput = Timed & {
+  type: "feature";
+  title: string;
+  text: string;
+  screenshot?: string;
+};
+export type ScreenshotSceneInput = Timed & { type: "screenshot"; image: string; caption: string };
+export type EndSceneInput = Timed & { type: "end"; text: string; sub: string };
+
+export type SceneInput =
+  | TitleSceneInput
+  | LineSceneInput
+  | FeatureSceneInput
+  | ScreenshotSceneInput
+  | EndSceneInput;
+
+export type FilmInput = {
+  name: string;
+  product: { name: string; promise: string; audience: string };
+  format: { width: number; height: number; fps: number; bpm: number };
+  colors?: { background?: string; text?: string; accent?: string };
+  scenes: SceneInput[];
+  sound: { source: "generated" } | { source: "file"; file: string; volume?: number };
+};
+
+type Obj = Record<string, unknown>;
+
+const fail = (field: string, problem: string): never => {
+  throw new Error(`film.json: "${field}" ${problem}.`);
+};
+
+const object = (value: unknown, field: string): Obj => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return fail(field, "is missing or is not a group of fields in { }");
+  }
+  return value as Obj;
+};
+
+const onlyKeys = (value: Obj, allowed: string[], field: string) => {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) {
+      fail(field ? `${field}.${key}` : key, `is not a known field (expected: ${allowed.join(", ")})`);
+    }
+  }
+};
+
+// The length limits keep every line readable inside the frame.
+const words = (value: unknown, field: string, max: number): string => {
+  if (typeof value !== "string" || value.trim() === "") {
+    return fail(field, "is missing or empty; write some text there");
+  }
+  if (value.length > max) {
+    return fail(field, `is ${value.length} characters long; keep it to ${max} or fewer`);
+  }
+  return value;
+};
+
+const whole = (value: unknown, field: string, min: number, max: number): number => {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    return fail(field, `must be a whole number from ${min} to ${max}`);
+  }
+  return value;
+};
+
+const screenshotPath = (value: unknown, field: string, publicFiles: string[]): void => {
+  if (typeof value !== "string" || !/^[^/\\:][^\\:]*\.(png|jpe?g)$/i.test(value) || value.includes("..")) {
+    fail(field, 'must be a PNG or JPG path inside public/, such as "screenshots/home.png"');
+  } else if (!publicFiles.includes(value)) {
+    fail(field, `names "${value}", but there is no such file in public/`);
+  }
+};
+
+const sceneFields: Record<SceneInput["type"], string[]> = {
+  title: ["text", "sub"],
+  line: ["text"],
+  feature: ["title", "text", "screenshot"],
+  screenshot: ["image", "caption"],
+  end: ["text", "sub"],
+};
+
+const checkScene = (value: unknown, field: string, publicFiles: string[]) => {
+  const scene = object(value, field);
+  const type = scene.type as SceneInput["type"];
+  if (typeof scene.type !== "string" || !Object.prototype.hasOwnProperty.call(sceneFields, scene.type)) {
+    fail(`${field}.type`, `must be one of: ${Object.keys(sceneFields).join(", ")}`);
+  }
+  onlyKeys(scene, ["type", "hold", ...sceneFields[type]], field);
+  if (scene.hold !== undefined && !(typeof scene.hold === "number" && scene.hold >= 0 && scene.hold <= 30)) {
+    fail(`${field}.hold`, "must be a number of seconds from 0 to 30");
+  }
+  if (type === "title" || type === "end") {
+    words(scene.text, `${field}.text`, 48);
+    words(scene.sub, `${field}.sub`, 90);
+  } else if (type === "line") {
+    words(scene.text, `${field}.text`, 110);
+  } else if (type === "feature") {
+    words(scene.title, `${field}.title`, 40);
+    words(scene.text, `${field}.text`, 90);
+    if (scene.screenshot !== undefined) {
+      screenshotPath(scene.screenshot, `${field}.screenshot`, publicFiles);
+    }
+  } else {
+    screenshotPath(scene.image, `${field}.image`, publicFiles);
+    words(scene.caption, `${field}.caption`, 80);
+  }
+};
+
+/** Returns the inputs unchanged, or stops with one sentence naming the field. */
+export const checkFilm = (raw: unknown, publicFiles: string[]): FilmInput => {
+  const film = object(raw, "film.json");
+  onlyKeys(film, ["name", "product", "format", "colors", "scenes", "sound"], "");
+
+  if (typeof film.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(film.name)) {
+    fail("name", "must be a file name made of letters, digits and dashes");
+  }
+
+  const product = object(film.product, "product");
+  onlyKeys(product, ["name", "promise", "audience"], "product");
+  words(product.name, "product.name", 60);
+  words(product.promise, "product.promise", 160);
+  words(product.audience, "product.audience", 160);
+
+  const format = object(film.format, "format");
+  onlyKeys(format, ["width", "height", "fps", "bpm"], "format");
+  for (const side of ["width", "height"]) {
+    if (whole(format[side], `format.${side}`, 360, 3840) % 2 !== 0) {
+      fail(`format.${side}`, "must be an even number");
+    }
+  }
+  whole(format.fps, "format.fps", 12, 60);
+  whole(format.bpm, "format.bpm", 40, 240);
+
+  if (film.colors !== undefined) {
+    const colors = object(film.colors, "colors");
+    onlyKeys(colors, ["background", "text", "accent"], "colors");
+    for (const [key, value] of Object.entries(colors)) {
+      if (typeof value !== "string" || !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)) {
+        fail(`colors.${key}`, 'must be a hex colour such as "#1a2b3c"');
+      }
+    }
+  }
+
+  const scenes = film.scenes;
+  if (!Array.isArray(scenes) || scenes.length === 0) {
+    fail("scenes", "must be a list with at least one scene");
+  } else {
+    scenes.forEach((scene, i) => checkScene(scene, `scenes[${i}]`, publicFiles));
+  }
+
+  const sound = object(film.sound, "sound");
+  if (sound.source === "generated") {
+    onlyKeys(sound, ["source"], "sound");
+  } else if (sound.source === "file") {
+    onlyKeys(sound, ["source", "file", "volume"], "sound");
+    if (typeof sound.file !== "string" || !sound.file.startsWith("audio/") || sound.file.includes("..")) {
+      fail("sound.file", 'must be a path inside audio/, such as "audio/music.wav"');
+    }
+    const volume = sound.volume;
+    if (volume !== undefined && !(typeof volume === "number" && volume >= 0 && volume <= 1)) {
+      fail("sound.volume", "must be a number from 0 to 1");
+    }
+  } else {
+    fail("sound.source", 'must be "generated" or "file"');
+  }
+
+  return film as unknown as FilmInput;
+};

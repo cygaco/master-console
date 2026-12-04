@@ -55,6 +55,14 @@ function servedModelProofOpen(supportMatrix) {
 const REFERENCES_DISPATCH_AGENT_RE = /dispatch-agent\.js/;
 const SECURITY_ROLE_RE = /[`'"](?:security-reviewer|redteam)[`'"]/;
 const CREEP_BACK_ALLOWLIST = {
+  "scripts/delta-final-gauntlet.js": {
+    type: "tracked-caller-proof-gated",
+    reason:
+      "TRACKED CALLER: the delta oneshot final gauntlet sends security-reviewer as one pass through dispatch-agent.js " +
+      "from its role list. That is below the two-lab floor. It stays allowed only while no record proves which model " +
+      "the Gemini CLI served (the served-model proof is open). Once that proof closes, this check flags it again until " +
+      "the caller goes through the panel runner. A green result from this check is not a panel review of that caller.",
+  },
   "scripts/checks/model-chain.js": { type: "reference-only", reason: "names 'security-reviewer' as a role in check logic (MAX_ALLOWED_ROLES) + 'dispatch-agent' in comments; not a dispatch." },
   "scripts/dispatch/gauntlet-verify.js": { type: "reference-only", reason: "a comment naming the dispatch-agent.js completion ledger it READS; not a dispatch." },
   "scripts/hooks/dispatch-route-guard.js": { type: "reference-only", reason: "the ROUTING GUARD names the canonical `node scripts/dispatch-agent.js` route it ENFORCES; the enforcer, not a caller." },

@@ -1,0 +1,26 @@
+// The whole film: one scene after another with hard cuts.
+import { AbsoluteFill, Series } from "remotion";
+import { useFonts } from "./fonts";
+import type { FilmInput } from "./inputs";
+import { Scene } from "./scenes/Scene";
+import { COLORS } from "./theme";
+import { sceneFrames } from "./timing";
+
+export const Film = ({ film }: { film: FilmInput }) => {
+  const ready = useFonts(JSON.stringify(film.scenes));
+  const frames = sceneFrames(film);
+
+  if (!ready) {
+    return <AbsoluteFill style={{ backgroundColor: COLORS.background }} />;
+  }
+
+  return (
+    <Series>
+      {film.scenes.map((scene, i) => (
+        <Series.Sequence key={i} durationInFrames={frames[i]}>
+          <Scene scene={scene} duration={frames[i]} />
+        </Series.Sequence>
+      ))}
+    </Series>
+  );
+};

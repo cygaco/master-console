@@ -163,8 +163,8 @@ const KNOWN_DANGLING_REFS = [
     reason: "(B) recurring-issues ledger helper used by the sleep cycle; canonical-dev store, not shipped" },
   { skill: ".claude/commands/scan/patterns.md", script: "scripts/check-guard-promotion.js",
     reason: "(B) hook-guard promotion analysis; canonical-dev framework tuning, not shipped" },
-  { skill: ".claude/commands/mc/setup.md", script: "scripts/mc-setup.js",
-    reason: "(B) canonical installer invoked from a product via ../MC/scripts/mc-setup.js; lives in the canonical clone, never shipped" },
+  { skill: ".claude/commands/mc/uninstall.md", script: "scripts/mc-setup.js",
+    reason: "(B) the uninstall report's reinstall line names the canonical installer (../master-console/scripts/mc-setup.js); lives in the canonical clone, never shipped" },
   { skill: ".claude/commands/maps/all.md", script: "scripts/regen-maps.js",
     reason: "(B) relationship-maps regeneration (.claude/project/maps/); canonical-dev framework-maintenance tool, not shipped — /maps:* degrade gracefully (touchpoint.js rebuilds the require-graph in-process when absent)" },
   { skill: ".claude/commands/maps/require-graph.md", script: "scripts/regen-maps.js",
@@ -182,16 +182,10 @@ const KNOWN_DANGLING_REFS = [
     reason: "(C) models: suite engine; consumer-eligible, not yet installed into products" },
   { skill: ".claude/commands/models/router.md", script: "scripts/models/check.js",
     reason: "(C) models: suite engine; consumer-eligible, not yet installed into products" },
-  { skill: ".claude/commands/models/update.md", script: "scripts/models/check.js",
-    reason: "(C) models: suite engine; consumer-eligible, not yet installed into products" },
   { skill: ".claude/commands/models/route.md", script: "scripts/dispatch.js",
     reason: "(C) dispatch console CLI; consumer-eligible, not yet installed into products" },
   { skill: ".claude/commands/models/router.md", script: "scripts/dispatch.js",
     reason: "(C) dispatch console CLI; consumer-eligible, not yet installed into products" },
-  { skill: ".claude/commands/models/update.md", script: "scripts/dispatch.js",
-    reason: "(C) dispatch console CLI; consumer-eligible, not yet installed into products" },
-  { skill: ".claude/commands/models/update.md", script: "scripts/test-dispatch-config.js",
-    reason: "(C) dispatch-config enforcer; consumer-eligible, not yet installed into products" },
   { skill: ".claude/commands/maps/steps.md", script: "scripts/generate-steps-maps.js",
     reason: "(C) steps-map generator; consumer-eligible, not yet installed into products" },
   { skill: ".claude/commands/scan/architecture.md", script: "scripts/generate-steps-maps.js",
@@ -377,6 +371,9 @@ function buildCapsule(version, opts) {
       process.exit(2);
     }
 
+    if (!fs.existsSync(path.join(REPO_ROOT, "scripts", "public-repo"))) {
+      console.log("release-build: this copy does not carry the publishing tooling (scripts/public-repo); the allowances for it stay listed.");
+    }
     const skillGate = skillScriptCompletenessGate(snapManifestObj, opts);
     if (skillGate.blocked) {
       console.error(skillGate.message);

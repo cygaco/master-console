@@ -6,6 +6,7 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 
 const { scaffoldProductApp, createProductRepo } = require("../../portfolio/new-lib");
+const existing = require("../lib/existing-project");
 
 const PLATFORMS = new Set(["android", "ios", "web", "desktop-pc", "desktop-mac"]);
 const DEFAULT_PLATFORM = "web";
@@ -82,12 +83,25 @@ function stackLine(value, field) {
   return value && String(value).trim() ? String(value).trim() : `*needs input: ${field}*`;
 }
 
-function writeStructuredBrief(ctx, slug) {
+function writeStructuredBrief(ctx, slug, detected) {
   const rel = path.posix.join(briefsRootRel(ctx.repoRoot), slug, `${slug}.brief.md`);
   const abs = path.join(ctx.repoRoot, rel);
-  const name = ctx.name || ctx.product || slug;
+  const d = detected || null;
+  const name = ctx.name || ctx.product || (d && d.name) || slug;
   const platform = resolvePlatform(ctx);
-  const stack = stackFromCtx(ctx);
+  const given = stackFromCtx(ctx);
+  const found = (d && d.stack && d.stack.fields) || {};
+  const stack = {};
+  for (const k of Object.keys(given)) stack[k] = given[k] || found[k] || "";
+  const what = (ctx.what && ctx.what.trim()) || (d && d.description) || "*needs input: what*";
+  const extra = [];
+  if (d) {
+    if (d.stack.lines.length) extra.push("## Found in the project", "", ...d.stack.lines.map((l) => `- ${l}`), "");
+    const cmds = [];
+    if (d.commands.packageScripts.length) cmds.push(`- package.json scripts: ${d.commands.packageScripts.join(", ")}`);
+    if (d.commands.makeTargets.length) cmds.push(`- Makefile targets: ${d.commands.makeTargets.join(", ")}`);
+    if (cmds.length) extra.push("## The project's own commands", "", ...cmds, "");
+  }
   const body = [
     `# ${name} — Founding brief`,
     "",
@@ -107,9 +121,10 @@ function writeStructuredBrief(ctx, slug) {
     `- Hosting: ${stackLine(stack.hosting, "tech_stack_hosting")}`,
     `- Analytics: ${stackLine(stack.analytics, "tech_stack_analytics")}`,
     "",
+    ...extra,
     "## What (problem / JTBD — raw)",
     "",
-    (ctx.what || "*needs input: what*").trim(),
+    what,
     "",
     "## Who (target cohorts — raw)",
     "",
@@ -134,6 +149,12 @@ function defaultRunCheck(repoRoot) {
   return { code: r.status == null ? 1 : r.status, stdout: r.stdout || "", stderr: r.stderr || "" };
 }
 
+function wouldCreate(ctx) {
+  const root = ctx.repoRoot;
+  const name = ctx.name || ctx.product || null;
+  return !fs.existsSync(root) || (!fs.existsSync(path.join(root, ".claude")) && !!name);
+}
+
 async function run(ctx) {
   const { repoRoot, dryRun, log } = ctx;
 
@@ -148,9 +169,21 @@ async function run(ctx) {
   const platform = resolvePlatform(ctx);
 
   let effectiveRoot = repoRoot;
-  const installed = fs.existsSync(path.join(repoRoot, ".claude"));
+  let scaffoldNote = "";
+  const isExisting = typeof ctx.existingProject === "boolean"
+    ? ctx.existingProject
+    : (!wouldCreate(ctx) && existing.isExistingProject(repoRoot));
+  let detected = null;
+  let githubLine = null;
   const createName = ctx.name || ctx.product || null;
-  if (!fs.existsSync(repoRoot) || (!installed && createName)) {
+  if (wouldCreate(ctx) && ctx.inPlace === true) {
+    return {
+      ok: false,
+      status: "failed",
+      message: "this folder is not an installed MC project, and guided setup only works inside one. Nothing was created. Run the installer in this folder first, then start setup again.",
+    };
+  }
+  if (wouldCreate(ctx)) {
     const slug = deriveSlug(repoRoot, createName);
     if (!slug) {
       return {
@@ -163,13 +196,23 @@ async function run(ctx) {
       log(`[dry-run] would create product repo "${slug}" via createProductRepo (platform ${platform})`);
     } else {
       log(`creating product repo "${slug}" (reusing portfolio:new create()/scaffold())...`);
-      const r = createProductRepo({ slug, wantNoScaffold: false, log: (m) => log(m), errorLog: (m) => log(m) });
+      const r = createProductRepo({
+        slug,
+        wantNoScaffold: false,
+        log: (m) => log(m),
+        errorLog: (m) => {
+          log(m);
+          if (/app scaffold skipped/.test(String(m))) scaffoldNote = ` — ${m}`;
+        },
+      });
       if (!r.ok) return { ok: false, status: "failed", message: `create failed: ${r.error}` };
       effectiveRoot = r.repoPath;
+      githubLine = `gh repo create ${slug} --private --source=. --remote=origin --push`;
     }
   } else {
-    const pkg = path.join(repoRoot, "package.json");
-    if (!fs.existsSync(pkg)) {
+    if (isExisting) {
+      log("found an existing project here; no app is added to it");
+    } else if (!fs.existsSync(path.join(repoRoot, "package.json"))) {
       const slug = deriveSlug(repoRoot, ctx.product || path.basename(repoRoot)) || "app";
       if (dryRun) {
         log(`[dry-run] would scaffold web/PWA baseline (platform ${platform}) via scaffoldProductApp`);
@@ -177,6 +220,9 @@ async function run(ctx) {
         const res = scaffoldProductApp({ repoRoot, slug, install: false, log: (m) => log(`  ${m}`) });
         if (res && res.ok && !res.alreadyPresent) {
           log(`app scaffold materialized (${(res.created || []).length} files; web/PWA baseline for platform "${platform}")`);
+        } else if (res && !res.ok) {
+          scaffoldNote = ` — app scaffold not created: ${res.error}`;
+          log(`app scaffold not created: ${res.error}`);
         }
       }
     }
@@ -202,7 +248,7 @@ async function run(ctx) {
     } else {
       log(`deriving intent from competitor '${ctx.cloneTarget}' (reusing clone.js)...`);
       const r = spawnSync(process.execPath, [cloneScript, plan.cliFlag, ctx.cloneTarget, "--slug", plan.slug],
-        { cwd: effectiveRoot, stdio: ["ignore", "inherit", "inherit"], windowsHide: true });
+        { cwd: effectiveRoot, env: { ...process.env, CLAUDE_PROJECT_DIR: effectiveRoot }, stdio: ["ignore", "inherit", "inherit"], windowsHide: true });
       if (r.error) return { ok: false, status: "failed", message: `clone.js failed to spawn: ${r.error.message}` };
       if (r.status !== 0) return { ok: false, status: "failed", message: `clone.js exited ${r.status} for '${ctx.cloneTarget}'` };
       const docAbs = path.join(effectiveRoot, plan.outputDirRel, `${plan.slug}.clone.md`);
@@ -217,13 +263,14 @@ async function run(ctx) {
     }
     intentFile = ctx.intentFile; mode = "brief";
     log(`accepting product brief at ${ctx.intentFile}`);
-  } else if (ctx.name || ctx.what || ctx.who) {
-    const slug = deriveSlug(effectiveRoot, ctx.name || ctx.product || path.basename(effectiveRoot)) || "app";
+  } else if (ctx.name || ctx.what || ctx.who || (isExisting && !findExistingBrief(effectiveRoot, ctx.product || path.basename(effectiveRoot)) && !findExistingBrief(effectiveRoot, existing.detectProject(effectiveRoot).name))) {
+    if (isExisting) detected = existing.detectProject(effectiveRoot);
+    const slug = deriveSlug(effectiveRoot, ctx.name || ctx.product || (detected && detected.name) || path.basename(effectiveRoot)) || "app";
     const briefCtx = Object.assign({}, ctx, { repoRoot: effectiveRoot });
-    intentFile = writeStructuredBrief(briefCtx, slug); mode = "structured";
-    log(`captured structured intake → ${intentFile} (raw → intent; canon synthesizes the substance)`);
+    intentFile = writeStructuredBrief(briefCtx, slug, detected); mode = isExisting && !(ctx.name || ctx.what || ctx.who) ? "drafted-from-project" : "structured";
+    log(`captured intake → ${intentFile} (raw → intent; canon synthesizes the substance)`);
   } else {
-    const reused = findExistingBrief(effectiveRoot, ctx.product);
+    const reused = findExistingBrief(effectiveRoot, ctx.product) || (isExisting ? findExistingBrief(effectiveRoot, existing.detectProject(effectiveRoot).name) : null);
     if (reused) {
       intentFile = reused; mode = "brief-reuse";
       log(`reusing existing product brief at ${reused}`);
@@ -250,12 +297,29 @@ async function run(ctx) {
     };
   }
 
+  if (isExisting && !detected) detected = existing.detectProject(effectiveRoot);
+  const given = stackFromCtx(ctx);
+  const stack = Object.assign({}, given);
+  if (detected) for (const k of Object.keys(stack)) stack[k] = given[k] || detected.stack.fields[k] || "";
+  const data = { product: ctx.name || ctx.product || (detected && detected.name) || null, intentFile, platform, mode, repoRoot: effectiveRoot, slug: deriveSlug(effectiveRoot, ctx.product || ctx.name || (detected && detected.name)), stack, existingProject: isExisting };
+  if (githubLine) data.githubLine = githubLine;
+  if (detected) {
+    data.detected = {
+      name: detected.name,
+      nameSource: detected.nameSource,
+      description: detected.description,
+      descriptionSource: detected.descriptionSource,
+      stack: detected.stack.lines,
+      commands: detected.commands,
+      appCommands: detected.appCommands,
+    };
+  }
   return {
     ok: true,
     status: "done",
-    message: `setup complete (intake mode=${mode}, platform=${platform}) → ${intentFile}`,
-    data: { intentFile, platform, mode, repoRoot: effectiveRoot, slug: deriveSlug(effectiveRoot, ctx.product || ctx.name), stack: stackFromCtx(ctx) },
+    message: `setup complete (intake mode=${mode}, platform=${platform}) → ${intentFile}${scaffoldNote}`,
+    data,
   };
 }
 
-module.exports = { name: "setup", run, defaultRunCheck, planClone, findExistingBrief, writeStructuredBrief, resolvePlatform, stackFromCtx, PLATFORMS, DEFAULT_PLATFORM, NATIVE_PLATFORMS };
+module.exports = { name: "setup", run, wouldCreate, defaultRunCheck, planClone, findExistingBrief, writeStructuredBrief, resolvePlatform, stackFromCtx, PLATFORMS, DEFAULT_PLATFORM, NATIVE_PLATFORMS };

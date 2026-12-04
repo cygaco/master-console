@@ -219,6 +219,12 @@ test("validateClassification / validatePartial / aggregateClassification (ticket
   assert.deepStrictEqual(CT.validatePartial({ change: "release" }).value, { change: "release" });
   assert.strictEqual(CT.validatePartial({ blast: "nope" }).ok, false);
   assert.strictEqual(CT.validatePartial({}).ok, true);
+  const unknownRisk = CT.validatePartial({ risks: "auth,input-validation" });
+  assert.strictEqual(unknownRisk.ok, false, "a token outside the list is refused at the ticket side");
+  assert.ok(unknownRisk.errors.some((e) => /"input-validation"/.test(e) && /is not on the list/.test(e)), unknownRisk.errors.join("; "));
+  assert.ok(unknownRisk.errors.some((e) => e.includes(CT.RISK_VOCAB.join(", "))), "the refusal names the whole list");
+  assert.strictEqual(CT.validatePartial({ risks: "auth,hooks" }).ok, true);
+  assert.ok(!CT.RISK_VOCAB.includes("input-validation"), "the list itself is unchanged");
   const agg = CT.aggregateClassification([
     { change: "bugfix", blast: "minor", risks: ["none"] },
     { change: "release", blast: "minor", risks: ["hooks"] },
@@ -530,7 +536,7 @@ function makeHookRepo({ live }) {
   fs.mkdirSync(path.join(root, "scripts", "checks"), { recursive: true });
   fs.mkdirSync(path.join(root, "scripts", "hooks", "lib"), { recursive: true });
   fs.copyFileSync(path.join(ROOT, "scripts", "checks", "change-trailer.js"), path.join(root, "scripts", "checks", "change-trailer.js"));
-  for (const f of ["mc-env.js", "split-brain-core.js"]) fs.copyFileSync(path.join(ROOT, "scripts", "hooks", "lib", f), path.join(root, "scripts", "hooks", "lib", f));
+  for (const f of ["mc-env.js", "split-brain-core.js", "tool-path.js"]) fs.copyFileSync(path.join(ROOT, "scripts", "hooks", "lib", f), path.join(root, "scripts", "hooks", "lib", f));
   writeRegistry(root, { primary: live ? "S-X-01" : "S-X-01", status: live ? "planning" : "closed" });
   fs.writeFileSync(path.join(root, ".git", "hooks", "commit-msg"), extractCommitMsgHook(), { mode: 0o755 });
   return root;
@@ -620,6 +626,11 @@ test("ticket.js: --change/--blast/--risks are validated by the shared validator 
   assert.ok(/invalid Change "feature"/.test(bad.stderr));
   const bare = run(["create", "--title", "t", "--type", "chore", "--blast"]);
   assert.strictEqual(bare.status, 2);
+  const unknown = run(["create", "--title", "t", "--type", "chore", "--risks", "auth,input-validation"]);
+  assert.notStrictEqual(unknown.status, 0, "an unknown Risks token is refused at mint");
+  assert.ok(/Risks "input-validation" is not on the list\. Use: security, auth/.test(unknown.stderr), unknown.stderr);
+  assert.ok(/put the change on the security review/.test(unknown.stderr), unknown.stderr);
+  assert.ok(!fs.existsSync(path.join(sprintDir, "tickets")) || fs.readdirSync(path.join(sprintDir, "tickets")).length === 0, "no ticket file written");
   const ok = run(["create", "--title", "t", "--type", "chore", "--change", "update", "--blast", "major", "--risks", "hooks,ci"]);
   assert.strictEqual(ok.status, 0, ok.stdout + ok.stderr);
   const dir = path.join(sprintDir, "tickets");

@@ -6,6 +6,7 @@ const mcEnv = require("../hooks/lib/mc-env");
 const fs = require("fs");
 const path = require("path");
 const SPRINT = require("./paths");
+const { toRepoRelative } = require("../hooks/lib/paths");
 const {
   ensureDir,
   readText,
@@ -199,16 +200,16 @@ function scaffold(args) {
     sprint_title: current.title,
     plan_contract_id: plan.id,
     plan_contract_path: current.plan_contract,
-    prd_path: path.join(outDir, "prd.md"),
-    high_level_stories_path: path.join(outDir, "high-level-stories.md"),
-    granular_stories_path: path.join(outDir, "granular-stories.md"),
-    copy_path: path.join(outDir, "copy.md"),
-    inputs_path: path.join(outDir, "inputs.md"),
-    trace_path: path.join(outDir, "trace.md"),
-    acceptance_criteria_path: path.join(outDir, "acceptance-criteria.md"),
-    qa_plan_path: path.join(outDir, "qa-plan.md"),
-    redteam_plan_path: path.join(outDir, "redteam-plan.md"),
-    release_plan_path: path.join(outDir, "release-plan.md"),
+    prd_path: toRepoRelative(path.join(outDir, "prd.md")),
+    high_level_stories_path: toRepoRelative(path.join(outDir, "high-level-stories.md")),
+    granular_stories_path: toRepoRelative(path.join(outDir, "granular-stories.md")),
+    copy_path: toRepoRelative(path.join(outDir, "copy.md")),
+    inputs_path: toRepoRelative(path.join(outDir, "inputs.md")),
+    trace_path: toRepoRelative(path.join(outDir, "trace.md")),
+    acceptance_criteria_path: toRepoRelative(path.join(outDir, "acceptance-criteria.md")),
+    qa_plan_path: toRepoRelative(path.join(outDir, "qa-plan.md")),
+    redteam_plan_path: toRepoRelative(path.join(outDir, "redteam-plan.md")),
+    release_plan_path: toRepoRelative(path.join(outDir, "release-plan.md")),
     documentation_scale: args.docScale,
     user_or_business_outcome: plan.user_or_business_outcome,
     source_request_verbatim: plan.source_request_verbatim,
@@ -301,46 +302,46 @@ function scaffold(args) {
     return 1;
   }
 
-  current.requirements.prd = path.join(
+  current.requirements.prd = toRepoRelative(path.join(
     SPRINT.requirements,
     current.id,
     "prd.md",
-  );
-  current.requirements.high_level_stories = path.join(
+  ));
+  current.requirements.high_level_stories = toRepoRelative(path.join(
     SPRINT.requirements,
     current.id,
     "high-level-stories.md",
-  );
-  current.requirements.granular_stories = path.join(
+  ));
+  current.requirements.granular_stories = toRepoRelative(path.join(
     SPRINT.requirements,
     current.id,
     "granular-stories.md",
-  );
+  ));
   current.requirements.copy = skip.has("copy.md")
     ? null
-    : path.join(SPRINT.requirements, current.id, "copy.md");
+    : toRepoRelative(path.join(SPRINT.requirements, current.id, "copy.md"));
   current.requirements.inputs = skip.has("inputs.md")
     ? null
-    : path.join(SPRINT.requirements, current.id, "inputs.md");
+    : toRepoRelative(path.join(SPRINT.requirements, current.id, "inputs.md"));
   current.requirements.trace = skip.has("trace.md")
     ? null
-    : path.join(SPRINT.requirements, current.id, "trace.md");
-  current.requirements.acceptance_criteria = path.join(
+    : toRepoRelative(path.join(SPRINT.requirements, current.id, "trace.md"));
+  current.requirements.acceptance_criteria = toRepoRelative(path.join(
     SPRINT.requirements,
     current.id,
     "acceptance-criteria.md",
-  );
-  current.requirements.qa_plan = path.join(
+  ));
+  current.requirements.qa_plan = toRepoRelative(path.join(
     SPRINT.requirements,
     current.id,
     "qa-plan.md",
-  );
+  ));
   current.requirements.redteam_plan = skip.has("redteam-plan.md")
     ? null
-    : path.join(SPRINT.requirements, current.id, "redteam-plan.md");
+    : toRepoRelative(path.join(SPRINT.requirements, current.id, "redteam-plan.md"));
   current.requirements.release_plan = skip.has("release-plan.md")
     ? null
-    : path.join(SPRINT.requirements, current.id, "release-plan.md");
+    : toRepoRelative(path.join(SPRINT.requirements, current.id, "release-plan.md"));
   current.current_phase = "design";
   current.status = "designing";
   current.updated_at = nowIso();
@@ -356,7 +357,7 @@ function scaffold(args) {
     const result = recordTrace({
       phase: "design",
       artifact_id: `design:${current.id}`,
-      artifact_path: path.join(SPRINT.requirements, current.id),
+      artifact_path: toRepoRelative(path.join(SPRINT.requirements, current.id)),
       sprint: current.id,
       model: mcEnv.readEnv("RECORDING_MODEL") || "claude:claude-opus-4-8",
       recorded_by: "/sprint:design",

@@ -1,0 +1,39 @@
+# Your launch film
+
+A short film built from code. What it says and shows comes from one file: `film.json`.
+Screenshots go in `public/screenshots/`.
+
+You need Node, `ffmpeg` and `ffprobe` on your PATH, and a bash shell (on Windows, Git Bash).
+Run `npm install` in this folder once. The renderer is Remotion; read its licence in
+`node_modules/remotion/LICENSE.md` and check that it covers you.
+
+## Commands, in the usual order
+
+| Command | What it does |
+|---|---|
+| `npm run studio` | Opens a live preview in your browser. |
+| `npm run sheet` | Makes `out/sheet.jpg`: one frame of every scene. Check it before rendering. |
+| `npm run render` | Renders the picture to `out/picture.mp4`. |
+| `npm run sound` | Makes the music in code, as long as the picture (`out/audio/score.wav`). |
+| `npm run assemble` | Checks the credits, joins picture and sound, sets the loudness, writes `out/<name>.mp4`. |
+| `npm run release -- <master> <folder> <name> <capBytes> <audioK> <maxVideoK>` | Makes a smaller 720p copy under a size limit. |
+| `npm run typecheck` | Checks the code for type errors. |
+
+## Sound
+
+The film should make sense with the sound off. To use your own audio instead of the music
+made in code, see `audio/README.txt`.
+
+## Copies for sharing
+
+`npm run release` takes: the master file, an output folder, a file name, the size limit in
+bytes, the audio bitrate and the highest video bitrate (both in kbit/s). The first three
+are relative to `out/`. For example:
+
+    npm run release -- my-film.mp4 share small 10000000 64 600
+
+This writes `out/share/small.mp4`. Check the current upload limit of the place you post to.
+
+## Keep out of git
+
+`out/` holds rendered files, which are large. It is listed in `.gitignore`.

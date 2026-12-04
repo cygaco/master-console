@@ -54,7 +54,7 @@ Return the structured JSON result. scan_type must be "active".
 
 Log all findings via event logger (category: "qa"). Use a cross-platform approach:
 ```bash
-node -e "const {log}=require('./scripts/hooks/lib/logger'); const findings=JSON.parse(process.argv[1]); findings.forEach(f => log('qa', f))" -- "${findings_json}"
+node scripts/events/record.js add qa --each --json "${findings_json}"
 ```
 Display the complete JSON result with a summary table:
 

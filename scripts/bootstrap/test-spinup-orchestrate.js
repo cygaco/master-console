@@ -15,6 +15,8 @@ const setup = require("./phases/setup");
 const canon = require("./phases/canon");
 const roadmap = require("./phases/roadmap");
 const paint = require("./phases/paint");
+const health = require("./phases/health");
+const trackers = require("./phases/trackers");
 const { NARRATIVE, STRUCTURED } = require("../canon/generate");
 const EXPECTED_CANON_ARTIFACTS = NARRATIVE.length + STRUCTURED.length;
 
@@ -34,7 +36,7 @@ function testDriver() {
   process.stdout.write("\nUNIT — driver (spinup-orchestrate.js)\n");
   const fresh = { completed: [], phases: {} };
   const all = driver.planSteps({ step: null, resume: false }, fresh);
-  if (JSON.stringify(all.steps) === JSON.stringify(driver.STEPS)) ok("default plans all 4 steps in order");
+  if (JSON.stringify(all.steps) === JSON.stringify(driver.STEPS)) ok("default plans every step in order");
   else fail("default plan", JSON.stringify(all));
 
   const single = driver.planSteps({ step: "canon", resume: false }, fresh);
@@ -42,9 +44,44 @@ function testDriver() {
   else fail("single-step plan", JSON.stringify(single));
 
   const resumed = driver.planSteps({ step: null, resume: true }, { completed: ["setup", "canon"], phases: {} });
-  if (!resumed.steps.includes("canon") && resumed.steps[0] === "roadmap" && resumed.steps.includes("paint"))
-    ok("--resume continues after last completed step");
+  if (JSON.stringify(resumed.steps) === JSON.stringify(["health", "trackers", "roadmap", "paint"]))
+    ok("--resume runs the first missing steps (an old state file does not skip the new steps)");
   else fail("--resume plan", JSON.stringify(resumed));
+
+  if (driver.STEPS.join(",") === "health,trackers,setup,canon,roadmap,paint") ok("in-place order: health, trackers, setup, canon, roadmap, paint");
+  else fail("in-place order", driver.STEPS.join(","));
+  const created = driver.planSteps({ step: null, resume: false }, fresh, driver.CREATE_ORDER);
+  if (created.steps.join(",") === "setup,health,trackers,canon,roadmap,paint") ok("create order: setup, health, trackers, canon, roadmap, paint");
+  else fail("create order", JSON.stringify(created));
+  const createdResume = driver.planSteps({ step: null, resume: true }, { completed: ["setup"], phases: {} }, driver.CREATE_ORDER);
+  if (createdResume.steps[0] === "health") ok("create order: resume continues with health after setup");
+  else fail("create resume", JSON.stringify(createdResume));
+
+  const missingRoot = path.join(os.tmpdir(), "spinup-no-such-" + process.pid);
+  if (driver.wouldCreate({ repoRoot: missingRoot, name: null, product: null }, {}) === true) ok("wouldCreate: missing repo root → creates");
+  else fail("wouldCreate missing root");
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), "spinup-bare-"));
+  const bareNamed = driver.wouldCreate({ repoRoot: bare, name: "Acme" }, {});
+  const bareUnnamed = driver.wouldCreate({ repoRoot: bare, name: null }, {});
+  fs.mkdirSync(path.join(bare, ".claude"));
+  const installedNamed = driver.wouldCreate({ repoRoot: bare, name: "Acme" }, {});
+  fs.rmSync(bare, { recursive: true, force: true });
+  if (bareNamed === true && bareUnnamed === false && installedNamed === false) ok("wouldCreate: no .claude + a name → creates; installed or unnamed → in place");
+  else fail("wouldCreate matrix", JSON.stringify({ bareNamed, bareUnnamed, installedNamed }));
+
+  const pa = driver.parseArgs(["node", "x", "--serve-url", "http://localhost:3000", "--in-place", "--answers", "a.json"]);
+  const pctx = driver.buildCtx(pa, "simple", {});
+  if (pa.inPlace && pctx.inPlace === true && pctx.args.serveUrl === "http://localhost:3000")
+    ok("--in-place and --serve-url reach the steps as ctx.inPlace / ctx.args.serveUrl");
+  else fail("serve-url ctx", JSON.stringify({ a: pa.serveUrl, b: pctx.inPlace }));
+  if (driver.parseArgs(["node", "x", "--build-cmd", "x"])._unknownFlags.join() === "--build-cmd") ok("--build-cmd is refused like any unknown flag");
+  else fail("build-cmd removed");
+  const goodUrls = ["http://localhost:3000", "https://127.0.0.1:8080/x", "http://[::1]:5173"];
+  const badUrls = ["ftp://localhost", "http://example.com", "http://user:pw@localhost:3000", "http://localhost.evil.com", "file:///etc/passwd", "localhost:3000", "http://"];
+  if (goodUrls.every((u) => driver.isLocalServeUrl(u)) && badUrls.every((u) => !driver.isLocalServeUrl(u))) ok("--serve-url: local http(s) accepted, everything else refused");
+  else fail("serve-url matrix", JSON.stringify({ good: goodUrls.map((u) => driver.isLocalServeUrl(u)), bad: badUrls.map((u) => driver.isLocalServeUrl(u)) }));
+  if (driver.parseArgs(["node", "x", "--resum"])._unknownFlags.join() === "--resum") ok("parser records an unknown dashed flag");
+  else fail("unknown flag parse");
 
   const carry = driver.seedCarry({ completed: ["setup"], phases: { setup: { data: { intentFile: "_docs/briefs/x/x.brief.md", platform: "ios" } } } });
   if (carry.intentFile && carry.platform === "ios") ok("seedCarry threads setup output to later steps");
@@ -58,11 +95,197 @@ function testDriver() {
   const re = driver.loadState(args);
   if (re.completed.includes("setup")) ok("phase-state persists + reloads (--resume durability)");
   else fail("state round-trip", JSON.stringify(re));
+  const badFile = path.join(tmp, "bad.json");
+  fs.writeFileSync(badFile, "{not json");
+  const probeCode = "const d=require(" + JSON.stringify(path.join(__dirname, "spinup-orchestrate.js")) + ");console.log(JSON.stringify(d.loadState({state:" + JSON.stringify(badFile) + "})))";
+  const probe = spawnSync(process.execPath, ["-e", probeCode], { encoding: "utf8" });
+  let freshState = null;
+  try { freshState = JSON.parse(probe.stdout); } catch { }
+  if (freshState && freshState.completed.length === 0 && /not valid JSON/.test(probe.stderr)) ok("corrupt state file → reported on one line, treated as fresh");
+  else fail("corrupt state", probe.stderr + probe.stdout);
   fs.rmSync(tmp, { recursive: true, force: true });
 
   const nd = driver.normalizeData({ roadmapPath: "ROADMAP.md" });
   if ("serveUrl" in nd && "firstAction" in nd && nd.roadmapPath === "ROADMAP.md") ok("normalizeData carries {serveUrl,firstAction,roadmapPath}");
   else fail("normalizeData", JSON.stringify(nd));
+}
+
+async function testHealthAndTrackers() {
+  process.stdout.write("\nUNIT — health + trackers steps (injected runners)\n");
+  const log = () => {};
+  const h1 = await health.run({ repoRoot: "/x", log, args: { _runHealth: () => ({ code: 0, stdout: "[]", stderr: "" }) } });
+  if (h1.ok && h1.status === "done") ok("health: install check exit 0 → done");
+  else fail("health pass", JSON.stringify(h1));
+  const checks = JSON.stringify([{ name: "manifest present", ok: true }, { name: "hooks wired", ok: false, detail: "settings.json has no hooks" }, { name: "sprint probe", ok: false, detail: null }]);
+  const h2 = await health.run({ repoRoot: "/x", log, args: { _runHealth: () => ({ code: 1, stdout: checks, stderr: "" }) } });
+  if (!h2.ok && h2.status === "failed" && /hooks wired \(settings\.json has no hooks\)/.test(h2.message) && /sprint probe/.test(h2.message) && !/manifest present/.test(h2.message))
+    ok("health: names each failing check with its detail");
+  else fail("health fail", JSON.stringify(h2));
+  const bail = JSON.stringify({ ok: false, bailed: true, reason: "no package.json" });
+  const h3 = await health.run({ repoRoot: "/x", log, args: { _runHealth: () => ({ code: 1, stdout: bail, stderr: "" }) } });
+  if (!h3.ok && /no package\.json/.test(h3.message)) ok("health: the bail shape is reported with its reason");
+  else fail("health bail", JSON.stringify(h3));
+
+  const calls = [];
+  const passInit = () => { calls.push("init"); return { code: 0, stdout: "", stderr: "" }; };
+  const passVal = () => { calls.push("validate"); return { code: 0, stdout: JSON.stringify({ ok: true, checks: [] }), stderr: "" }; };
+  const t1 = await trackers.run({ repoRoot: "/x", log, args: { _runTrackersInit: passInit, _runTrackersValidate: passVal } });
+  if (t1.ok && t1.status === "done" && calls.join() === "init,validate") ok("trackers: init then validate, validate exit 0 → done");
+  else fail("trackers pass", JSON.stringify(t1) + calls.join());
+  const val = JSON.stringify({ ok: false, checks: [
+    { check: "required-paths", status: "FAIL", details: ["missing TRACKER.md"] },
+    { check: "definition-drift", status: "PASS", details: [] },
+    { check: "modes-consult-tracker", status: "FAIL", details: [] },
+  ] });
+  const t2 = await trackers.run({ repoRoot: "/x", log, args: { _runTrackersInit: passInit, _runTrackersValidate: () => ({ code: 1, stdout: val, stderr: "" }) } });
+  if (!t2.ok && t2.status === "failed" && /required-paths \(missing TRACKER\.md\)/.test(t2.message) && /modes-consult-tracker/.test(t2.message) && !/definition-drift/.test(t2.message))
+    ok("trackers: names every failing check");
+  else fail("trackers fail", JSON.stringify(t2));
+  const t3 = await trackers.run({ repoRoot: "/x", log, args: { _runTrackersInit: () => ({ code: 2, stdout: "", stderr: "init: root refused" }), _runTrackersValidate: passVal } });
+  if (!t3.ok && /init: root refused/.test(t3.message)) ok("trackers: init failure stops before validate and says why");
+  else fail("trackers init fail", JSON.stringify(t3));
+}
+
+function stubProject(installOk) {
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), "spinup-proj-"));
+  fs.mkdirSync(path.join(proj, ".claude"), { recursive: true });
+  fs.mkdirSync(path.join(proj, "scripts", "check"), { recursive: true });
+  fs.mkdirSync(path.join(proj, "scripts", "trackers"), { recursive: true });
+  fs.writeFileSync(path.join(proj, "package.json"), "{}\n");
+  fs.writeFileSync(path.join(proj, "scripts", "check", "install.js"),
+    installOk ? "console.log('[]');\n" : "console.log(JSON.stringify([{name:'manifest present',ok:false,detail:'missing'}]));process.exit(1);\n");
+  fs.writeFileSync(path.join(proj, "scripts", "trackers", "init.js"), "process.exit(0);\n");
+  fs.writeFileSync(path.join(proj, "scripts", "trackers", "validate.js"), "console.log(JSON.stringify({ok:true,checks:[]}));\n");
+  return proj;
+}
+
+function stateOf(proj) { return path.join(proj, ".mc", "spinup-state.json"); }
+
+function runCli(proj, extra) {
+  const r = spawnSync(process.execPath, [ORCH, "--repo-root", proj, "--state", stateOf(proj), "--json", ...extra], { cwd: proj, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  let body = null;
+  try { body = JSON.parse(r.stdout); } catch { }
+  let st = null;
+  try { st = JSON.parse(fs.readFileSync(stateOf(proj), "utf8")); } catch { }
+  return { code: r.status, body, state: st, stderr: r.stderr };
+}
+
+function testStateAndFlagsCli() {
+  process.stdout.write("\nUNIT — state, resume, finish, flags (driver CLI)\n");
+
+  const bad = stubProject(false);
+  const r1 = runCli(bad, ["health"]);
+  const la = r1.state && r1.state.lastAttempt;
+  if (r1.code === 1 && la && la.step === "health" && la.status === "failed" && la.at && /manifest present/.test(la.message))
+    ok("a failed step saves lastAttempt {step, status, at, message}");
+  else fail("lastAttempt failed", JSON.stringify({ code: r1.code, st: r1.state, err: r1.stderr }).slice(0, 400));
+  fs.rmSync(bad, { recursive: true, force: true });
+
+  const proj = stubProject(true);
+  const r2 = runCli(proj, ["--resume"]);
+  if (r2.code === 1 && r2.state && r2.state.completed.join() === "health,trackers,setup" && r2.body && r2.body.phase === "canon" && r2.state.lastAttempt.step === "canon" && !r2.state.finishedAt)
+    ok("--resume runs health, trackers, setup (drafted from the project), then stops at canon and records it");
+  else fail("resume chain", JSON.stringify({ code: r2.code, st: r2.state, body: r2.body && r2.body.message }).slice(0, 400));
+  const r3 = runCli(proj, ["--resume"]);
+  if (r3.body && Array.isArray(r3.body.ran) && r3.body.ran.join() === "canon") ok("a second --resume starts at the first missing step");
+  else fail("resume first missing", JSON.stringify(r3.body).slice(0, 200));
+
+  const oldSt = { schema: "mc/bootstrap/spinup-state/v2", completed: ["setup", "canon"], phases: { setup: { ok: true, at: "t", data: null }, canon: { ok: true, at: "t", data: null } } };
+  fs.writeFileSync(stateOf(proj), JSON.stringify(oldSt));
+  const r4 = runCli(proj, ["--resume"]);
+  if (r4.state && r4.state.completed.includes("health") && r4.state.completed.includes("trackers") && r4.body && r4.body.ran[0] === "health")
+    ok("an old state file does not skip the new health and trackers steps");
+  else fail("old state resume", JSON.stringify({ code: r4.code, ran: r4.body && r4.body.ran }));
+
+  const almost = { schema: "mc/bootstrap/spinup-state/v2", completed: driver.STEPS.filter((s) => s !== "health"), phases: {} };
+  fs.writeFileSync(stateOf(proj), JSON.stringify(almost));
+  const r5 = runCli(proj, ["--resume"]);
+  if (r5.code === 0 && r5.state && r5.state.finishedAt && !r5.state.lastAttempt) ok("completing the last missing step saves finishedAt");
+  else fail("finishedAt written", JSON.stringify({ code: r5.code, st: r5.state }).slice(0, 300));
+
+  const fin = { schema: "mc/bootstrap/spinup-state/v2", completed: driver.STEPS.slice(), phases: {}, finishedAt: "2026-01-02T03:04:05.000Z" };
+  fs.writeFileSync(stateOf(proj), JSON.stringify(fin));
+  const f1 = runCli(proj, []);
+  const f2 = runCli(proj, ["--resume"]);
+  if (f1.code === 0 && f1.body && f1.body.status === "already_finished" && f1.body.finishedAt === fin.finishedAt && f2.code === 0 && f2.body.status === "already_finished")
+    ok("after finishedAt, a run with no step (with or without --resume) says already finished and exits 0");
+  else fail("already finished json", JSON.stringify({ f1: f1.body, c1: f1.code, c2: f2.code }));
+  const text = spawnSync(process.execPath, [ORCH, "--repo-root", proj, "--state", stateOf(proj)], { cwd: proj, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  if (text.status === 0 && text.stdout.trim() === "spin-up already finished at 2026-01-02T03:04:05.000Z") ok("already finished prints the one plain line");
+  else fail("already finished text", text.stdout + text.stderr);
+  const f3 = runCli(proj, ["health"]);
+  if (f3.code === 0 && f3.body && f3.body.status === "ok" && f3.body.ran.join() === "health") ok("an explicit step still runs after finishedAt");
+  else fail("explicit step after finish", JSON.stringify(f3.body).slice(0, 200));
+
+  const outTmp = fs.mkdtempSync(path.join(os.tmpdir(), "spinup-la-out-"));
+  const stDir = fs.mkdtempSync(path.join(os.tmpdir(), "spinup-la-st-"));
+  const stTmp = path.join(stDir, "s.json");
+  const h = spawnSync(process.execPath, [ORCH, "canon", "--repo-root", REPO, "--intent", FIXTURE, "--product", "Acme", "--out", outTmp, "--state", stTmp, "--json"], { cwd: REPO, encoding: "utf8" });
+  let hs = null;
+  try { hs = JSON.parse(fs.readFileSync(stTmp, "utf8")); } catch { }
+  if (h.status === 3 && hs && hs.lastAttempt && hs.lastAttempt.step === "canon" && hs.lastAttempt.status === "needs_orchestration" && hs.lastAttempt.message)
+    ok("a hand-off to the model saves lastAttempt needs_orchestration");
+  else fail("lastAttempt hand-off", JSON.stringify(hs));
+  fs.rmSync(outTmp, { recursive: true, force: true });
+  fs.rmSync(stDir, { recursive: true, force: true });
+
+  const u = spawnSync(process.execPath, [ORCH, "--resum"], { cwd: proj, encoding: "utf8" });
+  if (u.status === 2 && /unknown flag --resum/.test(u.stderr) && /usage: node scripts\/bootstrap\/spinup-orchestrate\.js/.test(u.stderr)) ok("an unknown flag exits 2 with the usage line");
+  else fail("unknown flag", "exit " + u.status + " " + u.stderr);
+
+  const target = path.join(os.tmpdir(), "spinup-inplace-" + process.pid);
+  fs.mkdirSync(target, { recursive: true });
+  const ip = spawnSync(process.execPath, [ORCH, "--in-place", "--name", "Acme", "--what", "x", "--who", "y"], { cwd: target, encoding: "utf8" });
+  if (ip.status === 2 && /sets up the project it runs in/.test(ip.stderr) && /\/portfolio:new/.test(ip.stderr) && !/spinup: step/.test(ip.stdout) && !fs.existsSync(path.join(target, ".claude")))
+    ok("--in-place refuses to create a new project (exit 2, nothing run, nothing created)");
+  else fail("in-place refuse", "exit " + ip.status + " " + ip.stderr + " " + ip.stdout);
+  fs.rmSync(target, { recursive: true, force: true });
+  const inpl = (extra) => spawnSync(process.execPath, [ORCH, "--in-place", "--json", ...extra], { cwd: proj, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  const ok2 = inpl(["health"]);
+  if (ok2.status === 0) ok("--in-place runs normally inside an installed project");
+  else fail("in-place normal", ok2.stdout + ok2.stderr);
+  const refusals = [
+    [["--state", path.join(proj, "s.json"), "health"], "--state"],
+    [["--clone", "https://example.com/x.git", "health"], "--clone"],
+    [["--repo-root", path.dirname(proj), "health"], "--repo-root"],
+  ];
+  for (const [extra, label] of refusals) {
+    const r = inpl(extra);
+    if (r.status === 2 && /in-place/.test(r.stdout + r.stderr)) ok(`--in-place refuses ${label} (exit 2)`);
+    else fail(`in-place refuses ${label}`, "exit " + r.status + " " + r.stdout + r.stderr);
+  }
+  const same = inpl(["--repo-root", proj, "health"]);
+  if (same.status === 0) ok("--in-place accepts --repo-root naming the current folder");
+  else fail("in-place same root", same.stdout + same.stderr);
+
+  for (const bad of ["http://example.com", "ftp://localhost", "http://u:p@localhost:1"]) {
+    const r = spawnSync(process.execPath, [ORCH, "--serve-url", bad, "--json"], { cwd: proj, encoding: "utf8" });
+    if (r.status === 2 && /serve-url/.test(r.stdout + r.stderr)) ok(`--serve-url ${bad} exits 2`);
+    else fail("serve-url refuse " + bad, "exit " + r.status);
+  }
+  const af = (name, content) => { const f = path.join(proj, name); fs.writeFileSync(f, content); return f; };
+  const answersRun = (f) => spawnSync(process.execPath, [ORCH, "--answers", f, "--json", "health"], { cwd: proj, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  const goodAns = answersRun(af("ans-good.json", JSON.stringify({ name: "Acme", what: "sells mugs", who: "mug fans" })));
+  if (goodAns.status === 0) ok("--answers with a valid file is accepted");
+  else fail("answers good", goodAns.stdout + goodAns.stderr);
+  const argsFromFile = driver.parseArgs(["node", "x", "--answers", path.join(proj, "ans-good.json")]);
+  if (driver.validateInputs(argsFromFile) === null && argsFromFile.name === "Acme" && argsFromFile.what === "sells mugs" && argsFromFile.who === "mug fans")
+    ok("--answers sets name, what and who exactly as the flags do");
+  else fail("answers set", JSON.stringify([argsFromFile.name, argsFromFile.what, argsFromFile.who]));
+  const badFiles = {
+    missing: path.join(proj, "no-such.json"),
+    notJson: af("ans-nj.json", "not json"),
+    notString: af("ans-ns.json", JSON.stringify({ name: 5 })),
+    tooLong: af("ans-long.json", JSON.stringify({ name: "x".repeat(201) })),
+    control: af("ans-ctl.json", JSON.stringify({ what: "a\u0007b" })),
+    array: af("ans-arr.json", "[]"),
+  };
+  for (const [label, f] of Object.entries(badFiles)) {
+    const r = answersRun(f);
+    if (r.status === 2 && !/spinup: step/.test(r.stdout)) ok(`--answers ${label} exits 2`);
+    else fail("answers refuse " + label, "exit " + r.status);
+  }
+  fs.rmSync(proj, { recursive: true, force: true });
 }
 
 async function testSetup() {
@@ -103,7 +326,6 @@ async function testSetup() {
 
   const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), "spinup-setup2-"));
   fs.mkdirSync(path.join(tmp2, ".claude"), { recursive: true });
-  fs.writeFileSync(path.join(tmp2, "package.json"), "{}\n");
   const r3 = await setup.run(mkctx({ repoRoot: tmp2, product: "Zzz", args: { _runCheck: passCheck } }));
   if (!r3.ok && r3.status === "failed" && /intent source/.test(r3.message)) ok("setup: no intent source → failed (no exit-3 dead-end)");
   else fail("setup no-source", JSON.stringify(r3));
@@ -223,7 +445,7 @@ async function testPaint() {
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "spinup-paint-"));
   fs.writeFileSync(path.join(tmp, "package.json"), "{}\n");
-  const rr = await paint.run(mkctx({ repoRoot: tmp }));
+  const rr = await paint.run(mkctx({ repoRoot: tmp, existingProject: false }));
   if (rr.status === "needs_orchestration" && !/auto/i.test(JSON.stringify(rr))) ok("paint.run: product-side (needs_orchestration; no --auto path)");
   else fail("paint run", JSON.stringify(rr).slice(0, 200));
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -261,6 +483,8 @@ function testHeadlessJson() {
 
 (async () => {
   testDriver();
+  await testHealthAndTrackers();
+  testStateAndFlagsCli();
   await testSetup();
   await testCanon();
   await testRoadmap();

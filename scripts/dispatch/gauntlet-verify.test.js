@@ -51,6 +51,7 @@ function makeRecord(overrides = {}) {
     ok: true,
     provider: "openai",
     model: "gpt-5.5",
+    verdict: "pass",
     completed_at: new Date().toISOString(),
     ...overrides,
   };
@@ -110,7 +111,7 @@ test("valid: all roles well-formed → passes", () => {
     records: [
       makeRecord({ role: "frontend-reviewer", completed_at: new Date(now).toISOString() }),
       makeRecord({ role: "qa-reviewer",       completed_at: new Date(now).toISOString() }),
-      makeRecord({ role: "security-reviewer", completed_at: new Date(now).toISOString() }),
+      makeRecord({ role: "security-reviewer", verdict: "pass", completed_at: new Date(now).toISOString() }),
     ],
   });
 
@@ -124,7 +125,7 @@ test("valid: legacy 'redteam' requested → satisfied by a security-reviewer rec
   const res = verifyGauntlet({
     roles: ["redteam"],
     since: now - 60_000,
-    records: [makeRecord({ role: "security-reviewer", completed_at: new Date(now).toISOString() })],
+    records: [makeRecord({ role: "security-reviewer", verdict: "pass", completed_at: new Date(now).toISOString() })],
   });
   assert.strictEqual(res.ok, true, "redteam→security-reviewer alias must bridge the record");
   assert.strictEqual(res.roles[0].role, "security-reviewer", "requested role normalizes to canonical");
@@ -864,7 +865,7 @@ test("CLI: --roles + --since (no sprint/until) -> NOT refused (has window)", () 
 {
   const nowIso = new Date().toISOString();
   const sinceMs = Date.now() - 60_000;
-  const rec = (provider, extra = {}) => ({ role: "security-reviewer", ok: true, provider, model: "m", completed_at: nowIso, panel_run_id: "p1", ...extra });
+  const rec = (provider, extra = {}) => ({ role: "security-reviewer", ok: true, provider, model: "m", completed_at: nowIso, panel_run_id: "p1", verdict: "pass", ...extra });
   const verify = (records, extra = {}) => verifyGauntlet({ roles: ["security-reviewer"], since: sinceMs, records, ...extra });
   const row = (res) => res.roles[0];
 
@@ -885,6 +886,18 @@ test("CLI: --roles + --since (no sprint/until) -> NOT refused (has window)", () 
     assert.strictEqual(row(res).status, "claude-only");
     assert.strictEqual(row(res).satisfied, false);
     assert.deepStrictEqual(res.missingRoles, ["security-reviewer"]);
+  });
+  test("diversity: a multi-lab role whose counted stamps are all Claude is claude-only with its label", () => {
+    const res = verify([rec("claude")], { requireMultiLabRoles: ["security-reviewer"] });
+    assert.strictEqual(row(res).status, "claude-only");
+    assert.strictEqual(row(res).label, "pass — reviewed by Claude only — no second lab");
+    assert.strictEqual(row(res).satisfied, false);
+    assert.strictEqual(res.ok, false);
+  });
+  test("diversity: a role with no recorded verdict still carries the claude-only label", () => {
+    const res = verifyGauntlet({ roles: ["backend-builder"], since: sinceMs, records: [rec("claude", { role: "backend-builder", verdict: undefined })], requireMultiLabRoles: ["backend-builder"] });
+    assert.strictEqual(row(res).status, "claude-only");
+    assert.strictEqual(row(res).label, "reviewed by Claude only — no second lab");
   });
   test("diversity: a Claude-only result carrying the honest claude-only label is reported claude-only, still not multi-lab", () => {
     const res = verify([rec("claude", { diversity: "claude-only" })], { requireMultiLabRoles: ["security-reviewer"] });
@@ -969,6 +982,7 @@ test("CLI: --roles + --since (no sprint/until) -> NOT refused (has window)", () 
     );
     assert.strictEqual(r.status, 1, `exit ${r.status} ${r.stdout} ${r.stderr}`);
     assert.match(r.stdout, /Claude only/);
+    assert.ok(r.stdout.includes("pass — reviewed by Claude only — no second lab"), r.stdout);
   });
 }
 

@@ -5,6 +5,7 @@ const path = require("path");
 const os = require("os");
 const { execFileSync, spawnSync } = require("child_process");
 
+if (require.main === module) require("../sprint/project-root").requireProjectRoot("portfolio-bootstrap");
 const PROJECT = resolveProjectRoot();
 
 function resolveProjectRoot() {

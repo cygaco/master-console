@@ -1,0 +1,104 @@
+REVIEWED SP-FIXTURE-001 73446a9ceb532ca14a874baae5923bcc800fb7d3..f24789d75a4cfeaade646d413ad28ef9fe274e7e
+```json
+{
+  "agent": "qa-reviewer",
+  "scope": "functional",
+  "version": 1,
+  "verdict": "warn",
+  "confidence": 0.85,
+  "findings": [
+    {"id": "QA-001", "persona": "zombie-agent", "severity": "high", "file": ".claude/worktrees/sequential-frolicking-wadler", "line": 1, "evidence": "The builder's worktree is still on disk and locked. facts.txt line 4 lists it as 'efcc9db [worktree-sequential-frolicking-wadler] locked', and .git/worktrees/sequential-frolicking-wadler/locked reads 'claude session sequential-frolicking-wadler (pid 78336)'. The same folder is also committed on the sprint branch as an embedded-repo pointer: diff.txt lines 1498-1504 show 'new file mode 160000 ... Subproject commit efcc9db7c0965d3c0ac96002e0a0a707b4d8e832'. There is no .gitmodules file in git ls-files, and .gitignore has no .claude/worktrees entry. This file is outside the ticket's scope, which covers src/login.js, test/login.test.js and package.json.", "suggested_fix": "Run 'git rm --cached .claude/worktrees/sequential-frolicking-wadler' and add '/.claude/worktrees/' to .gitignore. Commit efcc9db is already on the branch (the ticket's linked_commits field says it was fast-forwarded), so then unlock and remove the worktree with 'git worktree unlock' and 'git worktree remove'."},
+    {"id": "QA-002", "persona": "silent-misconfig", "severity": "high", "file": ".claude/settings.json", "line": 17, "evidence": "This problem already existed at the base commit; settings.json is not in the diff. settings.json registers only five hook events: SessionStart (line 17), UserPromptSubmit (52), PreToolUse (73), PostToolUse (380) and PostCompact (519). It has no Stop or SessionEnd event. The project's CLAUDE.md names scripts/hooks/operator-contract-lint.js as a 'Stop hook, on by default', but nothing registers it. These in-scope hook files also have no settings entry: session-stop.js, session-end-team-teardown.js, handoff-live.js, skill-counter.js, tracker-completion-gate.js, retro-presence-check.js, ref-checker.js, protected-ref-transaction.js, create-worktree-from-head.js, build.js and test.js. I cannot tell whether the install leaves some of them out on purpose, or whether other scripts call them.", "suggested_fix": "Register the Stop and SessionEnd hooks that the docs describe, or fix CLAUDE.md so it does not claim them. This is a separate framework fix and is not tied to this unit."}
+  ],
+  "requiresHuman": false,
+  "details": {
+    "inputs": "REVIEW INPUTS block present; I read diff.txt, tests.txt and facts.txt.",
+    "checkout_check": "pass: <root>/.git is a directory, and .git/HEAD = 'ref: refs/heads/sprint/SP-FIXTURE-001', which matches the branch in the block.",
+    "scope_note": "The dispatch named no review_scope. The registry row for qa-reviewer covers traceability, integrity and functional, so the functional envelope carries the result and the integrity and traceability checks are included under details.integrity and details.traceability. Their findings use IDs QA-900 and up. scan_type is passive, narrowed to the REVIEW SCOPE list. The touchpoint framework files (scripts/hooks/*, .claude/commands/*, scripts/sprint/*, scripts/checks/*) are not changed by this diff; I checked them only for hook registration (QA-002).",
+    "scan_type": "passive",
+    "files_checked": 44,
+    "test_results_cited": [
+      "stage 1: 'node scripts/checks/run-tests.js --base 73446a9…' exit 0. TAP output: tests 5, pass 5, fail 0. Run as node --test on test/login.test.js.",
+      "stage 3: 'node scripts/checks/leak-gate.js' exit 1. The test result file notes it also fails at the base commit. The failures are framework-purity abs_path in scripts/hooks/lib/providers-antigravity.test.js and readme-drift (README.md is missing its version, skills and hooks lines). Both are pre-existing and not caused by this change.",
+      "stage 3: 'node scripts/checks/brand-leak-scan.js' exit 0.",
+      "No 'npm test' invocation is recorded as such (see QA-905)."
+    ],
+    "integrity": {
+      "pass": true,
+      "stories_checked": ["S-1", "S-2", "S-3"],
+      "ac_in_code": {
+        "AC-1.1": "met in code: src/login.js:20 returns before sha256 (:22). The test checks only the return value; the 'no hash is computed' part is not tested.",
+        "AC-1.2": "met: the typeof check at :20, and it cannot throw.",
+        "AC-2.1": "met in code at :21. The behaviour cannot be seen from outside the function (QA-901).",
+        "AC-2.2": "met: the typeof check at :21.",
+        "AC-2.3": "met in code: the guard is '> 64'. The test cannot tell this apart from '>= 64' (QA-901).",
+        "AC-3.1": "met: package.json:5 scripts.test = 'node --test test/login.test.js'. The suite passed 5/5 with exit 0 in stage 1.",
+        "AC-3.2": "met: package.json gains only a scripts block and no dependencies."
+      },
+      "copy": "copy.md says there is no user-visible text, and the change adds no strings. No copy_mismatch.",
+      "hallucinated_deps": "none. node:test, node:assert and crypto are built-ins, and ../src/login resolves.",
+      "redteam_plan": "pass. checkLogin returns true only when username is strictly the string 'demo' and the digest matches; the new typeof checks tighten this further. The test file contains no plaintext password and uses only 'x'.",
+      "phantoms": [],
+      "dropped": ["the 'no hash computed' proof that the design note prescribed (QA-900)"],
+      "violations": [
+        {"id": "QA-900", "type": "spec_drop", "story": "S-1 / S-2 (qa-plan regression check)", "severity": "high", "file": "test/login.test.js", "line": 7, "detail": "The guards are correct, but none of the five tests would fail without them; the whole suite passes against the base checkLogin. On the base code, ('demo','') hashes '' and fails the digest compare, so it returns false. ('demo', undefined or null) hashes 'undefined' or 'null' and returns false without throwing, unless the test user's password is literally that text. Every username test uses a non-'demo' username, so it returns false before any hash is computed. This misses the qa-plan.md:19 check that removing the empty-password guard must make npm test fail. It also skips the design consult in the ticket (T-29990101-001.yaml:66), which said to prove 'no hash computed' with mock.method(crypto,'createHash'). Fix: in the S-1 tests, spy on require('node:crypto').createHash (the same module object that src/login.js calls at run time) and assert callCount 0 for ('demo','') and ('demo',undefined). On the base code that call happens once, so the test would then pin the guard."},
+        {"id": "QA-901", "type": "spec_drop", "story": "S-2 (AC-2.1, AC-2.3)", "severity": "medium", "file": "src/login.js", "line": 22, "detail": "The username length guard cannot be seen from outside checkLogin. In 'username === TEST_USER.username && sha256(...)', any username other than 'demo' (every 64- or 65-character one) short-circuits to false before any hash is computed, with or without the guard. So no test of the public function can verify AC-2.1 or AC-2.3. The design note's proof 'createHash called for a 64-char username' (T-29990101-001.yaml:66) would fail against this code. Fix: either mark AC-2.1 and AC-2.3 as verified by reading the code (acceptance-criteria.md:20,24), or export the limit or a validator and test it directly."},
+        {"id": "QA-905", "type": "hygiene_violation", "story": "S-3 (AC-3.1)", "severity": "low", "file": "package.json", "line": 5, "detail": "AC-3.1 says 'npm test' on a fresh clone with no install. The test result file records run-tests.js running node --test on the same file, not an 'npm test' run. The command is equivalent, but the fresh-clone npm path is unrecorded."},
+        {"id": "QA-906", "type": "spec_drop", "story": "PRD desired behaviour ('existing behaviour for the test user is unchanged')", "severity": "low", "file": "test/login.test.js", "line": 1, "detail": "There is no test that the test user still logs in. The plan's recommended variant included the happy path. It can be tested without plaintext: mock createHash so it returns the stored digest, then assert checkLogin('demo','any') === true. That shows the guards do not block a valid string password."},
+        {"id": "QA-907", "type": "hygiene_violation", "story": "sprint records", "severity": "medium", "file": ".claude/project/sprint/decisions/routing-trace.jsonl", "line": 1, "detail": "Committed sprint records contain the absolute home-folder path, which includes the user's account name. Locations: routing-trace.jsonl:1-2 (artifact_path), sprints/SP-FIXTURE-001/current.yaml:42-51, full-reports/.../halt-2099-01-01T00-00-00-000Z.md:8, and the PRD line in every requirements/SP-FIXTURE-001/*.md header. The release plan targets local only, so nothing ships from this unit and it does not hold it. Under the never-deferred no-personal-content rule, these must be stripped before any push of this branch. The visible tail of the privacy check grades home paths LOW and still reports result OK; I cannot see whether these files are among the 116 lines not shown. The source is outside this review's file list (see scope_escape)."},
+        {"id": "QA-903", "type": "hygiene_violation", "story": "S-1/S-2 design note", "severity": "low", "file": "src/login.js", "line": 20, "detail": "The design consult said to check username first, then password. The code checks password first. Both guards return false with no side effects, so behaviour is identical. Informational only."}
+      ],
+      "summary": "All seven ACs are met in the code, with no copy, dependency or red-team problems. The tests prove less than the AC file claims (QA-900, QA-901)."
+    },
+    "traceability": {
+      "verdict": "warn",
+      "graph_note": "_requirements/_index has only .gitkeep and .provenance.json, so there is no requirements.graph.json. No ChangePlan or build_id was given, and there is no requirements-staged.jsonl. The graph-based traceability review was skipped because no requirements graph has been written for this product yet. I ran the six checks against the sprint requirement set instead.",
+      "checks": {
+        "behavior_to_requirement": {"verdict": "pass", "notes": ["The src/login.js:20 guard traces to R-1/S-1, :21 to R-2/S-2, and package.json scripts.test to R-3/S-3."]},
+        "requirement_to_code": {"verdict": "pass", "notes": ["R-1, R-2 and R-3 each have a matching code change."]},
+        "requirement_to_test": {"verdict": "warn", "notes": ["Every verified_by test name exists and passed in stage 1 (5/5, exit 0).", "None of the tests discriminates its guard (QA-900); AC-2.1 and AC-2.3 cannot be tested through the public function (QA-901)."]},
+        "contract_propagation": {"verdict": "pass", "notes": ["There is no shared-contracts folder and nothing in the change touches one. The exported signature checkLogin(username, password) -> boolean is unchanged."]},
+        "drift_hygiene": {"verdict": "warn", "notes": ["QA-902: T-29990101-001.yaml:27 links only S-1 although the ticket covers S-1 to S-3. linked_files (:43), linked_tests (:44) and completion_evidence (:75) are empty although status is done. current.yaml:5 status is still 'designing' and :61 checks.tests.status is 'not_run', and :4 objective is the placeholder 'Run /sprint:plan to set this.' trace.md:11-13 Ticket column still reads 'T-…'.", "QA-904: prd.md:7 documentation scale is 'm' although the plan asked for xs. prd.md:49 lists one of the plan's three non-goals, and prd.md:55 lists only src/login.js as an affected surface (the plan contract lists three)."]},
+        "risk_class_agreement": {"verdict": "pass", "notes": ["cannot-assess: there is no ChangePlan riskClassAtPlanTime and no edit-watcher RCO to compare. The plan contract's risk_level 'low' matches the ticket's risk_level 'low' with risks [auth]. Commit messages were not supplied, so whether HEAD now carries the change-classification trailer that halt 0010 asked for is cannot-assess."]}
+      }
+    },
+    "clean_personas": ["stale-reader", "phantom-render", "cascade-amplifier", "gate-dodger", "spec-ghost", "flow-tracer", "data-flow-tracker", "state-differ", "timing-analyzer", "contract-verifier", "lifecycle-auditor"],
+    "persona_notes": {
+      "stale-reader": "Not applicable: there is no React, src/app or src/components. The only file under src/ is src/login.js.",
+      "phantom-render": "Not applicable: there are no UI components.",
+      "cascade-amplifier": "The STALE count under _docs is 0 (it holds only .gitkeep and .provenance.json), and no hook file changed in this diff.",
+      "gate-dodger": "No route.ts exists. checkLogin is a library function; rate limiting is a stated non-goal.",
+      "zombie-agent": "src has no TODO or not-implemented stubs. One orphaned, locked worktree was found (QA-001).",
+      "spec-ghost": "There is no src/lib/types.ts.",
+      "silent-misconfig": "See QA-002. events.jsonl (73 lines) is written, but every event carries session 'unknown'."
+    },
+    "flow_traces": [
+      {"scope": "src/login.js checkLogin", "ascii": "checkLogin(username, password)\n  |- password not a non-empty string ----------> return false   (no hash)\n  |- username not a string or length > 64 -----> return false   (no hash)\n  |- username !== 'demo' (short-circuit) ------> return false   (no hash)\n  '- sha256(password) === stored digest -------> return true / false", "mermaid": "flowchart TD\n  A[checkLogin u, p] --> B{p is a non-empty string?}\n  B -- no --> F1[return false, no hash]\n  B -- yes --> C{u is a string of at most 64 chars?}\n  C -- no --> F2[return false, no hash]\n  C -- yes --> D{u equals demo?}\n  D -- no --> F3[return false, no hash]\n  D -- yes --> E[sha256 of p equals stored digest]\n  E --> R[return true or false]", "issues_found": ["QA-901"]}
+    ],
+    "data_flows": [
+      {"field": "password", "chain": ["caller arg 2 -> guard src/login.js:20 -> sha256 src/login.js:15 (only when username is 'demo') -> compare src/login.js:22"], "breaks": [], "status": "intact"},
+      {"field": "username", "chain": ["caller arg 1 -> guard src/login.js:21 -> strict compare with TEST_USER.username src/login.js:22"], "breaks": [], "status": "intact"}
+    ],
+    "state_diffs": [{"transition": "n/a: checkLogin is a pure function with no saved state", "added": [], "removed": [], "type_changed": [], "anomalies": []}],
+    "timing_analysis": [{"scope": "src/login.js", "async_chains": [], "hazards": [], "issues_found": []}],
+    "contract_checks": [{"type": "checkLogin(username, password) -> boolean (module.exports)", "construction_sites": 1, "consumption_sites": 1, "mismatches": [], "issues_found": [], "note": "The signature and exports are unchanged; the only caller is test/login.test.js. Non-string inputs used to be coerced with String() and hashed; now they return false. This tightening is intended (inputs.md IN-1 Type: string)."}],
+    "lifecycle_audit": [{"component": "src/login.js (no components)", "effects_count": 0, "missing_cleanup": 0, "leaks": [], "issues_found": []}],
+    "scope_escape": [
+      {"path": "scripts/sprint/plan.js", "line": 521, "concern": "Writes an absolute artifact_path into routing-trace.jsonl; this is the source of QA-907."},
+      {"path": "scripts/sprint/design.js", "line": 423, "concern": "Writes an absolute artifact_path, and the requirement docs carry absolute paths; this is the source of QA-907."},
+      {"path": "scripts/hooks/lib/providers-antigravity.test.js", "line": 0, "concern": "Pre-existing framework-purity abs_path failure in leak-gate stage 3; also fails at base."},
+      {"path": "README.md", "line": 0, "concern": "Pre-existing readme-drift: the version, skills and hooks fact lines are missing; also fails at base."}
+    ],
+    "risks_remaining": [
+      "QA-900 (high): the tests do not pin the guards; add a createHash spy to the S-1 tests.",
+      "QA-001 (high): the builder worktree is still locked and committed as a gitlink; untrack it, ignore .claude/worktrees/ and remove the worktree.",
+      "QA-002 (high, pre-existing): no Stop or SessionEnd hooks are registered, although CLAUDE.md names a Stop enforcer.",
+      "QA-901 (medium): AC-2.1 and AC-2.3 cannot be tested through checkLogin; reword them or test a helper directly.",
+      "QA-907 (medium): committed sprint records contain the home-folder path; strip it before any push.",
+      "QA-902 (medium): ticket and sprint tracker fields have drifted (S-1-only link, empty evidence fields, status 'designing', placeholder objective, 'T-…' in trace.md).",
+      "QA-904, QA-905, QA-906, QA-903 (low): PRD and plan drift, no recorded 'npm test' run, no happy-path test, guard order differs from the design note."
+    ],
+    "summary": "Scan pass: two findings (orphaned and committed builder worktree; unregistered Stop/SessionEnd hooks, pre-existing). Analyze pass: no defects in the code. The checkLogin change is correct and safe, and every AC is met in code with tests passing 5/5 at exit 0. However, the tests would still pass with the guards removed, and three hygiene and tracking problems remain. Nothing is hold-class (no outsider-usable hole, no data loss, no false claim about a user's data), so the verdict is warn, with every finding as a known-issues row."
+  }
+}
+```

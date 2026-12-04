@@ -73,7 +73,7 @@ test("(2) RED seed — REAL verifyGauntlet: foreign-run / unstamped signed recor
   records.length = 0;
   const spawn2 = (_plan, _sprint, opts) => {
     const id = opts.env.MC_GAUNTLET_RUN_ID;
-    records.push(signed({ gauntlet_run_id: GO }), signed(), signed({ gauntlet_run_id: id }));
+    records.push(signed({ gauntlet_run_id: GO }), signed(), signed({ gauntlet_run_id: id, verdict: "pass" }));
     return { spawned: true, ok: true, recorded: true, route: "dispatch-agent" };
   };
   const green = rt.conductGauntletStep(COMP, SPRINT, decision(), { ...SEAMS, run, dispatch: true, spawn: spawn2, verifyGauntlet: real });

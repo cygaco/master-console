@@ -14,6 +14,7 @@ const DEPS = [
   "scripts/mc/repo-role.js",
   "scripts/hooks/lib/mc-env.js",
   "scripts/hooks/lib/split-brain-core.js",
+  "scripts/hooks/lib/tool-path.js",
 ];
 
 function write(root, rel, body) {

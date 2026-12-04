@@ -221,7 +221,6 @@ Detection (do this before marking the trace `quality_score >= 2`):
 
 Append a reasoning trace to `paths.tracesFile` with:
 - `id`: `RT-<next-integer>` (count existing entries + 1)
-- `ts`: ISO timestamp
 - `framework_selected`: The framework used in Phase 1.3
 - `framework_rationale`: WHY that framework was chosen
 - `history_match`: Trace ID from Phase 0 if one was found (else null)
@@ -232,10 +231,10 @@ Append a reasoning trace to `paths.tracesFile` with:
 - `source`: "fix:deep"
 - `learning_id`: ID of the learning appended in 5.1 (cross-link)
 
-**Exact write command** (memory-guard enforced, do NOT deviate):
+**Exact write command** (memory-guard enforced, do NOT deviate; the script adds the time):
 
 ```bash
-node -e "const {PATHS}=require('./scripts/hooks/lib/paths'); const fs=require('fs'); fs.appendFileSync(PATHS.tracesFile, JSON.stringify({id:'RT-XXX',ts:new Date().toISOString(),/* ... */})+'\n')"
+node scripts/append-trace.js '{"id":"RT-XXX", ...}'
 ```
 
 **Never use:** `writeFileSync` (blocked), bash `>>` or `echo >>` redirects (blocked by echo/redirect guards), literal path strings (use `PATHS.tracesFile` per Paths SSoT).

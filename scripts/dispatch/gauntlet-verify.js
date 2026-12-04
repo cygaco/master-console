@@ -10,6 +10,62 @@ const { normalizeRole } = require("../hooks/lib/role-aliases");
 const { verifyRecord, isValidGauntletRunId } = require("./attest-signing");
 const { parseRequiredFlag } = require("../lib/strict-flag");
 const securityChoice = require("./security-choice");
+const pv = require("./provenance-verifier");
+const readerVerdict = require("./reader-verdict");
+const CLAUDE_ONLY_ELIGIBLE = new Set(["failed", "no-record"]);
+const FELL_BACK_REFUSED_REASON =
+  "a Claude review of a security role counts only as the review runner's labelled Claude-only result, which needs this project's opt-in and both other labs signed out";
+
+const NO_CLOSE_HEAD_REASON = "the close names no commit to bind a security review to, so no security review counts for it";
+const FULL_COMMIT_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const sameHead = (r, head) => !!r && typeof r.code_sha === "string" && r.code_sha.toLowerCase() === head;
+
+function closeBindingProblem(r, records, head, selectionOf) {
+  if (!head) return NO_CLOSE_HEAD_REASON;
+  if (!sameHead(r, head)) return "the security review ran on another commit than the head being closed";
+  const runId = r.panel_run_id;
+  if (typeof runId !== "string" || !runId) return "the security review names no panel run, so no runner start record vouches for it";
+  const sel = selectionOf(runId);
+  if (!sel || sel.ok !== true) return `its panel run cannot be selected: ${(sel && sel.reason) || "no selection"}`;
+  const start = sel.start;
+  const namedHunters = (i) =>
+    Array.isArray(start.panel_packets)
+      ? (start.panel_packets[i] && start.panel_packets[i].hunter_dispatch_ids) || []
+      : start.panel_hunter_dispatch_ids || [];
+  const per = sel.packets.map((p, i) => {
+    const at = { index: p.index, ok: false };
+    if (!p.lanes.length) return { ...at, reason: "the runner start names no lab lane for it" };
+    if (p.missingLaneIds.length) return { ...at, reason: `no record of its lab lane ${p.missingLaneIds[0]}` };
+    if (p.rejected.length) return { ...at, reason: p.rejected[0].reason };
+    for (const x of p.labRecords) {
+      const j = securityChoice.judgeClaudeOnlyOutcome(x, records, { verify: verifyRecord, selection: sel });
+      if (j.accept !== true || j.kind !== "lab-pass") return { ...at, reason: `the ${x.provider} lab's review does not count: ${j.reason}` };
+      if (!sameHead(x, head)) return { ...at, reason: `the ${x.provider} lab's review ran on another commit than the head being closed` };
+    }
+    const h = p.hunter || {};
+    const fired = namedHunters(i).length > 0 || p.lanes.length >= 2 || !!p.hunterRecord || h.verdict === "fail";
+    if (fired && h.verdict !== "pass" && h.verdict !== "warn") return { ...at, reason: h.reason || "the Claude hunter's review does not count" };
+    return { index: p.index, ok: true, reason: null };
+  });
+  const all = pv.allPacketsPass(sel, per);
+  if (!all.ok) return `its panel run does not pass: ${all.reason}`;
+  const taken = sel.packets.some((p) => p.labRecords.some((x) => x === r || (x.dispatch_id === r.dispatch_id && x.attest_sig === r.attest_sig)));
+  if (!taken) return "the runner start record of its panel run does not name it";
+  return null;
+}
+
+function diversityFailClosedRoles(seam) {
+  if (Array.isArray(seam)) return new Set(seam.map((r) => normalizeRole(String(r).trim())).filter(Boolean));
+  const out = new Set([pv.PANEL_ROLE]);
+  try {
+    const roles = require("./registry-roles").loadRoles();
+    for (const [name, row] of Object.entries(roles || {})) {
+      if (row && typeof row === "object" && row.fails_closed_on_diversity_loss === true) out.add(normalizeRole(name));
+    }
+  } catch {
+  }
+  return out;
+}
 
 const FUTURE_SKEW_ALLOWANCE_MS = 24 * 60 * 60 * 1000;
 
@@ -128,6 +184,12 @@ function verifyGauntlet(args = {}) {
     requireMultiLab = new Set(args.requireMultiLabRoles.map((r) => normalizeRole(r.trim())).filter(Boolean));
   }
 
+  const bindSecurityHead = args.securityHead !== undefined;
+  const securityHead =
+    bindSecurityHead && typeof args.securityHead === "string" && FULL_COMMIT_RE.test(args.securityHead.trim().toLowerCase())
+      ? args.securityHead.trim().toLowerCase()
+      : null;
+
   const rolesIn = Array.isArray(args.roles) ? args.roles : [];
   const seen = new Set();
   const roles = [];
@@ -153,6 +215,7 @@ function verifyGauntlet(args = {}) {
       considered: 0,
       roles: [],
       missingRoles: [],
+      labels: [],
       noRolesRequested: true,
     };
   }
@@ -225,7 +288,18 @@ function verifyGauntlet(args = {}) {
   }
 
   const byRole = new Map();
+  const runnerOutcomes = considered.filter((rec) => pv.isPanelOutcomeRecord(rec));
+  const readerGatedRoles = readerVerdict.readerRoles(args.readerRoleSeams);
+  const claudeOnlyOpts = { projectRoot: args.projectRoot, manifestPath: args.manifestPath, manifestSnapshot: args.manifestSnapshot };
+  const labels = [];
+  const failClosedRoles = diversityFailClosedRoles(args.diversityFailClosedRoles);
+  const selections = new Map();
+  const selectionOf = (runId) => {
+    if (!selections.has(runId)) selections.set(runId, pv.selectPanelInvocation(records, { panelRunId: runId, verify: verifyRecord }));
+    return selections.get(runId);
+  };
   for (const rec of considered) {
+    if (pv.isPanelStartRecord(rec) || pv.isPanelOutcomeRecord(rec)) continue;
     const canon = normalizeRole(rec.role);
     if (!canon) continue;
     if (!byRole.has(canon)) byRole.set(canon, []);
@@ -240,6 +314,9 @@ function verifyGauntlet(args = {}) {
     let record = null;
     let wellFormed = null;
     let diversity;
+    let verdictReason;
+    let uncountedLabs;
+    let acceptedVerdict = null;
 
     if (recs.length === 0) {
       status = "no-record";
@@ -258,13 +335,40 @@ function verifyGauntlet(args = {}) {
         const fromLedger = validRecs.filter((v) => groupKey(v) === groupKey(r)).map((v) => v.provider);
         if (!securityChoice.checkDiversityClaim(r.diversity, fromLedger).ok) return true;
         if (Array.isArray(r.lanes)) {
+          // liveness-verified: these are the lane entries a record carries inside its own diversity claim, read only to
           const fromLanes = r.lanes.filter((l) => l && l.ok === true).map((l) => l.provider);
           if (!securityChoice.checkDiversityClaim(r.diversity, fromLanes).ok) return true;
         }
         return false;
       };
-      const okRec = recs.find((r) => r.ok === true && !r.fallback && isWellFormedOkRecord(r) && sigOk(r) && !claimBad(r));
-      const fbRec = recs.find((r) => r.ok === true && r.fallback && isWellFormedOkRecord(r) && sigOk(r) && !claimBad(r));
+      const verdictGated = role === pv.PANEL_ROLE;
+      const labJudgement = new Map();
+      const judgeLab = (r) => {
+        if (!labJudgement.has(r)) {
+          let j = securityChoice.judgeClaudeOnlyOutcome(r, records, { verify: sigOk });
+          if (j.accept === true && bindSecurityHead) {
+            const why = closeBindingProblem(r, records, securityHead, selectionOf);
+            if (why) j = { ...j, accept: false, kind: "not-passed", reason: why };
+          }
+          labJudgement.set(r, j);
+        }
+        return labJudgement.get(r);
+      };
+      const readerGated = readerGatedRoles.has(role);
+      const readerJudgement = new Map();
+      const judgeReader = (r) => {
+        if (!readerJudgement.has(r)) readerJudgement.set(r, readerVerdict.judgeReaderRecord(role, r));
+        return readerJudgement.get(r);
+      };
+      // liveness-verified: these two reads ARE ledger rows; each passes only through sigOk, defined above in this
+      const okCandidates = recs.filter((r) => r.ok === true && !r.fallback && isWellFormedOkRecord(r) && sigOk(r) && !claimBad(r));
+      const okRec = okCandidates.find((r) => !verdictGated || judgeLab(r).accept === true);
+      const fbCandidates = recs.filter((r) => r.ok === true && r.fallback && isWellFormedOkRecord(r) && sigOk(r) && !claimBad(r));
+      const fbRec = fbCandidates[0];
+      const readerHeld = readerGated ? recs.filter((r) => sigOk(r) && readerVerdict.readerRecordHolds(role, r)) : [];
+      const notPassedRec = verdictGated
+        ? (!okRec && okCandidates.length ? okCandidates[0] : null)
+        : readerHeld.find(readerVerdict.saysFail) || readerHeld[readerHeld.length - 1] || null;
       const forgedRec = recs.find((r) => r.ok === true && isWellFormedOkRecord(r) && sigOk(r) && claimBad(r));
       const illTypedRec = recs.find((r) => r.ok === true && !isWellFormedOkRecord(r));
       const unsignedRec = requireSignature
@@ -272,10 +376,15 @@ function verifyGauntlet(args = {}) {
         : null;
       const failRec = recs.find((r) => r.ok !== true);
 
-      if (okRec) {
+      if (okRec && !(readerGated && notPassedRec)) {
         status = "ran";
         record = okRec;
         wellFormed = true;
+      } else if (notPassedRec) {
+        status = "not-passed";
+        record = notPassedRec;
+        wellFormed = true;
+        verdictReason = verdictGated ? judgeLab(notPassedRec).reason : judgeReader(notPassedRec).reason;
       } else if (fbRec) {
         status = "fell-back";
         record = fbRec;
@@ -301,15 +410,27 @@ function verifyGauntlet(args = {}) {
         wellFormed = null;
       }
 
+      if (readerGated && (status === "ran" || status === "fell-back")) {
+        record = [...okCandidates, ...fbCandidates].reduce((a, b) => (recordCompletedMs(b) >= recordCompletedMs(a) ? b : a));
+      }
+
       if (requireMultiLab.has(role) || recs.some(hasClaim)) {
+        const countedRecs = verdictGated ? validRecs.filter((v) => judgeLab(v).accept === true) : validRecs;
+        if (verdictGated) {
+          if (countedRecs.length) acceptedVerdict = judgeLab(countedRecs[0]).verdict;
+          const notCounted = validRecs.filter((v) => judgeLab(v).accept !== true);
+          if (notCounted.length) {
+            uncountedLabs = notCounted.map((v) => `the ${v.provider} lab's review does not count toward the labs that reviewed: ${judgeLab(v).reason}`).join("; ");
+          }
+        }
         const groups = new Map();
-        for (const v of validRecs) {
+        for (const v of countedRecs) {
           const k = groupKey(v);
           if (!groups.has(k)) groups.set(k, []);
           groups.get(k).push(v.provider);
         }
         const anyMulti = [...groups.values()].some((p) => securityChoice.deriveDiversity(p) === securityChoice.MULTI_LAB);
-        const all = validRecs.map((v) => v.provider);
+        const all = countedRecs.map((v) => v.provider);
         const flat = securityChoice.deriveDiversity(all);
         diversity = anyMulti
           ? securityChoice.MULTI_LAB
@@ -325,12 +446,62 @@ function verifyGauntlet(args = {}) {
     else if (status === "failed") satisfied = false;
     else satisfied = false;
 
+    let multiLabReason;
     if (satisfied && requireMultiLab.has(role) && diversity !== securityChoice.MULTI_LAB) {
       satisfied = false;
       if (diversity === securityChoice.CLAUDE_ONLY || diversity === securityChoice.SINGLE_LAB) status = diversity;
+      multiLabReason = uncountedLabs;
     }
 
-    return { role, status, satisfied, record, count: recs.length, wellFormed, ...(diversity !== undefined ? { diversity } : {}) };
+    let label;
+    if (status === securityChoice.CLAUDE_ONLY) {
+      label = acceptedVerdict ? securityChoice.claudeOnlyLabel(acceptedVerdict) : securityChoice.CLAUDE_ONLY_LINE;
+    }
+    let reason = status === "not-passed" ? verdictReason : multiLabReason;
+    const fellBackClosed = status === "fell-back" && failClosedRoles.has(role);
+    const outcomes = role === pv.PANEL_ROLE && (CLAUDE_ONLY_ELIGIBLE.has(status) || fellBackClosed) ? runnerOutcomes : [];
+    const candidates = [...(fellBackClosed ? [record] : []), ...outcomes];
+    if (candidates.length) {
+      const judged = candidates.map((o) => {
+        let j = securityChoice.judgeClaudeOnlyOutcome(o, records, { verify: verifyRecord, ...claudeOnlyOpts });
+        if (j.accept === true && bindSecurityHead && pv.isPanelOutcomeRecord(o)) {
+          const why = !securityHead
+            ? NO_CLOSE_HEAD_REASON
+            : !sameHead(o, securityHead)
+              ? "the review runner's Claude-only result is of another commit than the head being closed"
+              : null;
+          if (why) j = { ...j, accept: false, reason: why };
+        }
+        return { o, j };
+      });
+      const accepted = judged.find((x) => x.j.accept === true);
+      const refusedOutcome = judged.find((x) => pv.isPanelOutcomeRecord(x.o));
+      if (accepted) {
+        status = "claude-only";
+        record = accepted.o;
+        wellFormed = true;
+        diversity = securityChoice.CLAUDE_ONLY;
+        label = accepted.j.label;
+        satisfied = !requireMultiLab.has(role);
+        labels.push({ role, text: label, counted: satisfied, dispatch_id: accepted.o.dispatch_id, hunter_dispatch_id: accepted.o.hunter_dispatch_id });
+      } else if (refusedOutcome) {
+        status = "claude-only-refused";
+        record = refusedOutcome.o;
+        satisfied = false;
+        reason = refusedOutcome.j.reason;
+      } else {
+        status = "fell-back-refused";
+        satisfied = false;
+        reason = FELL_BACK_REFUSED_REASON;
+      }
+    }
+
+    return {
+      role, status, satisfied, record, count: recs.length, wellFormed,
+      ...(diversity !== undefined ? { diversity } : {}),
+      ...(label ? { label } : {}),
+      ...(reason ? { reason } : {}),
+    };
   });
 
   const missingRoles = roleResults
@@ -352,6 +523,7 @@ function verifyGauntlet(args = {}) {
     considered: considered.length,
     roles: roleResults,
     missingRoles,
+    labels,
   };
 }
 
@@ -400,11 +572,22 @@ if (require.main === module) {
           "                      Required when --since/--until are not provided.",
           "  --allow-failed      Accepted for backward compat; no longer greens a pure-failed role.",
           "                      A role whose only record is ok:false is never satisfied regardless of this flag.",
-          "  --strict-fallback   Fail when any role only fell back to Claude (default: fell-back counts as ran).",
+          "  --strict-fallback   Fail when any role only fell back to Claude (default: fell-back counts as ran, except for a role that fails closed on lab-diversity loss).",
           "  --multi-lab-roles a,b  Roles that must be reviewed by two or more labs (e.g. security-reviewer).",
           "                      Derived from the signed records' provider stamps, never from a label: a",
           "                      Claude-only (or one-lab) result is reported and does not satisfy the role; a",
           "                      record claiming a diversity its stamps do not back is refused.",
+          "",
+          "Security role, Claude-only result: when no lab review of security-reviewer counted, the review runner's",
+          "signed outcome record of an accepted Claude-only fallback is judged by the one acceptance rule:",
+          "  claude-only          counted (exit 0 if nothing else is missing) because this project switched on",
+          "                       mc.securityClaudeOnlyFallback and every other lab was known to be signed out or not installed; always printed",
+          "                       with its label \"<verdict> — reviewed by Claude only — no second lab\"; NOT a",
+          "                       multi-lab review (unsatisfied when the role is in --multi-lab-roles).",
+          "  claude-only-refused  the outcome record exists but does not count now; the row says why.",
+          "  fell-back-refused    a fell-back record (for example a Claude review fallback) of a role that fails",
+          "                       closed on lab-diversity loss never counts on its own; only the runner's labelled",
+          "                       Claude-only result can (other roles: fell-back counts unless --strict-fallback).",
           "  --no-require-sig    Disable origin-proof signature verification. Default is ON — a",
           "                      forged UNSIGNED ok:true record is fail-closed as 'unsigned'. Escape for",
           "                      transition/debug only; also MC_GAUNTLET_REQUIRE_SIG=0.",
@@ -498,8 +681,10 @@ if (require.main === module) {
     } else {
       const SEP = "─".repeat(60);
       const lines = [];
+      const counted = (result.labels || []).filter((l) => l && l.counted);
+      const headerLabel = result.ok && counted.length ? ` (${counted.map((l) => `${l.role}: ${l.text}`).join("; ")})` : "";
       lines.push(
-        `Gauntlet verification — run ${result.runId} — ${result.ok ? "PASS" : "FAIL"}`,
+        `Gauntlet verification — run ${result.runId} — ${result.ok ? "PASS" : "FAIL"}${headerLabel}`,
       );
       lines.push(SEP);
       if (result.ledgerMissing) {
@@ -526,13 +711,15 @@ if (require.main === module) {
             ? "ok"
             : r.status === "fell-back"
               ? "fb"
-              : r.status === "failed"
+              : r.status === "failed" || r.status === "not-passed"
                 ? "xx"
                 : r.status === "ill-typed"
                   ? "~~"
                   : r.status === "unsigned"
                     ? "$$"
-                    : "!!";
+                    : r.status === "claude-only" && r.label
+                      ? "co"
+                      : "!!";
         const role = String(r.role).padEnd(12);
         const status = String(r.status).padEnd(10);
         let detail = "";
@@ -543,6 +730,18 @@ if (require.main === module) {
         } else if (r.status === "unsigned" && r.record) {
           const provider = r.record.provider || "?";
           detail = `ok:true well-formed but UNSIGNED/forged — no valid origin-proof signature (provider=${provider}) — NOT trusted (fail-closed)`;
+        } else if (r.status === "claude-only" && r.label) {
+          detail = r.satisfied
+            ? `${r.label}; counted because this project switched on the Claude-only fallback and every other lab was known to be signed out or not installed; NOT a multi-lab review`
+            : `${r.label}; NOT a multi-lab review, so it does not satisfy a role that must be reviewed by two or more labs`;
+        } else if (r.status === "not-passed" && r.record && r.role !== pv.PANEL_ROLE) {
+          detail = `HELD — ${r.reason}`;
+        } else if (r.status === "not-passed" && r.record) {
+          detail = `${r.record.provider || "?"}/${r.record.model || "?"} is not counted as a pass — ${r.reason}`;
+        } else if (r.status === "claude-only-refused") {
+          detail = `a review by Claude alone was recorded but does not count — ${r.reason || "refused"}`;
+        } else if (r.status === "fell-back-refused" && r.record) {
+          detail = `${r.record.provider || "?"}/${r.record.model || "?"} fell back and does not count — ${r.reason}`;
         } else if (r.status === "forged-diversity" && r.record) {
           detail = `signed record claims diversity ${JSON.stringify(r.record.diversity)} but its provider stamps do not back it — claim REFUSED (fail-closed)`;
         } else if ((r.status === "claude-only" || r.status === "single-lab") && r.record) {

@@ -15,6 +15,7 @@ const fs = require("fs");
 const path = require("path");
 
 const { PROJECT, PATHS, relPath } = require("./lib/paths");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("./lib/network-path");
 
 const STRICT = process.env.PATH_GUARD_STRICT === "1";
 
@@ -104,6 +105,16 @@ process.stdin.on("end", () => {
 
     const filePath = (event.tool_input || {}).file_path || "";
     if (!filePath) process.exit(0);
+
+    if (isNetworkPath(filePath)) {
+      console.log(
+        JSON.stringify({
+          decision: "block",
+          reason: REFUSAL_MESSAGE(`${toolName} file_path`),
+        }),
+      );
+      process.exit(0);
+    }
 
     const ext = path.extname(filePath).toLowerCase();
     if (ext !== ".md" && ext !== ".js") process.exit(0);

@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { execSync, spawnSync } = require("child_process");
 const { isCanonical, roleStatus } = require("../testsuite/role");
+const { versionLineProblem } = require("../checks/readme-drift");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
@@ -83,6 +84,52 @@ function runScript(scriptRelative, args, env) {
     env: { ...process.env, ...(env || {}) },
   });
   return result;
+}
+
+function versionConsistency(root) {
+  const red = (message) => ({ ok: false, severity: "red", message });
+  const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(root, rel), "utf8"));
+  const manifestRel = ".claude/framework-manifest.json";
+  if (!fs.existsSync(path.join(root, "version.json"))) return red("version.json missing.");
+  if (!fs.existsSync(path.join(root, manifestRel))) return red("framework-manifest.json missing.");
+  const version = readJson("version.json").version;
+  if (typeof version !== "string" || !version) return red("version.json states no version.");
+
+  const problems = [];
+  const compare = (label, read) => {
+    let found;
+    try {
+      found = read();
+    } catch (e) {
+      problems.push(`${label} unreadable (${e.code || e.name})`);
+      return;
+    }
+    if (found !== version) problems.push(`${label}=${found === undefined ? "MISSING" : found}`);
+  };
+  compare("framework-manifest.json", () => readJson(manifestRel).version);
+  compare("package.json", () => readJson("package.json").version);
+  try {
+    const line = versionLineProblem(fs.readFileSync(path.join(root, "README.md"), "utf8"), version);
+    if (line) problems.push(`README.md **Version:** line=${line.kind === "missing" ? "MISSING" : line.found}`);
+  } catch (e) {
+    problems.push(`README.md unreadable (${e.code || e.name})`);
+  }
+  const capsuleRel = path.join("framework", "releases", version, "release.json");
+  const hasCapsule = fs.existsSync(path.join(root, capsuleRel));
+  if (hasCapsule) compare("capsule", () => readJson(capsuleRel).version);
+
+  if (problems.length) return red(`version mismatch: version.json=${version} but ${problems.join("; ")}`);
+  if (!hasCapsule)
+    return {
+      ok: false,
+      severity: "yellow",
+      message: `No release capsule for ${version} yet — run /mc:release ${version}.`,
+    };
+  return {
+    ok: true,
+    severity: "green",
+    message: `All sources agree: ${version} (version.json, framework-manifest.json, package.json, README.md, release capsule).`,
+  };
 }
 
 const GATES = [
@@ -411,54 +458,52 @@ const GATES = [
     ];
     let preExisting = [];
     let newlyAdded = [];
+    let read = "";
+    const git = (cmd) => execSync(cmd, { cwd: REPO_ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const lines = (s) => s.split("\n").map((l) => l.trim()).filter(Boolean);
+    const paths = `-- ${RUNTIME_LEAK_PATTERNS.join(" ")}`;
+    let allTracked;
     try {
-      const allTracked = execSync(
-        `git ls-files ${RUNTIME_LEAK_PATTERNS.join(" ")}`,
-        { cwd: REPO_ROOT, encoding: "utf8" },
-      )
-        .split("\n")
-        .filter((l) => l.trim());
-      let recentlyAdded = [];
-      let mergeBase = null;
-      try {
-        mergeBase = execSync(`git merge-base HEAD master`, {
-          cwd: REPO_ROOT,
-          encoding: "utf8",
-        }).trim();
-      } catch {
-        try {
-          mergeBase = execSync(`git rev-parse HEAD~1`, {
-            cwd: REPO_ROOT,
-            encoding: "utf8",
-          }).trim();
-        } catch {
-          mergeBase = null;
-        }
+      allTracked = lines(git(`git ls-files ${paths}`));
+    } catch {
+      return { ok: false, severity: "red", message: "runtime_leak_scan could not list tracked files (git ls-files failed), so a leak cannot be ruled out." };
+    }
+    if (allTracked.length > 0) {
+      let head = null;
+      let base = null;
+      let onTrunk = false;
+      try { head = git("git rev-parse HEAD").trim(); } catch { }
+      for (const ref of ["origin/main", "main", "master"]) {
+        try { base = git(`git merge-base HEAD ${ref}`).trim(); break; } catch { }
       }
-      if (mergeBase) {
+      if (!base || base === head) {
+        onTrunk = true;
+        try { base = git("git rev-parse --verify -q HEAD~1").trim(); } catch { base = null; }
+      }
+      if (!base) read = "in the repository's only commit";
+      else if (onTrunk) read = "in the last commit";
+      else read = "since the branch left the trunk";
+      let recentlyAdded;
+      if (base) {
         try {
-          recentlyAdded = execSync(
-            `git diff ${mergeBase}..HEAD --name-only --diff-filter=A ${RUNTIME_LEAK_PATTERNS.join(" ")}`,
-            { cwd: REPO_ROOT, encoding: "utf8" },
-          )
-            .split("\n")
-            .filter((l) => l.trim());
+          recentlyAdded = lines(git(`git diff ${base}..HEAD --name-only --diff-filter=A ${paths}`));
         } catch {
-          recentlyAdded = [];
+          return { ok: false, severity: "red", message: `runtime_leak_scan could not list the files added since ${base.slice(0, 12)} (git diff failed), so it cannot tell new leaks from old ones.`, details: allTracked.slice(0, 5) };
         }
+      } else {
+        recentlyAdded = allTracked;
       }
       const newSet = new Set(recentlyAdded);
       for (const f of allTracked) {
         if (newSet.has(f)) newlyAdded.push(f);
         else preExisting.push(f);
       }
-    } catch {
     }
     if (newlyAdded.length > 0) {
       return {
         ok: false,
         severity: "red",
-        message: `${newlyAdded.length} NEWLY-leaked runtime files in the last commit — block release.`,
+        message: `${newlyAdded.length} NEWLY-leaked runtime files ${read} — block release.`,
         details: newlyAdded.slice(0, 5),
       };
     }
@@ -477,58 +522,7 @@ const GATES = [
     };
   }),
 
-  gate("version_consistency", () => {
-    const versionFile = path.join(REPO_ROOT, "version.json");
-    const manifestFile = path.join(
-      REPO_ROOT,
-      ".claude",
-      "framework-manifest.json",
-    );
-    if (!fs.existsSync(versionFile))
-      return { ok: false, severity: "red", message: "version.json missing." };
-    if (!fs.existsSync(manifestFile))
-      return {
-        ok: false,
-        severity: "red",
-        message: "framework-manifest.json missing.",
-      };
-    const v = JSON.parse(fs.readFileSync(versionFile, "utf8"));
-    const m = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
-    if (v.version !== m.version) {
-      return {
-        ok: false,
-        severity: "red",
-        message: `version mismatch: version.json=${v.version} framework-manifest.json=${m.version}`,
-      };
-    }
-    const capsule = path.join(
-      REPO_ROOT,
-      "framework",
-      "releases",
-      v.version,
-      "release.json",
-    );
-    if (!fs.existsSync(capsule)) {
-      return {
-        ok: false,
-        severity: "yellow",
-        message: `No release capsule for ${v.version} yet — run /mc:release ${v.version}.`,
-      };
-    }
-    const c = JSON.parse(fs.readFileSync(capsule, "utf8"));
-    if (c.version !== v.version) {
-      return {
-        ok: false,
-        severity: "red",
-        message: `capsule version mismatch: version.json=${v.version} capsule=${c.version}`,
-      };
-    }
-    return {
-      ok: true,
-      severity: "green",
-      message: `All three sources agree: ${v.version}.`,
-    };
-  }),
+  gate("version_consistency", () => versionConsistency(REPO_ROOT)),
 
   gate("production_baseline", () => {
     const r = runScript("scripts/checks/production-baseline.js");
@@ -761,6 +755,34 @@ const GATES = [
     };
   }),
 
+  gate("newcomer_check", () => {
+    const rs = roleStatus();
+    if (!rs.canonical) {
+      return {
+        ok: true,
+        severity: "green",
+        message: `newcomer_check is opt-in for product repos (repoRole=${rs.role || "product"}) — skipped.`,
+      };
+    }
+    const script = path.join(REPO_ROOT, "scripts", "mc", "test-newcomer.js");
+    if (!fs.existsSync(script)) return { ok: false, severity: "red", message: "newcomer_check: scripts/mc/test-newcomer.js is missing." };
+    const r = spawnSync(process.execPath, [script], { cwd: REPO_ROOT, encoding: "utf8", timeout: 30 * 60_000, maxBuffer: 1 << 26 });
+    const lines = String(r.stdout || "").split(/\r?\n/).filter(Boolean);
+    const resultLine = lines[lines.length - 1] || "";
+    if (r.status === 0 && /^newcomer check SKIPPED: (git was not found|no public-tree identity file)/.test(resultLine)) {
+      return { ok: true, severity: "yellow", message: `newcomer_check not run — ${resultLine}` };
+    }
+    if (r.status === 0 && /^newcomer check PASSED/.test(resultLine)) {
+      return { ok: true, severity: "green", message: `newcomer_check: ${resultLine}` };
+    }
+    return {
+      ok: false,
+      severity: "red",
+      message: `newcomer_check FAILED (exit ${r.status === null ? "no exit; timed out or killed" : r.status}) — ${resultLine || "no result line"}`,
+      details: String(r.stderr || "").split(/\r?\n/).filter(Boolean).slice(-8),
+    };
+  }),
+
   gate("fence_falsifier_liveness", () => {
     const r = runScript("scripts/checks/falsifier-liveness.js", [
       "--manifest",
@@ -877,6 +899,50 @@ const GATES = [
       details: removals.map(describe).concat(changed.map(describe)).slice(0, 8),
     };
   }),
+
+  gate("public_copy_boundary", () => {
+    const rs = roleStatus();
+    if (!rs.canonical) {
+      if (rs.manifestExists && !rs.manifestReadable) {
+        return {
+          ok: true,
+          severity: "manual",
+          message:
+            ".claude/manifest.json exists but is unreadable — cannot resolve repoRole. The public-copy boundary check was NOT run; verify the manifest before release.",
+        };
+      }
+      return {
+        ok: true,
+        severity: "green",
+        message: `public_copy_boundary is for the canonical source only (repoRole=${rs.role || "product"}) — skipped.`,
+      };
+    }
+    if (!fs.existsSync(path.join(REPO_ROOT, "scripts", "public-repo"))) {
+      return {
+        ok: true,
+        severity: "green",
+        message: "public_copy_boundary n/a: this checkout carries no public-copy boundary (no scripts/public-repo/), so it is the public copy itself.",
+      };
+    }
+    const r = runScript("scripts/checks/public-boundary.js", ["--ref", "HEAD"]);
+    if (r.status === 0) {
+      return {
+        ok: true,
+        severity: "green",
+        message: "Public-copy boundary: every candidate path has a decision, the allowlist names nothing gone, and the public copy loads only what it carries.",
+      };
+    }
+    const lines = `${r.stdout || ""}${r.stderr || ""}`.split(/\r?\n/);
+    return {
+      ok: false,
+      severity: "red",
+      message:
+        r.status === 1
+          ? "Public-copy boundary FAILED — a path has no public-copy decision, the allowlist names a path that is gone or forbidden, or a shipped file loads a file the public copy does not carry. Ship it (allowlist.txt), keep it private (policy.json exclude), or drop the load."
+          : `Public-copy boundary check could not run (exit ${r.status}) - not a pass.`,
+      details: lines.filter((l) => /^\s+(UNDECIDED|STALE|CONFLICT|OPEN-LOAD|ALLOWLIST)\b|could not run/.test(l)).map((l) => l.trim()).slice(0, 10),
+    };
+  }),
 ];
 
 const NONSKIPPABLE = new Set(["published_emit_drift"]);
@@ -977,4 +1043,4 @@ if (require.main === module) {
   process.exit(summary.red > 0 ? 2 : summary.yellow > 0 ? 1 : 0);
 }
 
-module.exports = { run };
+module.exports = { run, versionConsistency };

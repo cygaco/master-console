@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
-const { execSync } = require("child_process");
+const { execFileSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
+const { projectChecksAllowed } = require("./lib/project-checks");
 
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
@@ -17,13 +18,14 @@ process.stdin.on("end", () => {
     }
 
     const cwd = event.cwd || process.env.CLAUDE_PROJECT_DIR || ".";
+    if (!projectChecksAllowed(process.env.CLAUDE_PROJECT_DIR || cwd)) process.exit(0);
     const tscBin = path.join(cwd, "node_modules", "typescript", "bin", "tsc");
 
     if (!fs.existsSync(tscBin)) {
       process.exit(0);
     }
 
-    execSync(`node "${tscBin}" --noEmit --pretty "${filePath}"`, {
+    execFileSync(process.execPath, [tscBin, "--noEmit", "--pretty", filePath], {
       cwd,
       stdio: ["pipe", "pipe", "pipe"],
       timeout: 15000,

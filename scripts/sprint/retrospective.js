@@ -6,6 +6,7 @@ const mcEnv = require("../hooks/lib/mc-env");
 const fs = require("fs");
 const path = require("path");
 const SPRINT = require("./paths");
+const { toRepoRelative } = require("../hooks/lib/paths");
 const {
   ensureDir,
   readText,
@@ -279,7 +280,7 @@ function buildSkeletonRetro(ctx) {
     retro_metadata: {
       synthesized_at: now,
       writer_version: WRITER_VERSION,
-      history_record: history ? historyYamlPath(ctx.sprintId) : "",
+      history_record: history ? toRepoRelative(historyYamlPath(ctx.sprintId)) : "",
       force_overwrite: Boolean(ctx.force),
     },
     created_at: now,
@@ -854,7 +855,7 @@ function main() {
     const result = recordTrace({
       phase: "retrospective",
       artifact_id: `retro:${sprintId}`,
-      artifact_path: retroYamlPath(sprintId),
+      artifact_path: toRepoRelative(retroYamlPath(sprintId)),
       sprint: sprintId,
       model: mcEnv.readEnv("RECORDING_MODEL") || "claude:claude-opus-4-8",
       recorded_by: "/sprint:retrospective",

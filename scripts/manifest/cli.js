@@ -2,6 +2,9 @@
 const fs = require("fs");
 const path = require("path");
 
+if (require.main === module && process.argv[2] === "migrate" && process.argv.includes("--apply")) {
+  require("../sprint/project-root").requireProjectRoot("manifest-migrate");
+}
 const REPO_ROOT = process.cwd();
 
 function loadPaths() {

@@ -13,6 +13,8 @@ Route a single build-chain **command/role** (e.g. `redteam`, `reviewer`, `qa`,
 This is a thin wrapper over the existing **Dispatch Console** (`scripts/dispatch.js`),
 which writes `.claude/manifest.json` + the matching agent frontmatter atomically with a
 backup ring — so a route change is safe and revertible.
+The ring is `.claude/runtime/dispatch-backups/`; old backups still under `.claude/agents/` are
+moved out into it, because every role file under `.claude/agents/` is loaded.
 
 > In MC, **the routable unit is the role** (the "command" that runs in the build
 > chain), not an individual slash-command. Skills/commands dispatch *through* roles, so

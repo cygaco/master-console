@@ -1,0 +1,63 @@
+REVIEWED SP-FIXTURE-001 73446a9ceb532ca14a874baae5923bcc800fb7d3..5ad234d6c63a047b4ea5fca47bcdeae324ec89eb
+
+**Verdict: PASS, score 90. Nothing blocks the unit; I found two medium problems.**
+
+- **Branch check:** the checkout is on the expected branch (sprint/SP-FIXTURE-001).
+- **Tests:** the conductor ran the tests itself (tests.txt, stage 1) and they exited 0 with 5 of 5 passing.
+- **The code change in `src/login.js` is clean.** It adds two early-return guards and one named constant, `MAX_USERNAME_LENGTH`. An empty, missing or non-string password returns false before any hashing. A missing or non-string username, or one longer than 64 characters (`> 64`), returns false without throwing. The type checks are validation at the function's boundary, which the spec asks for (AC-1.2, AC-2.2), so they are not defensive code. I found no stubs, no extra scope, no compatibility leftovers and no noise comments. `package.json` only gains a `scripts.test` entry, with no dependency added.
+- **Problem 1, accidental worktree commit (medium):** the diff commits `.claude/worktrees/sequential-frolicking-wadler` as a gitlink (mode 160000, commit efcc9db). That folder is a locked nested worktree, and there is no `.gitmodules` entry for it.
+- **Problem 2, test that can't fail (medium):** the test "allows a 64-character username past the length check" in `test/login.test.js` asserts `false`. A guard of `>= 64` would also return false there, so the test cannot catch a mistake at the 64-character boundary.
+- **Machine path in the docs (warning only):** the sprint requirement files written by the sprint tooling contain absolute home-directory paths (`C:\Users\<name>\...`). I did not hold on this because the project is a local proof copy with no public destination. If this branch is ever pushed somewhere public, this has to block.
+- **Hidden test fixtures:** none exist in this project, so there was nothing to apply.
+- **Out-of-scope note:** the conductor's security stage failed on framework-purity and readme-drift. It failed the same way on the base commit and the files involved are not part of this change, so I did not review it.
+
+```json
+{
+  "feature": "SP-FIXTURE-001 — Input checks for checkLogin",
+  "score": 90,
+  "verdict": "PASS",
+  "inputs": "block",
+  "evaluationSources": ["diff.txt", "tests.txt:stage-1 exit 0 (5/5 pass)", "facts.txt:worktree list + ls-files", "acceptance-criteria.md", "inputs.md", "redteam-plan.md"],
+  "checks": {
+    "holdout_fixture": { "pass": true, "notes": "_requirements/_shared/canonical-fixtures/step-expectations.json is absent and so is any golden.json; this is a backend unit that touches no step component. Nothing to evaluate." },
+    "code_quality": {
+      "passed": true,
+      "scoreDelta": -10,
+      "findings": [
+        {
+          "id": "7A-001",
+          "severity": "MEDIUM",
+          "subcheck": "scope_creep",
+          "file": ".claude/worktrees/sequential-frolicking-wadler",
+          "line": 1,
+          "evidence": "new file mode 160000 ... Subproject commit efcc9db7c0965d3c0ac96002e0a0a707b4d8e832: a locked nested worktree committed as a gitlink, with no .gitmodules entry",
+          "remediation": "git rm --cached the gitlink and ignore .claude/worktrees/ so worktrees are never staged"
+        },
+        {
+          "id": "7B-001",
+          "severity": "MEDIUM",
+          "subcheck": "half_finished",
+          "file": "test/login.test.js",
+          "line": 25,
+          "evidence": "test(\"allows a 64-character username past the length check\") asserts checkLogin(\"a\".repeat(64), \"x\") === false, which also holds if the guard were >= 64",
+          "remediation": "make the test able to fail on an off-by-one, for example by asserting the guard separately or using a variant whose result differs when 64 is rejected"
+        }
+      ],
+      "lowWarnings": [
+        "src/login.js:15 — String(text) in sha256 is now redundant because checkLogin only passes strings (pre-existing line, not changed by this diff)"
+      ]
+    }
+  },
+  "blocking_issues": [],
+  "warnings": [
+    "7A-001: .claude/worktrees/sequential-frolicking-wadler is committed as a gitlink with no .gitmodules entry (an accidental worktree commit)",
+    "7B-001: test/login.test.js:25, the 64-character boundary test cannot fail on a >= 64 off-by-one",
+    "The sprint requirement files (prd.md, inputs.md, acceptance-criteria.md and others, written by the sprint tooling) contain absolute home-directory paths. No hold: local proof project with no public destination. This must block if the branch is ever pushed publicly",
+    "scope_escape: the stage-3 leak-gate failures (framework-purity abs_path in scripts/hooks/lib/providers-antigravity.test.js; readme-drift in README.md) also fail at the base and are outside this change"
+  ],
+  "suggested_fixes": [
+    "Untrack .claude/worktrees/sequential-frolicking-wadler and add .claude/worktrees/ to .gitignore",
+    "Rewrite the 64-character test so a >= 64 guard would make it fail"
+  ]
+}
+```

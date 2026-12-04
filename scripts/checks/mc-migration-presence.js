@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("../hooks/lib/network-path");
 
 const START = Date.now();
 const NAME = "mc-migration-presence";
@@ -15,7 +16,8 @@ const JSON_OUT = process.argv.includes("--json");
 const TARGET_ROOT = path.resolve(
   arg("--target") || process.env.CLAUDE_PROJECT_DIR || process.cwd(),
 );
-const SOURCE_ROOT = path.resolve(arg("--source") || TARGET_ROOT);
+const NETWORK_SOURCE = isNetworkPath(arg("--source"));
+const SOURCE_ROOT = path.resolve((!NETWORK_SOURCE && arg("--source")) || TARGET_ROOT);
 const VERSION = arg("--to");
 
 function emit(result) {
@@ -45,6 +47,10 @@ if (!VERSION) {
     remediation: "node scripts/checks/mc-migration-presence.js --to <v>",
     evidence: {},
   });
+}
+
+if (NETWORK_SOURCE) {
+  emit({ status: "red", reason: REFUSAL_MESSAGE("--source"), evidence: {} });
 }
 
 const capsuleDir = path.join(SOURCE_ROOT, "framework", "releases", VERSION);

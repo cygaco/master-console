@@ -28,6 +28,24 @@
       "anchor": "none",
       "trains": ["product-lead", "marketing-lead", "qa-reviewer"],
       "maps_to": ["onboarding", "progressive-profiling", "activation"]
+    },
+    {
+      "guide": "COLD_OUTREACH_RAILS",
+      "path": "_knowledge/growth-mechanics/COLD_OUTREACH_RAILS.md",
+      "tier": "core",
+      "rule_prefix": "GRW-OUT",
+      "anchor": "none",
+      "trains": ["marketing-lead", "product-lead", "qa-reviewer"],
+      "maps_to": ["cold-outreach", "sending-reputation", "send-approval-gate"]
+    },
+    {
+      "guide": "COMMUNITY_PARTICIPATION_RULES",
+      "path": "_knowledge/growth-mechanics/COMMUNITY_PARTICIPATION_RULES.md",
+      "tier": "standard",
+      "rule_prefix": "GRW-COM",
+      "anchor": "none",
+      "trains": ["marketing-lead", "product-lead"],
+      "maps_to": ["community-participation", "organic-distribution", "self-promotion-disclosure"]
     }
   ],
   "coverage": {
@@ -40,7 +58,13 @@
       "fraud-minimum": ["REFERRAL_MECHANICS"],
       "onboarding": ["ONBOARDING_ACTIVATION"],
       "progressive-profiling": ["ONBOARDING_ACTIVATION"],
-      "activation": ["ONBOARDING_ACTIVATION"]
+      "activation": ["ONBOARDING_ACTIVATION"],
+      "cold-outreach": ["COLD_OUTREACH_RAILS"],
+      "sending-reputation": ["COLD_OUTREACH_RAILS"],
+      "send-approval-gate": ["COLD_OUTREACH_RAILS"],
+      "community-participation": ["COMMUNITY_PARTICIPATION_RULES"],
+      "organic-distribution": ["COMMUNITY_PARTICIPATION_RULES"],
+      "self-promotion-disclosure": ["COMMUNITY_PARTICIPATION_RULES"]
     },
     "complete": true
   }

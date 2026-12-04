@@ -33,6 +33,31 @@ You handle **single feature builds** during development. You dispatch builders, 
 
 The Agent tool is **not available to teammates**. Dispatch Layer 2 agents via Bash. **Route by provider** — read `manifest.agentProviders[<role>]` to determine whether to use Claude, OpenAI, or Gemini.
 
+**Review inputs — before any reviewer.** The reviewer specs (`frontend-reviewer`, `backend-reviewer`,
+`qa-reviewer`, `security-reviewer`) list no shell; it takes effect in a session whose role files carry
+this change. You are the conductor, so BEFORE you dispatch any of them you run the change's tests and the
+git/npm commands yourself, write three files (diff, test results, repo facts) and name them in each brief:
+
+```
+--- REVIEW INPUTS (written by the conductor; you have no shell) ---
+root: <absolute path of the checkout under review>
+branch: <branch name, or "detached">
+head: <full commit id under review>
+base: <full commit id the change is compared against>
+diff file: <absolute path>  (git diff base...head)
+test result file: <absolute path>  (the conductor's own test runs: each command, its exit code, the tail of its output)
+repo facts file: <absolute path, or "none">  (git worktree list; git ls-files; npm audit --json when a lockfile exists)
+--- END REVIEW INPUTS ---
+```
+
+- The test result file is your record (each command, its exit code, the tail of its output). Anything that
+  counts "tests passed" reads that file, never a sentence in a review.
+- A command-line lab route (GPT or Gemini) has no file access: put the block AND the three files' contents
+  inline, under `--- DIFF ---`, `--- TEST RESULTS ---` and `--- REPO FACTS ---`. If that does not fit the
+  route's prompt limit, do not dispatch and say why (`review_inputs_too_large`, size and limit). Never cut
+  content silently. The security panel's own packet path is unchanged.
+- A reviewer that reports `cannot-assess` is telling you which fact to supply.
+
 ### Routing pattern
 
 For every agent dispatch:
@@ -43,7 +68,8 @@ For every agent dispatch:
 #    The orchestrator MUST inline every file the agent's .md tells it to read.
 #
 #    Example for reviewer: read and inline the PRD, STORIES, holdout fixtures,
-#    the builder's output diff. Concatenate into the prompt body below.
+#    and the REVIEW INPUTS block with the diff file, test result file and repo
+#    facts file you wrote. Concatenate into the prompt body below.
 
 PROMPT_FILE=$(mktemp "$CLAUDE_PROJECT_DIR/.claude/runtime/.gamma-prompt.XXXXXX")
 cat > "$PROMPT_FILE" << 'EOF'
@@ -267,17 +293,25 @@ node scripts/dispatch/gauntlet-verify.js --roles "$ROLES" \
   --since "<gauntlet-start-ISO>" --until "<now-ISO>"
 ```
 
-It returns per role `ran` | `fell-back` | `failed` | `no-record`. **Any required
+It returns per role `ran` | `fell-back` | `failed` | `no-record` (and, for
+`security-reviewer`, `claude-only` | `claude-only-refused` | `fell-back-refused`). **Any required
 role = `no-record` ⇒ the gauntlet is INCOMPLETE, not passed**: mark it `no-record`
 in `gate_checks`, set `status: "fail"` with
-`halt_reason: "gauntlet_lane_no_dispatch_record"`, and report to α. (the
-`security-reviewer` `fell-back` to claude is acceptable; `no-record` is not.)
+`halt_reason: "gauntlet_lane_no_dispatch_record"`, and report to α. (A Claude-only
+`security-reviewer` review counts only under the project's opt-in
+(`mc.securityClaudeOnlyFallback`) with both other labs signed out, as the review runner's
+`claude-only` result, and always carries its label "reviewed by Claude only — no second lab";
+a `security-reviewer` `fell-back` record never counts on its own (`fell-back-refused`), and
+`no-record` is not a pass.)
 
 ## Post-feature test pilot
 
 After the review gauntlet (the derived roster — pod code-reviewers + qa-reviewer +
 security-reviewer) passes for the feature, run the **test pilot** before reporting
 GAMMA_RESULT:
+
+This pilot is the end-to-end run. It does not replace your own test runs: those happen BEFORE the
+reviewers are dispatched, and their result file is what the reviewers read.
 
 1. **test-runner** (always, when `_requirements/<feature>/tests/*.spec.ts` exists):
 

@@ -236,7 +236,7 @@ async function syncRegistry(opts) {
     } catch (err) {
       updateR = { ok: false, status: "internal-error", stderr: err.message };
     }
-    const resultVersion = updateR.ok ? detectMcVersion(product.repo_path) || toVersion : fromVersion;
+    const resultVersion = detectMcVersion(product.repo_path) || (updateR.ok ? toVersion : fromVersion);
     const r = {
       slug: product.slug,
       ok: !!updateR.ok,

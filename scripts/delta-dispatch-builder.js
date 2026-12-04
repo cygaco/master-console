@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
+const { readStoreOrExit } = (() => {
+  try {
+    return require("./hooks/lib/oneshot-store");
+  } catch {
+    return { readStoreOrExit: (p) => JSON.parse(fs.readFileSync(p, "utf8")) };
+  }
+})();
 
 const ROOT = path.resolve(__dirname, "..");
 const STORE = (() => {
@@ -28,7 +35,7 @@ if (!feature) {
 
 fs.mkdirSync(DISPATCH_DIR, { recursive: true });
 
-const store = JSON.parse(fs.readFileSync(STORE, "utf8"));
+const store = readStoreOrExit(STORE);
 const manifest = JSON.parse(fs.readFileSync(MANIFEST, "utf8"));
 
 const featureEntry = store.features[feature];

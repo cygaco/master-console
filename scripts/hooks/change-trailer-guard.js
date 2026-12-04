@@ -3,7 +3,8 @@
 
 const fs = require("fs");
 const path = require("path");
-const { spawnSync } = require("child_process");
+const { spawnTool } = require("./lib/tool-path");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("./lib/network-path");
 
 const SEGMENT_OPS = new Set(["&&", "||", ";", "|", "&", "(", ")"]);
 
@@ -282,6 +283,7 @@ function analyzeCommand(cmd, ctx) {
     k++;
     let dir = cwd;
     let sub = null;
+    let netField = null;
     while (k < seg.length) {
       const t = seg[k];
       if (t.type !== "word") {
@@ -290,7 +292,8 @@ function analyzeCommand(cmd, ctx) {
       }
       const v = t.value;
       if (v === "-C" && seg[k + 1] && seg[k + 1].type === "word") {
-        dir = path.resolve(dir, toNativePath(seg[k + 1].value));
+        if (isNetworkPath(seg[k + 1].value)) netField = netField || "Bash git -C";
+        else if (!netField) dir = path.resolve(dir, toNativePath(seg[k + 1].value));
         k += 2;
         continue;
       }
@@ -305,6 +308,10 @@ function analyzeCommand(cmd, ctx) {
       sub = v;
       k++;
       break;
+    }
+    if (netField) {
+      commits.push({ dir, kind: "network-path", why: netField });
+      continue;
     }
     if (sub !== "commit") continue;
 
@@ -375,6 +382,10 @@ function analyzeCommand(cmd, ctx) {
     }
 
     const base = { dir };
+    if (fileArg !== null && fileArg !== "-" && isNetworkPath(fileArg)) {
+      commits.push({ ...base, kind: "network-path", why: "Bash commit -F" });
+      continue;
+    }
     if (reuse || fixup) {
       commits.push({ ...base, kind: "inherit", why: reuse ? "reuses an existing message (-C/-c)" : "fixup/squash commit" });
       continue;
@@ -388,6 +399,12 @@ function analyzeCommand(cmd, ctx) {
           commits.push({ ...base, kind: "unparseable", why: "-F - with stdin the guard cannot see" });
           continue;
         }
+      } else if (isNetworkPath(fileArg)) {
+        commits.push({ ...base, kind: "network-path", why: "Bash commit -F" });
+        continue;
+      } else if (ctx && ctx.noRead) {
+        commits.push({ ...base, kind: "unparseable", why: "-F file not read in the network-path pass" });
+        continue;
       } else {
         const candidates = [path.resolve(dir, toNativePath(fileArg)), path.resolve(cwd, toNativePath(fileArg))];
         let text = null;
@@ -419,7 +436,7 @@ function analyzeCommand(cmd, ctx) {
 }
 
 function repoRoot(dir) {
-  const r = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true, timeout: 5000 });
+  const r = spawnTool("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true, timeout: 5000 });
   if (r.status !== 0) return null;
   const top = String(r.stdout || "").trim();
   return top ? path.resolve(top) : null;
@@ -442,7 +459,7 @@ function isHomeRepo(root) {
 const TRACKED_SURFACE_RE = /^(?:scripts|\.claude|framework|tests)\//;
 
 function stagedTrackedSurfacePaths(dir) {
-  const r = spawnSync("git", ["-C", dir, "diff", "--cached", "--name-only"], { encoding: "utf8", windowsHide: true, timeout: 5000 });
+  const r = spawnTool("git", ["-C", dir, "diff", "--cached", "--name-only"], { encoding: "utf8", windowsHide: true, timeout: 5000 });
   if (r.status !== 0) return [];
   return String(r.stdout || "")
     .split(/\r?\n/)
@@ -471,13 +488,14 @@ function modeFromEnv() {
   return "warn";
 }
 
-function warningMessage(errors, fixLines) {
+function warningMessage(errors, fixLines, riskLine) {
   return [
     "change-trailer-guard: warning: the change-classification trailer is missing or invalid (this hook does not block the commit).",
     ...errors.map((e) => `  - ${e}`),
     "",
     "Add these three lines to the final trailer block of the commit message (just above Co-Authored-By):",
     ...(fixLines || []).map((l) => `  ${l}`),
+    ...(riskLine ? [riskLine] : []),
     "Silence this warning: MC_CHANGE_TRAILER=off.",
     "",
   ].join("\n");
@@ -495,8 +513,11 @@ function decide(payload) {
   }
 
   const cwd = path.resolve(payload.cwd && payload.cwd !== "." ? payload.cwd : process.cwd());
+  const first = analyzeCommand(cmd, { cwd, noRead: true }).commits;
+  if (!first.length) return { exit: 0 };
+  const net = first.find((c) => c.kind === "network-path");
+  if (net) return { exit: 0, stdout: JSON.stringify({ decision: "block", reason: REFUSAL_MESSAGE(net.why) }) + "\n" };
   const { commits } = analyzeCommand(cmd, { cwd });
-  if (!commits.length) return { exit: 0 };
 
   const CT = require("../checks/change-trailer");
   const problems = [];
@@ -525,7 +546,7 @@ function decide(payload) {
 
   const errors = [...new Set(problems.flatMap((p) => p.errors))];
   emit("change-trailer-guard-warned", { errors, sprint: problems[0].sprint, trigger: problems[0].trigger, trackedPaths: problems[0].trackedPaths });
-  return { exit: 0, stderr: warningMessage(errors, CT.FIX_LINES) };
+  return { exit: 0, stderr: warningMessage(errors, CT.FIX_LINES, `Risks come from this list: ${CT.RISK_VOCAB.join(", ")}. ${CT.SECURITY_REVIEW_RISKS.join(", ")} put the change on the security review.`) };
 }
 
 function main() {
@@ -550,6 +571,7 @@ function main() {
     emit("change-trailer-guard-crash", { error: String((e && e.message) || e).slice(0, 200) });
     process.exit(0);
   }
+  if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   process.exit(result.exit);
 }

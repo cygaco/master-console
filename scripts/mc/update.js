@@ -4,11 +4,15 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const { printHumanReport, renderKeptEdits } = require("./report-format");
 const migrationsLoader = require("./migrations-loader");
+const mcEnv = require("../hooks/lib/mc-env");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("../hooks/lib/network-path");
 const preflightModule = require("./preflight");
+const hookEntry = require("../hooks/lib/hook-entry");
 const transactionModule = require("./transaction");
 const postflightModule = require("./postflight");
 const cHash = require("./lib/content-hash");
 const updateEvents = require("./lib/update-events");
+const ownMergeLocal = require("./lib/merge-local");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
@@ -74,7 +78,9 @@ function discoverCanonical(targetRoot, version) {
     if (fs.existsSync(manifestPath)) {
       const m = JSON.parse(stripBom(fs.readFileSync(manifestPath, "utf8")));
       const src = m && m.mc && m.mc.source;
-      if (src && !/^https?:\/\//.test(src)) tries.push(path.resolve(src));
+      if (isNetworkPath(src)) process.stderr.write(`${REFUSAL_MESSAGE(".claude/manifest.json mc.source")}
+`);
+      else if (src && !/^https?:\/\//.test(src)) tries.push(path.resolve(src));
     }
   } catch {
   }
@@ -82,7 +88,10 @@ function discoverCanonical(targetRoot, version) {
     const fi = path.join(targetRoot, ".claude", "framework-installed.json");
     if (fs.existsSync(fi)) {
       const j = JSON.parse(stripBom(fs.readFileSync(fi, "utf8")));
-      if (j && j.source && !/^https?:\/\//.test(j.source)) {
+      if (isNetworkPath(j && j.source)) {
+        process.stderr.write(`${REFUSAL_MESSAGE(".claude/framework-installed.json source")}
+`);
+      } else if (j && j.source && !/^https?:\/\//.test(j.source)) {
         tries.push(path.resolve(j.source));
       }
     }
@@ -180,26 +189,35 @@ function resolveTrueConflict({ dest, asset, mergeStrategy, localPath, root, base
     return null;
   }
   let merged = null;
+  let kept = [];
+  let mergedFrom = null;
+  let notUtf8 = null;
   const srcAbs = sourceTreeRoot && asset.src ? path.join(sourceTreeRoot, asset.src) : null;
   if (mergeLocal && srcAbs && fs.existsSync(srcAbs)) {
     try {
-      const localText = fs.readFileSync(localPath, "utf8");
-      const targetText = fs.readFileSync(srcAbs, "utf8");
-      const baseText = baseHash
-        ? mergeLocal.readInstalledBase({
-            sourceRoot: sourceTreeRoot,
-            installedCommit,
-            src: asset.src,
-            expectedHash: baseHash,
-          })
-        : null;
-      if (isJson) {
+      const decodeUtf8Strict = mergeLocal.decodeUtf8Strict || ownMergeLocal.decodeUtf8Strict;
+      const localBytes = fs.readFileSync(localPath);
+      mergedFrom = transactionModule.sha256Buffer(localBytes);
+      const localText = decodeUtf8Strict(localBytes);
+      const targetText = decodeUtf8Strict(fs.readFileSync(srcAbs));
+      if (localText === null) notUtf8 = "your file";
+      else if (targetText === null) notUtf8 = "the new version";
+      const baseAt = { sourceRoot: sourceTreeRoot, installedCommit, src: asset.src, expectedHash: baseHash };
+      const readBase = mergeLocal.readInstalledBaseResult || ownMergeLocal.readInstalledBaseResult;
+      const base = !notUtf8 && baseHash ? readBase(baseAt) : null;
+      if (base && base.notUtf8) notUtf8 = "the installed version";
+      const baseText = base && !base.notUtf8 ? base.text : null;
+      if (notUtf8) {
+      } else if (isJson) {
         const r = mergeLocal.mergeJsonUnion({
           localText,
           targetText,
           ...(typeof baseText === "string" ? { baseText } : {}),
         });
-        if (r && r.ok && typeof r.text === "string") merged = r.text;
+        if (r && r.ok && typeof r.text === "string") {
+          merged = r.text;
+          kept = Array.isArray(r.kept) ? r.kept : [];
+        }
       } else if (typeof baseText === "string") {
         const r = mergeLocal.mergeMarkdown3({ localText, baseText, targetText });
         if (r && r.clean && typeof r.text === "string") merged = r.text;
@@ -211,21 +229,33 @@ function resolveTrueConflict({ dest, asset, mergeStrategy, localPath, root, base
   if (merged !== null) {
     return {
       category: "MERGE_CLEAN",
-      reason: "edited by you and changed in this version — both sets of changes merged",
+      reason:
+        "edited by you and changed in this version — both sets of changes merged" +
+        (kept.length ? `; ${kept.length} kept, not in this release` : ""),
       mergedText: merged,
+      mergedFromSha256: mergedFrom,
+      ...(kept.length ? { keptNotInRelease: kept } : {}),
     };
   }
-  if (isJson) return null;
+  if (isJson && !notUtf8) return null;
   const sibling = freeSibling(root, dest + ".mc-new");
   return {
     category: "MERGE_KEPT_LOCAL",
-    reason: "edited by you and changed in this version — yours kept; the new version is written beside it as " + sibling,
+    reason:
+      "edited by you and changed in this version — " +
+      (notUtf8 ? `${notUtf8} is not UTF-8 text, so it was not merged; ` : "") +
+      "yours kept; the new version is written beside it as " + sibling,
+    ...(notUtf8 ? { notUtf8 } : {}),
   };
 }
 
 function classify(installed, capsule, targetRoot, options = {}) {
   const mergeLocal =
     options.mergeLocal !== undefined ? options.mergeLocal : loadMergeLocal();
+  const events =
+    options.emitEvents === false
+      ? { emitOwnershipTransitioned() {}, emitContentHashMismatch() {} }
+      : updateEvents;
   const userModified = new Set(
     installed && Array.isArray(installed.userModified)
       ? installed.userModified
@@ -250,11 +280,14 @@ function classify(installed, capsule, targetRoot, options = {}) {
     let category = "UNKNOWN";
     let reason = "";
     let mergedText;
+    let mergedFromSha256;
+    let keptNotInRelease;
+    let notUtf8;
 
     if (asset.owner === "framework_template" && localExists) {
       const matches = hashMatches(localSha, targetSha);
       if (!matches) {
-        updateEvents.emitOwnershipTransitioned(root, {
+        events.emitOwnershipTransitioned(root, {
           txId: null,
           file: dest,
           from: "framework_template",
@@ -300,7 +333,7 @@ function classify(installed, capsule, targetRoot, options = {}) {
       category = "UPDATE_SAFE";
       reason =
         "Already at target version (sha matches under LF normalization).";
-      updateEvents.emitContentHashMismatch(root, {
+      events.emitContentHashMismatch(root, {
         txId: null,
         file: dest,
         contentHashLocal: localSha,
@@ -360,13 +393,13 @@ function classify(installed, capsule, targetRoot, options = {}) {
           mergeLocal,
         });
         if (resolved) {
-          ({ category, reason, mergedText } = resolved);
+          ({ category, reason, mergedText, mergedFromSha256, keptNotInRelease, notUtf8 } = resolved);
         } else {
           category = "MERGE_CONFLICT";
           reason = "Local customized, mergeStrategy=" + mergeStrategy + " — changed both locally and in this version; requires human review.";
         }
         if (targetSha) {
-          updateEvents.emitContentHashMismatch(root, {
+          events.emitContentHashMismatch(root, {
             txId: null,
             file: dest,
             contentHashLocal: localSha,
@@ -386,6 +419,9 @@ function classify(installed, capsule, targetRoot, options = {}) {
       category,
       reason,
       ...(mergedText !== undefined ? { mergedText } : {}),
+      ...(mergedFromSha256 !== undefined ? { mergedFromSha256 } : {}),
+      ...(keptNotInRelease ? { keptNotInRelease } : {}),
+      ...(notUtf8 ? { notUtf8 } : {}),
     });
   }
 
@@ -470,12 +506,7 @@ function backupFile(targetRoot, txDir, relPath) {
   return dest;
 }
 
-function freeSibling(root, rel) {
-  if (!fs.existsSync(path.join(root, rel))) return rel;
-  let n = 2;
-  while (fs.existsSync(path.join(root, `${rel}.${n}`))) n++;
-  return `${rel}.${n}`;
-}
+const { freeSibling } = require("./lib/free-sibling");
 
 function mustRecordDelta(txDir, entry) {
   if (!transactionModule.recordDelta(txDir, entry)) {
@@ -485,18 +516,27 @@ function mustRecordDelta(txDir, entry) {
 
 function writeSiblingRecorded(txDir, targetRoot, siblingRel, bytes, preservesFor) {
   const abs = path.join(targetRoot, siblingRel);
-  mustRecordDelta(txDir, {
-    kind: "keep-local-sibling",
-    dest: siblingRel,
-    sha256: transactionModule.sha256Buffer(bytes),
-    ...(preservesFor ? { preservesFor } : {}),
-  });
   ensureDir(path.dirname(abs));
   fs.writeFileSync(abs, bytes, { flag: "wx" });
+  try {
+    mustRecordDelta(txDir, {
+      kind: "keep-local-sibling",
+      dest: siblingRel,
+      sha256: transactionModule.sha256Buffer(bytes),
+      ...(preservesFor ? { preservesFor } : {}),
+    });
+  } catch (err) {
+    try {
+      fs.unlinkSync(abs);
+    } catch {
+    }
+    throw err;
+  }
 }
 
-function replaceLiveRecorded(txDir, targetRoot, rel, src, kind) {
+function replaceLiveRecorded(txDir, targetRoot, rel, src, kind, expectSha256) {
   const abs = path.join(targetRoot, rel);
+  if (expectSha256 !== undefined) assertUnchanged(abs, rel, expectSha256);
   backupFile(targetRoot, txDir, rel);
   mustRecordDelta(txDir, {
     kind,
@@ -512,9 +552,12 @@ function replaceLiveRecorded(txDir, targetRoot, rel, src, kind) {
     return;
   }
   ensureDir(path.dirname(abs));
-  if (Buffer.isBuffer(src)) fs.writeFileSync(abs, src);
-  else fs.copyFileSync(src, abs);
+  writeViaTemp(abs, src, expectSha256 !== undefined ? () => assertUnchanged(abs, rel, expectSha256) : null, {
+    replaces: true,
+  });
 }
+
+const { writeViaTemp, assertUnchanged } = require("./lib/write-via-temp");
 
 function ensureDir(p) {
   fs.mkdirSync(p, { recursive: true });
@@ -561,6 +604,9 @@ function applyUpdateDecisions(
     merged: 0,
     kept_edited: 0,
     kept_new_beside: 0,
+    kept_not_written: 0,
+    refused_link: 0,
+    changed_during_update: 0,
   };
   const errors = [];
   const perFile = [];
@@ -571,6 +617,22 @@ function applyUpdateDecisions(
 
   for (const d of decisions) {
     const dstAbs = path.join(targetRoot, d.dest);
+    let journaled = false;
+    let refused = false;
+    const journal = (sha256) => {
+      mustRecordDelta(txDir, { kind: "entry-written", dest: d.dest, sha256 });
+      journaled = true;
+    };
+    const refusedLink = (abs, action) => {
+      const outside = transactionModule.outsideRoot(targetRoot, abs);
+      if (!outside) return false;
+      refused = true;
+      const reason = `${outside} — not ${action} through the link`;
+      counts.refused_link += 1;
+      perFile.push({ dest: d.dest, status: "refused_link", category: d.category, reason });
+      process.stderr.write(`mc:update: ${reason}\n`);
+      return true;
+    };
     try {
       switch (d.category) {
         case "ADD_SAFE":
@@ -605,20 +667,59 @@ function applyUpdateDecisions(
             perFile.push({ dest: d.dest, status: "unchanged", category: d.category });
             break;
           }
+          if (refusedLink(dstAbs, "written")) break;
+          if (d.category === "ADD_SAFE") {
+            ensureDir(path.dirname(dstAbs));
+            const writtenDigest = transactionModule.sha256File(srcAbs);
+            try {
+              fs.copyFileSync(srcAbs, dstAbs, fs.constants.COPYFILE_EXCL);
+            } catch (e) {
+              if (e.code !== "EEXIST") throw e;
+              journal(null);
+              const sibling = freeSibling(targetRoot, `${d.dest}.mc-new`);
+              try {
+                writeSiblingRecorded(txDir, targetRoot, sibling, fs.readFileSync(srcAbs));
+              } catch (err) {
+                const why = err.code === "EEXIST"
+                  ? `${sibling} was taken at that moment, and is left as it is`
+                  : `writing ${sibling} failed: ${err.code || err.message}`;
+                const reason = `created while the update ran — yours kept; the new version was not written (${why})`;
+                counts.kept_not_written += 1;
+                perFile.push({ dest: d.dest, status: "kept_not_written", category: d.category, reason });
+                process.stderr.write(`mc:update: ${d.dest} ${reason}\n`);
+                if (err.code !== "EEXIST") throw err;
+                break;
+              }
+              counts.kept_new_beside += 1;
+              const installedHash = cHash.contentHash(dstAbs);
+              const incomingHash = cHash.contentHash(srcAbs);
+              localOverrides.push({
+                path: d.dest, class: "content", action: "kept-local",
+                installedHash, incomingHash, sibling,
+                newerAvailable: installedHash !== incomingHash,
+                recordedAt: new Date().toISOString(),
+              });
+              const reason = `created while the update ran — yours kept; the new version is beside it as ${sibling}`;
+              perFile.push({ dest: d.dest, status: "kept_with_new_beside", category: d.category, sibling, reason });
+              process.stderr.write(`mc:update: ${d.dest} ${reason}\n`);
+              break;
+            }
+            journal(writtenDigest);
+            counts.added += 1;
+            perFile.push({ dest: d.dest, status: "added", category: d.category });
+            break;
+          }
           const existedBefore = fs.existsSync(dstAbs);
           if (existedBefore) {
             backupFile(targetRoot, txDir, d.dest);
             counts.backups += 1;
           }
+          const writtenDigest = transactionModule.sha256File(srcAbs);
           ensureDir(path.dirname(dstAbs));
           fs.copyFileSync(srcAbs, dstAbs);
-          if (d.category === "ADD_SAFE") {
-            counts.added += 1;
-            perFile.push({ dest: d.dest, status: "added", category: d.category });
-          } else {
-            counts.updated += 1;
-            perFile.push({ dest: d.dest, status: "repaired", category: d.category });
-          }
+          journal(writtenDigest);
+          counts.updated += 1;
+          perFile.push({ dest: d.dest, status: "repaired", category: d.category });
           break;
         }
         case "MERGE_CONFLICT": {
@@ -626,6 +727,7 @@ function applyUpdateDecisions(
             const asset = sourceAssets.get(d.dest);
             const srcAbs = asset ? path.join(sourceTreeRoot, asset.src) : null;
             if (fs.existsSync(dstAbs) && srcAbs && fs.existsSync(srcAbs)) {
+              if (refusedLink(dstAbs, "written")) break;
               const cls = keepLocalOwnerClass(d.dest);
               const installedHash = cHash.contentHash(dstAbs);
               const incomingHash = cHash.contentHash(srcAbs);
@@ -662,12 +764,14 @@ function applyUpdateDecisions(
             const asset = sourceAssets.get(d.dest);
             const srcAbs = asset ? path.join(sourceTreeRoot, asset.src) : null;
             if (fs.existsSync(dstAbs) && srcAbs && fs.existsSync(srcAbs)) {
+              if (refusedLink(dstAbs, "written")) break;
               let savedAbs = path.join(opts.conflictsDir, d.dest);
               if (fs.existsSync(savedAbs)) {
                 let n = 2;
                 while (fs.existsSync(`${savedAbs}.${n}`)) n++;
                 savedAbs = `${savedAbs}.${n}`;
               }
+              if (refusedLink(savedAbs, "saved")) break;
               ensureDir(path.dirname(savedAbs));
               fs.copyFileSync(dstAbs, savedAbs);
               replaceLiveRecorded(txDir, targetRoot, d.dest, srcAbs, "conflict-restore");
@@ -690,9 +794,11 @@ function applyUpdateDecisions(
             break;
           }
           if (fs.existsSync(dstAbs)) {
+            if (refusedLink(dstAbs, "deleted")) break;
             backupFile(targetRoot, txDir, d.dest);
             counts.backups += 1;
             fs.unlinkSync(dstAbs);
+            journal(null);
             counts.deleted += 1;
             perFile.push({ dest: d.dest, status: "deleted", category: d.category });
           } else {
@@ -713,6 +819,7 @@ function applyUpdateDecisions(
         }
         case "DELETE_CONFLICT": {
           if (opts.keepLocal && fs.existsSync(dstAbs)) {
+            if (refusedLink(dstAbs, "deleted")) break;
             const fromV = opts.fromVersion || "local";
             const sibling = freeSibling(targetRoot, `${d.dest}.local-${fromV}`);
             const installedHash = cHash.contentHash(dstAbs);
@@ -742,10 +849,28 @@ function applyUpdateDecisions(
           if (typeof d.mergedText !== "string") {
             throw new Error("MERGE_CLEAN decision carries no merged text");
           }
-          replaceLiveRecorded(txDir, targetRoot, d.dest, Buffer.from(d.mergedText, "utf8"), "keep-local-engine-restore");
+          if (typeof d.mergedFromSha256 !== "string") {
+            throw new Error("MERGE_CLEAN decision carries no digest of the file it merged");
+          }
+          if (refusedLink(dstAbs, "written")) break;
+          try {
+            replaceLiveRecorded(
+              txDir, targetRoot, d.dest, Buffer.from(d.mergedText, "utf8"), "keep-local-engine-restore", d.mergedFromSha256,
+            );
+          } catch (e) {
+            if (e.code !== "ECHANGED") throw e;
+            counts.changed_during_update += 1;
+            const reason = "changed during the update — kept as it is; the merged version was not written";
+            perFile.push({ dest: d.dest, status: "changed_during_update", category: d.category, reason });
+            process.stderr.write(`mc:update: ${d.dest} ${reason}\n`);
+            break;
+          }
           counts.backups += 1;
           counts.merged += 1;
-          perFile.push({ dest: d.dest, status: "merged", category: d.category, reason: d.reason || "" });
+          perFile.push({
+            dest: d.dest, status: "merged", category: d.category, reason: d.reason || "",
+            ...(d.keptNotInRelease ? { keptNotInRelease: d.keptNotInRelease } : {}),
+          });
           break;
         }
         case "MERGE_KEPT_LOCAL": {
@@ -754,6 +879,7 @@ function applyUpdateDecisions(
           if (!srcAbs || !fs.existsSync(srcAbs)) {
             throw new Error("source missing: " + (asset ? asset.src : "asset not in source manifest"));
           }
+          if (refusedLink(dstAbs, "written")) break;
           const sibling = freeSibling(targetRoot, d.dest + ".mc-new");
           writeSiblingRecorded(txDir, targetRoot, sibling, fs.readFileSync(srcAbs));
           counts.kept_new_beside += 1;
@@ -765,7 +891,12 @@ function applyUpdateDecisions(
             newerAvailable: installedHash !== incomingHash,
             recordedAt: new Date().toISOString(),
           });
-          perFile.push({ dest: d.dest, status: "kept_with_new_beside", category: d.category, sibling, reason: "yours kept; the new version is beside it as " + sibling });
+          const why = d.notUtf8 ? `${d.notUtf8} is not UTF-8 text, so it was not merged; ` : "";
+          perFile.push({
+            dest: d.dest, status: "kept_with_new_beside", category: d.category, sibling,
+            reason: why + "yours kept; the new version is beside it as " + sibling,
+            ...(d.notUtf8 ? { notUtf8: d.notUtf8 } : {}),
+          });
           break;
         }
         case "LOCAL_CUSTOMIZED":
@@ -776,6 +907,9 @@ function applyUpdateDecisions(
         default:
           counts.skipped_no_op += 1;
           perFile.push({ dest: d.dest, status: "skipped", category: d.category });
+      }
+      if (!journaled && !refused && transactionModule.SNAPSHOT_CATEGORIES.has(d.category)) {
+        journal(transactionModule.sha256File(dstAbs));
       }
     } catch (e) {
       counts.errors += 1;
@@ -834,7 +968,12 @@ function buildInstalledSnapshot(
         )
         .map((d) => d.dest)
     : [];
-  const modifiedSet = new Set([...priorUserModified, ...newlyUserModified]);
+  const perFile = (applyResult && Array.isArray(applyResult.perFile)) ? applyResult.perFile : [];
+  const destsWith = (status) => perFile.filter((p) => p.status === status).map((p) => p.dest);
+  const mergeNotWritten = new Set(destsWith("changed_during_update"));
+  const modifiedSet = new Set([
+    ...priorUserModified, ...newlyUserModified, ...destsWith("kept_with_new_beside"), ...destsWith("kept_not_written"),
+  ]);
   const decisionByDest = new Map(
     (Array.isArray(decisions) ? decisions : []).map((d) => [d.dest, d]),
   );
@@ -849,6 +988,7 @@ function buildInstalledSnapshot(
     const decision = decisionByDest.get(rec.dest);
     const sitsOnTarget =
       !!decision &&
+      !mergeNotWritten.has(rec.dest) &&
       (decision.category === "MERGE_CLEAN" ||
         (decision.category === "LOCAL_CUSTOMIZED" &&
           decision.reason === LOCAL_KEPT_LABEL));
@@ -897,6 +1037,16 @@ function buildInstalledSnapshot(
   };
 }
 
+function migrationChain(fromVersion, toVersion) {
+  try {
+    return migrationsLoader
+      .listMigrations(fromVersion, toVersion)
+      .map((f) => path.relative(migrationsLoader.MIGRATIONS_ROOT, f).replace(/\\/g, "/"));
+  } catch {
+    return [];
+  }
+}
+
 async function runMigrations(fromVersion, toVersion, targetRoot, alreadyApplied) {
   const files = migrationsLoader.listMigrations(fromVersion, toVersion);
   if (files.length === 0) {
@@ -940,12 +1090,156 @@ async function runMigrations(fromVersion, toVersion, targetRoot, alreadyApplied)
   }
 }
 
+function gitignoreLines(targetRoot) {
+  try {
+    return fs.readFileSync(path.join(targetRoot, ".gitignore"), "utf8").split("\n").map((l) => l.trimEnd());
+  } catch {
+    return [];
+  }
+}
+
+function describeUntracked(files, ignoreLines, { onDiskBefore, onDisk, inHead }) {
+  const gone = files.filter((f) => !onDiskBefore.has(f) || !onDisk(f));
+  const stagedOnly = files.filter((f) => !inHead.has(f));
+  const note = (f) => {
+    const notes = [];
+    if (!onDiskBefore.has(f)) notes.push("already gone from disk before the update");
+    else if (!onDisk(f)) notes.push("no longer on disk");
+    if (!inHead.has(f)) notes.push("not in your last commit: no longer staged to be added");
+    return notes.length ? ` (${notes.join("; ")})` : "";
+  };
+  const disk = gone.length === 0 ? "The files are still on disk." : "A file with no note about the disk is still on it.";
+  const lines = [
+    `git index: this update stopped tracking ${files.length} file(s). ${disk}`,
+    ...files.map((f) => `  stopped tracking: ${f}${note(f)}`),
+    ...ignoreLines.map((l) => `  added to .gitignore: ${l}`),
+  ];
+  if (stagedOnly.length === 0) {
+    lines.push("These removals are STAGED, not committed: your next commit records them.");
+  } else if (stagedOnly.length < files.length) {
+    lines.push(
+      "The removals of committed files are STAGED, not committed: your next commit records them. It records nothing for a file that is not in your last commit.",
+    );
+  }
+  const rules = ignoreLines.length
+    ? " and remove from .gitignore only the lines this update added (listed above)."
+    : " (this update added no line to .gitignore).";
+  lines.push(`To keep tracking a file: ${transactionModule.UNDO_ADD}${rules}`);
+  lines.push("If you track such a file again by hand and commit it, the next update stops tracking it again.");
+  if (gone.some((f) => inHead.has(f))) {
+    lines.push('For a committed file that is not on disk: git --literal-pathspecs reset -q -- "<file>"');
+  }
+  return lines;
+}
+
+function rollbackNames(rollback) {
+  return {
+    restored: rollback.restored || [],
+    removed: rollback.removed || [],
+    leftInPlace: rollback.leftInPlace || [],
+    notRestored: rollback.notRestored || [],
+  };
+}
+
+function describeRolledBack(targetRoot, files, rollback) {
+  let missing = files;
+  let unread = "";
+  try {
+    const tracked = new Set(transactionModule.trackedPaths(targetRoot, files));
+    missing = files.filter((f) => !tracked.has(f));
+  } catch (e) {
+    unread = ` (${e.message})`;
+  }
+  const what = rollback.failed ? "the rollback failed" : "the update was rolled back";
+  const index =
+    missing.length === 0
+      ? "the files listed above as no longer tracked are tracked again."
+      : `could NOT re-add (run ${transactionModule.UNDO_ADD} yourself): ${missing.join(", ")}${unread}`;
+  const rest = (rollback.notRestored || []).filter((f) => !missing.includes(f));
+  const others = rest.length ? ` | also not restored: ${rest.join(", ")}` : "";
+  return `git index: ${what}; ${index}${others}`;
+}
+
+function headPaths(targetRoot) {
+  const { git } = require("../lib/ensure-gitignore-line");
+  if (git(targetRoot, ["rev-parse", "-q", "--verify", "HEAD"]).status !== 0) return new Set();
+  const r = git(targetRoot, ["ls-tree", "-r", "-z", "--name-only", "HEAD"]);
+  if (r.status !== 0) throw new Error(`git ls-tree failed: ${(r.stderr || "").trim()}`);
+  return new Set(r.stdout.split("\0").filter(Boolean));
+}
+
+const FORCING_STEP = "001-untrack-mc-transients";
+
+const UNTRACK_STEP = path.join(__dirname, "..", "..", "migrations", "2.3.1-to-2.3.2", "001-untrack-transients.js");
+
+function forcedUntrackRefusal(targetRoot) {
+  const { git, isGitWorkTree } = require("../lib/ensure-gitignore-line");
+  if (!isGitWorkTree(targetRoot) || require("./repo-role").isCanonicalDir(targetRoot)) return null;
+  const listed = git(targetRoot, ["ls-files", "-z", "--", ".mc"]);
+  if (listed.status !== 0) {
+    const said = (listed.stderr || (listed.error && listed.error.message) || "").trim();
+    throw new Error(`git ls-files failed: ${said}`);
+  }
+  const files = [...new Set(listed.stdout.split("\0").filter(Boolean))];
+  const broken = files.find((f) => /[\r\n]/.test(f));
+  if (broken) {
+    return `a tracked file name contains a line break: ${JSON.stringify(broken)}. Rename or untrack it, then run the update again`;
+  }
+  if (!fs.existsSync(UNTRACK_STEP)) {
+    return "the staged-work check for this update is missing from this copy of Master Console (migrations/2.3.1-to-2.3.2). Run the update from a complete Master Console checkout, such as the release tag's worktree";
+  }
+  const { untrackRefusal } = require("../../migrations/2.3.1-to-2.3.2/001-untrack-transients");
+  return untrackRefusal(targetRoot, files);
+}
+
+async function runUntrackStep(targetRoot, log) {
+  if (!fs.existsSync(UNTRACK_STEP)) {
+    console.error("[update] this copy of Master Console does not carry the step that stops tracking committed run state and logs, so it was not run.");
+    return null;
+  }
+  const step = require("../../migrations/2.3.1-to-2.3.2/001-untrack-transients");
+  if (log.some((e) => e.migration === step.id && !e.skipped)) return null;
+  return step.apply({ targetRoot });
+}
+
 async function runBeforePreflightMigrations(fromVersion, toVersion, targetRoot, alreadyApplied) {
-  const trackedBefore = transactionModule.trackedPaths(targetRoot, [".mc"]);
-  const untracked = () => {
-    if (trackedBefore.length === 0) return [];
-    const still = new Set(transactionModule.trackedPaths(targetRoot, [".mc"]));
-    return trackedBefore.filter((p) => !still.has(p));
+  const exists = (f) => fs.existsSync(path.join(targetRoot, f));
+  const entryPath = (e) => e.slice(e.indexOf("\t") + 1);
+  let entries;
+  let trackedBefore;
+  let inHead;
+  const stop = (error) => ({ ok: false, error, log: [], newlyApplied: [], untracked: [], entries: [], ignoreLines: [], notice: [] });
+  try {
+    const planned = await migrationsLoader.listBeforePreflight(fromVersion, toVersion);
+    if (planned.some((m) => m.id === FORCING_STEP && !alreadyApplied.has(m.id))) {
+      const refused = forcedUntrackRefusal(targetRoot);
+      if (refused) return stop(refused);
+    }
+    entries = transactionModule.indexEntries(targetRoot, ["."]);
+    trackedBefore = [...new Set(entries.map(entryPath))];
+    inHead = trackedBefore.length ? headPaths(targetRoot) : new Set();
+  } catch (e) {
+    return stop(e.message);
+  }
+  const onDiskBefore = new Set(trackedBefore.filter(exists));
+  const ignoredBefore = new Set(gitignoreLines(targetRoot));
+  const done = () => {
+    const ignoreLines = gitignoreLines(targetRoot).filter(
+      (l) => l && !l.startsWith("#") && !ignoredBefore.has(l),
+    );
+    let files;
+    try {
+      const still = new Set(trackedBefore.length ? transactionModule.trackedPaths(targetRoot, ["."]) : []);
+      files = trackedBefore.filter((p) => !still.has(p));
+    } catch (e) {
+      return { ok: false, error: e.message, untracked: trackedBefore, entries, ignoreLines, notice: [] };
+    }
+    const gone = new Set(files);
+    const notice = files.length
+      ? describeUntracked(files, ignoreLines, { onDiskBefore, onDisk: exists, inHead })
+      : [];
+    for (const line of notice) process.stderr.write(`[update] ${line}\n`);
+    return { untracked: files, entries: entries.filter((e) => gone.has(entryPath(e))), ignoreLines, notice };
   };
   let log;
   try {
@@ -955,18 +1249,28 @@ async function runBeforePreflightMigrations(fromVersion, toVersion, targetRoot, 
       phase: migrationsLoader.BEFORE_PREFLIGHT,
     });
   } catch (e) {
-    return { ok: false, error: e.message, log: [], newlyApplied: [], untracked: untracked() };
+    return { ok: false, error: e.message, log: [], newlyApplied: [], ...done() };
   }
   for (const e of log) {
     process.stderr.write(`[update] before-preflight migration ${e.migration}: ${JSON.stringify(e.result)}\n`);
   }
+  const failed = "a step before the checks reported a failure";
   const bad = log.find((e) => e.result && e.result.ok === false);
+  let error = bad ? bad.result.error || failed : null;
+  if (!bad) {
+    try {
+      const extra = await runUntrackStep(targetRoot, log);
+      if (extra && !extra.ok) error = extra.error || failed;
+    } catch (e) {
+      error = e.message;
+    }
+  }
   return {
-    ok: !bad,
-    error: bad ? `${bad.migration}: ${bad.result.error || "returned ok:false"}` : null,
+    ok: error === null,
+    error,
     log,
     newlyApplied: log.filter((e) => !e.skipped && e.result && e.result.ok).map((e) => e.migration),
-    untracked: untracked(),
+    ...done(),
   };
 }
 
@@ -1044,6 +1348,14 @@ function runGenerators(targetRoot, decisions) {
       log.push({ generator: rel, status: "skipped", reason: "not present in target" });
       continue;
     }
+    const refusals = rel === "scripts/paths/build.js" ? require("./scaffold-core").pathsGeneratorRefusals(targetRoot, abs) : [];
+    if (refusals.length > 0) {
+      for (const s of refusals) {
+        process.stderr.write(`mc:update: ${s} — the paths generator was not run, so nothing is written through the link\n`);
+      }
+      log.push({ generator: rel, status: "skipped", reason: refusals.join("; ") });
+      continue;
+    }
     const r = spawnSync(process.execPath, [abs], {
       cwd: targetRoot,
       env: { ...process.env, CLAUDE_PROJECT_DIR: targetRoot },
@@ -1055,9 +1367,174 @@ function runGenerators(targetRoot, decisions) {
       status: r.status === 0 ? "ran" : "failed",
       exitCode: r.status,
       stderr: (r.stderr || "").slice(0, 200),
+      ...(rel === "scripts/hooks/build.js" && r.status === EXIT_LEFT_AS_IS
+        ? { settingsLeft: settingsLeftEntry(r.stderr) }
+        : {}),
     });
   }
   return { ran: true, generatedRebuilds, log };
+}
+
+const EXIT_LEFT_AS_IS = 3;
+function settingsLeftEntry(stderr) {
+  const obj = stderr && typeof stderr === "object" ? stderr : null;
+  const text = (obj ? obj.error : stderr) || "";
+  if (obj && obj.reason === "copy-not-saved") {
+    return {
+      file: ".claude/settings.json",
+      reason: `was read, but a copy of it could not be saved (${obj.copyError || "no reason given"}); the compile did not change its allow rules`,
+      kind: "copy",
+    };
+  }
+  const m = /settings(\.local)?\.json (is not .*?); left as it is/.exec(text);
+  let kind = "other";
+  if (m && m[2] === "is not inside the project (it leads out through a link)") kind = "link";
+  else if (/settings(\.local)?\.json (is not valid JSON|is not UTF-8 text|could not be read)/.test(text)) kind = "unreadable";
+  const quoted = String(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0];
+  return {
+    file: m && m[1] ? ".claude/settings.local.json" : ".claude/settings.json",
+    reason: m ? m[2] : quoted ? `could not be updated; the script said: ${quoted.slice(0, 300)}` : "could not be updated (the script gave no reason)",
+    kind,
+  };
+}
+
+const SETTINGS_REL = ".claude/settings.json";
+const SETTINGS_LOCAL_REL = ".claude/settings.local.json";
+const settingsCompile = () => require("./settings/compile.js");
+
+function unreadableLocalSettings(targetRoot) {
+  if (!fs.existsSync(mcProjectPath(targetRoot, "_mc/settings/defaults.json"))) return null;
+  const file = path.join(targetRoot, SETTINGS_LOCAL_REL);
+  let why;
+  try {
+    why = settingsCompile().localRewriteRefusal(file);
+  } catch (err) {
+    why = `could not be read (${err.code || err.message})`;
+  }
+  return why ? `${SETTINGS_LOCAL_REL} ${why}` : null;
+}
+
+function captureSettingsBefore(targetRoot, txDir) {
+  const out = { ownFrom: null, priorDefaults: null, error: null, statError: null };
+  try {
+    const dir = path.join(txDir, "settings-before");
+    fs.mkdirSync(dir, { recursive: true });
+    const take = (src, name) => {
+      try {
+        if (!fs.statSync(src).isFile()) return null;
+        if (name === "settings.json" && transactionModule.outsideRoot(targetRoot, src)) return null;
+      } catch (err) {
+        if (err && (err.code === "ENOENT" || err.code === "ENOTDIR")) return null;
+        if (!out.statError) out.statError = { file: path.relative(targetRoot, src).replace(/\\/g, "/"), code: err && err.code, message: err && err.message };
+        return null;
+      }
+      const dst = path.join(dir, name);
+      try {
+        fs.copyFileSync(src, dst);
+      } catch (err) {
+        if (name === "settings.json") {
+        if (!out.statError) out.statError = { file: path.relative(targetRoot, src).replace(/\\/g, "/"), code: err && err.code, message: err && err.message, copying: true };
+          return null;
+        }
+        throw err;
+      }
+      return dst;
+    };
+    out.ownFrom = take(path.join(targetRoot, SETTINGS_REL), "settings.json");
+    out.priorDefaults = take(mcProjectPath(targetRoot, "_mc/settings/defaults.json"), "defaults.json");
+  } catch (err) {
+    out.error = err.message;
+  }
+  return out;
+}
+
+function hooksOfSettingsFile(file) {
+  const out = [];
+  let doc;
+  try {
+    doc = JSON.parse(stripBom(fs.readFileSync(file, "utf8")));
+  } catch {
+    return out;
+  }
+  if (!doc || typeof doc !== "object" || !doc.hooks || typeof doc.hooks !== "object") return out;
+  for (const [event, blocks] of Object.entries(doc.hooks)) {
+    for (const b of Array.isArray(blocks) ? blocks : []) {
+      for (const h of b && Array.isArray(b.hooks) ? b.hooks : []) out.push({ event, matcher: (b && b.matcher) || "*", h });
+    }
+  }
+  return out;
+}
+
+function withHookNotes(lines, targetRoot, settingsBeforeFile) {
+  const notes = [];
+  const warned = new Set();
+  for (const rel of [SETTINGS_REL, SETTINGS_LOCAL_REL]) {
+    for (const { event, matcher, h } of hooksOfSettingsFile(path.join(targetRoot, rel))) {
+      const why = hookEntry.projectDirWarning(h);
+      const text = hookEntry.hookEntryText(h);
+      if (!why || warned.has(text)) continue;
+      warned.add(text);
+      notes.push(`${rel.replace(/^\.claude\//, "")}: hook ${event} (matcher ${matcher}): ${text} — ${why}`);
+    }
+  }
+  const kept = lines.filter((l) => !(/^settings\.local\.json: hook /.test(l) && [...warned].some((t) => l.includes(`: ${t} — `))));
+  let rewritten = 0;
+  if (settingsBeforeFile) {
+    const place = (event, matcher, h) => JSON.stringify([event, matcher, hookEntry.hookEntryIdentity(h)]);
+    const compiled = new Set();
+    for (const rel of [SETTINGS_REL, SETTINGS_LOCAL_REL]) {
+      for (const { event, matcher, h } of hooksOfSettingsFile(path.join(targetRoot, rel))) {
+        if (hookEntry.hookEntryText(h) !== "") compiled.add(place(event, matcher, h));
+      }
+    }
+    const counted = new Set();
+    for (const { event, matcher, h } of hooksOfSettingsFile(settingsBeforeFile)) {
+      if (!hookEntry.isLegacyFrameworkEntry(h)) continue;
+      const k = place(event, matcher, hookEntry.toExecEntry(h));
+      if (compiled.has(k) && !counted.has(k)) {
+        counted.add(k);
+        rewritten++;
+      }
+    }
+  }
+  if (rewritten > 0) kept.push(`${rewritten} framework hook${rewritten === 1 ? "" : "s"} now start${rewritten === 1 ? "s" : ""} without a shell`);
+  return [...kept, ...notes];
+}
+
+const readObject = (file) => {
+  try {
+    const v = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(fs.readFileSync(file)));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+};
+
+function ownEntriesLost(targetRoot, before) {
+  const defaultsFile = mcProjectPath(targetRoot, "_mc/settings/defaults.json");
+  if (!before.ownFrom || !fs.existsSync(defaultsFile)) return [];
+  const own = readObject(before.ownFrom);
+  const now = readObject(defaultsFile);
+  if (!own || !now) return [];
+  const sc = settingsCompile();
+  const local = readObject(path.join(targetRoot, SETTINGS_LOCAL_REL)) || {};
+  const prior = before.priorDefaults ? readObject(before.priorDefaults) : null;
+  const current = sc.flatten(readObject(path.join(targetRoot, SETTINGS_REL)) || {});
+  const sha = (file) => require("crypto").createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  const ownSha = own._defaultsSha;
+  let known = false;
+  let priorUsed = prior;
+  if (typeof ownSha === "string") {
+    if (before.priorDefaults && prior && sha(before.priorDefaults) === ownSha) known = true;
+    else if (sha(defaultsFile) === ownSha) {
+      priorUsed = now;
+      known = true;
+    }
+  }
+  const mine = sc.findOwn({ own, now, prior: priorUsed, local, known }).carried;
+  return mine
+    .filter((e) => !current.has(e.id) || JSON.stringify(current.get(e.id).value) !== JSON.stringify(e.value))
+    .map((e) => sc.describe(e));
 }
 
 function createNewlyIntroducedDirs(targetRoot, toVersion) {
@@ -1085,13 +1562,33 @@ function createNewlyIntroducedDirs(targetRoot, toVersion) {
   return { created };
 }
 
+function keptNotInReleaseLines(rows) {
+  const out = [];
+  for (const r of rows || []) {
+    for (const k of r.keptNotInRelease || []) {
+      const what = Object.prototype.hasOwnProperty.call(k, "entry") ? `${k.path} ${JSON.stringify(k.entry)}` : k.path;
+      out.push(`${r.dest}: kept, not in this release: ${what}`);
+    }
+  }
+  return out;
+}
+
+function notUtf8Lines(rows) {
+  return (rows || []).filter((r) => r.notUtf8).map((r) => `${r.dest}: ${r.reason}`);
+}
+
+function refuseLinkOut(targetRoot, abs, action) {
+  const outside = transactionModule.outsideRoot(targetRoot, abs);
+  if (outside) throw new Error(`${outside} — not ${action} through the link`);
+}
+
 async function run(opts) {
-  const pending = { targetRoot: null, paths: [] };
+  const pending = { targetRoot: null, paths: [], entries: [] };
   try {
     return await runUpdate(opts, pending);
   } finally {
     if (pending.paths.length > 0) {
-      const r = transactionModule.retrackPaths(pending.targetRoot, pending.paths);
+      const r = transactionModule.retrackPaths(pending.targetRoot, pending.paths, pending.entries);
       process.stderr.write(`[update] the update stopped early: ${transactionModule.describeRetrack(r)}\n`);
     }
   }
@@ -1101,6 +1598,10 @@ async function runUpdate(opts, pending) {
   const target = opts.to;
   const apply = !!opts.apply;
   const dryRun = !!opts.dryRun || !apply;
+
+  for (const [flag, value] of [["--source", opts.source], ["--source-root", opts.sourceRoot]]) {
+    if (isNetworkPath(value)) throw new Error(REFUSAL_MESSAGE(flag));
+  }
 
   let sourceRoot = opts.source ? path.resolve(opts.source) : REPO_ROOT;
   const targetRoot = opts.target ? path.resolve(opts.target) : REPO_ROOT;
@@ -1132,6 +1633,7 @@ async function runUpdate(opts, pending) {
   );
 
   let installed = readJSON(installedFile, null);
+  const priorInstallRecord = installed ? structuredClone(installed) : null;
   const currentManifest = readJSON(frameworkManifestFile, { version: "0.0.0" });
   const fromVersion =
     (installed && installed.installedVersion) ||
@@ -1140,6 +1642,32 @@ async function runUpdate(opts, pending) {
 
   if (!target) throw new Error("Missing --to <version>");
 
+  if (!dryRun) {
+    const claude = hookEntry.checkClaudeCodeVersion({ run: opts.claudeVersionRun });
+    if (claude.ok === false) {
+      return {
+        ok: false,
+        mode: "apply",
+        error: `${claude.message} The update was not started and nothing was changed.`,
+      };
+    }
+    if (!claude.found) {
+      process.stderr.write(`[update] Could not read the Claude Code version. Hooks will not run on Claude Code older than ${hookEntry.MIN_CLAUDE_CODE_VERSION}.\n`);
+    }
+  }
+
+  if (!dryRun) {
+    const unreadable = unreadableLocalSettings(targetRoot);
+    if (unreadable) {
+      return {
+        ok: false,
+        mode: "apply",
+        error: `SETTINGS REFUSED: ${unreadable}. The update was not started and nothing was changed. Fix the error in that file (or move it away), then run the update again.`,
+      };
+    }
+  }
+
+  let reconciledEdits = null;
   if (opts.reconcileBaseline) {
     if (!installed && fs.existsSync(installedFile)) {
       throw new Error(
@@ -1160,22 +1688,34 @@ async function runUpdate(opts, pending) {
         ...installed,
         userModified: Array.from(new Set([...prior, ...edited])).sort(),
       };
-      if (apply) {
-        fs.writeFileSync(
-          installedFile,
-          JSON.stringify(installed, null, 2) + "\n",
-        );
-      }
     }
-    process.stderr.write(
-      `[update] reconcile-baseline: ${edited.length} locally edited files ${apply ? "recorded" : "found (dry run, nothing written)"}; the update keeps them\n`,
-    );
+    reconciledEdits = edited;
+    if (dryRun) {
+      process.stderr.write(
+        `[update] reconcile-baseline: ${edited.length} locally edited files found (dry run, nothing written); the update keeps them\n`,
+      );
+    }
   }
 
   const capsule = loadCapsule(sourceRoot, target);
   if (capsule.release.version !== target) {
     throw new Error(
       `Capsule version mismatch: requested ${target}, capsule says ${capsule.release.version}`,
+    );
+  }
+
+  if (!dryRun) {
+    const files = opts.sourceRoot ? `, files from ${path.resolve(opts.sourceRoot)}` : "";
+    process.stderr.write(`[update] applying release ${target} from ${sourceRoot}${files}\n`);
+  }
+
+  if (reconciledEdits && !dryRun) {
+    if (reconciledEdits.length > 0) {
+      refuseLinkOut(targetRoot, installedFile, "written");
+      writeViaTemp(installedFile, Buffer.from(JSON.stringify(installed, null, 2) + "\n", "utf8"));
+    }
+    process.stderr.write(
+      `[update] reconcile-baseline: ${reconciledEdits.length} locally edited files recorded; the update keeps them\n`,
     );
   }
 
@@ -1186,7 +1726,7 @@ async function runUpdate(opts, pending) {
     sourceTreeRoot = findRepoRootFromCapsule(capsule.dir);
   }
 
-  const decisions = classify(installed, capsule, targetRoot, { sourceTreeRoot });
+  const decisions = classify(installed, capsule, targetRoot, { sourceTreeRoot, emitEvents: !dryRun });
   const counts = summarize(decisions);
   const byClass = planClass(decisions);
 
@@ -1204,10 +1744,14 @@ async function runUpdate(opts, pending) {
       C: byClass.C.length,
     },
     migrations: capsule.release.migrations || [],
+    migrationChain: migrationChain(fromVersion, target),
     postUpdateChecks: capsule.release.postUpdateChecks || [],
   };
 
   if (dryRun) {
+    for (const line of [...notUtf8Lines(decisions), ...keptNotInReleaseLines(decisions)]) {
+      process.stderr.write(`mc:update: ${line}\n`);
+    }
     const asRow = (d) => ({ id: d.id, dest: d.dest, category: d.category, reason: d.reason });
     const result = {
       ok: true,
@@ -1253,11 +1797,16 @@ async function runUpdate(opts, pending) {
   );
   pending.targetRoot = targetRoot;
   pending.paths = beforePreflight.untracked;
+  pending.entries = beforePreflight.entries;
   if (!beforePreflight.ok) {
     return {
       ok: false,
       mode: "apply",
-      error: `BEFORE-PREFLIGHT MIGRATION FAILED: ${beforePreflight.error}. The update stopped here; no framework file was copied.`,
+      error: `BEFORE-PREFLIGHT MIGRATION FAILED: ${beforePreflight.error}. The update stopped here; no framework file was copied.${
+        beforePreflight.ignoreLines.length
+          ? ` Lines added to .gitignore are still there: ${beforePreflight.ignoreLines.join(", ")}`
+          : ""
+      }`,
       report,
     };
   }
@@ -1325,6 +1874,16 @@ async function runUpdate(opts, pending) {
   if (opts.noTransaction) {
     txId = `${transactionModule.newTransactionId(targetRoot)}-notx`;
     txDir = path.join(targetRoot, ".mc", "transactions", txId);
+    const journalOutside = transactionModule.outsideRoot(targetRoot, path.dirname(txDir));
+    if (journalOutside) {
+      return {
+        ok: false,
+        mode: "apply",
+        error: `TRANSACTION BEGIN FAILED (ELINKOUT): the update journal folder ${journalOutside} — not writing through the link. Make .mc/ a real folder inside the project, then re-run.`,
+        report,
+        preflight: preflightReport,
+      };
+    }
     fs.mkdirSync(txDir, { recursive: true });
     fs.writeFileSync(
       path.join(txDir, "header.json"),
@@ -1384,16 +1943,22 @@ async function runUpdate(opts, pending) {
     }
   }
 
+  const settingsBefore = captureSettingsBefore(targetRoot, txDir);
+
   const applyStartedAt = Date.now();
   let applyResult;
   let migrationsResult;
   try {
+    if (settingsBefore.statError) {
+      const se = settingsBefore.statError;
+      throw new Error(`could not ${se.copying ? "copy" : "look at"} ${se.file} (${se.code || "error"}: ${se.message}); stopped before anything was rebuilt. Close whatever holds the file and run the update again`);
+    }
     if (pending.paths.length > 0) {
       if (
         !opts.noTransaction &&
-        !transactionModule.recordDelta(txDir, { kind: "untracked", paths: pending.paths })
+        !transactionModule.recordDelta(txDir, { kind: "untracked", paths: pending.paths, entries: pending.entries })
       ) {
-        throw new Error("could not record rollback delta for the untracked .mc/ files");
+        throw new Error("could not record rollback delta for the untracked files");
       }
       pending.paths = [];
     }
@@ -1436,9 +2001,17 @@ async function runUpdate(opts, pending) {
       );
     }
   } catch (err) {
+    const sayRolledBack = (rollback) => {
+      const { untracked, ignoreLines, notice } = beforePreflight;
+      if (opts.noTransaction || pending.paths.length > 0 || untracked.length === 0) return {};
+      const line = describeRolledBack(targetRoot, untracked, rollback);
+      process.stderr.write(`[update] ${line}\n`);
+      return { gitIndex: { untracked, ignoreLines, notice: [...notice, line] } };
+    };
+    const rollback = { failed: false, why: null, notRestored: [], restored: [], removed: [], leftInPlace: [] };
     if (!opts.noTransaction) {
       try {
-        transactionModule.rollbackTransaction(txDir, {
+        const r = transactionModule.rollbackTransaction(txDir, {
           trigger: applyResult && !applyResult.ok ? "apply" : "migration",
           failedAt:
             (applyResult &&
@@ -1447,12 +2020,30 @@ async function runUpdate(opts, pending) {
               applyResult.errors[0].dest) ||
             null,
           errorMessage: err.message,
+          expectedTarget: targetRoot,
         });
+        Object.assign(rollback, {
+          restored: r.restored || [],
+          removed: r.removed || [],
+          leftInPlace: r.leftInPlace || [],
+          notRestored: r.notRestored || [],
+        });
+        if (r.partial || r.error || rollback.leftInPlace.length) {
+          rollback.failed = true;
+          rollback.why = r.error || (r.partial ? "partial rollback" : "files changed after the update were left in place");
+        }
       } catch (rbErr) {
+        Object.assign(rollback, { failed: true, why: rbErr.message });
+      }
+      if (rollback.failed) {
+        const notBack = [...new Set([...rollback.notRestored, ...rollback.leftInPlace])];
+        const left = notBack.length ? ` | not restored: ${notBack.join(", ")}` : "";
         return {
           ok: false,
           mode: "apply",
-          error: `APPLY FAILED + ROLLBACK FAILED: ${err.message} | rollback: ${rbErr.message}`,
+          error: `APPLY FAILED + ROLLBACK FAILED: ${err.message} | rollback: ${rollback.why}${left}`,
+          rollbackReport: rollbackNames(rollback),
+          ...sayRolledBack(rollback),
           report,
           preflight: preflightReport,
           transaction: txId,
@@ -1463,7 +2054,11 @@ async function runUpdate(opts, pending) {
     return {
       ok: false,
       mode: "apply",
-      error: `APPLY ROLLED BACK: ${err.message}`,
+      error: opts.noTransaction
+        ? `APPLY FAILED (--no-transaction: nothing was rolled back): ${err.message}`
+        : `APPLY ROLLED BACK: ${err.message}`,
+      rollbackReport: rollbackNames(rollback),
+      ...sayRolledBack(rollback),
       report,
       preflight: preflightReport,
       apply: applyResult,
@@ -1474,6 +2069,18 @@ async function runUpdate(opts, pending) {
   }
   const applyDurationMs = Date.now() - applyStartedAt;
 
+  const warnings = [];
+  const noteWarning = (msg) => warnings.push(String(msg).replace(/\s+/g, " ").trim());
+  const warn = (msg) => {
+    noteWarning(msg);
+    console.warn(msg);
+  };
+  for (const p of applyResult.perFile) {
+    if (["refused_link", "kept_not_written", "changed_during_update"].includes(p.status)) {
+      noteWarning(`${p.dest}: ${p.reason}`);
+    }
+  }
+
   for (const capsuleMetaFile of ["checksums.json", "framework-manifest.json"]) {
     const srcMeta = path.join(sourceTreeRoot, "framework", "releases", target, capsuleMetaFile);
     const dstMeta = path.join(targetRoot, "framework", "releases", target, capsuleMetaFile);
@@ -1482,15 +2089,71 @@ async function runUpdate(opts, pending) {
         `mc:update: capsule metadata missing at ${srcMeta} — broken release layout (upgrade-gate step 3c fail-closed)`,
       );
     }
+    const metaOutside = transactionModule.outsideRoot(targetRoot, dstMeta);
+    if (metaOutside) {
+      process.stderr.write(`mc:update: ${metaOutside} — not written through the link\n`);
+      noteWarning(`${metaOutside} — not written through the link`);
+      continue;
+    }
     fs.mkdirSync(path.dirname(dstMeta), { recursive: true });
     fs.copyFileSync(srcMeta, dstMeta);
   }
 
-  const generatorsResult = runGenerators(targetRoot, decisions);
+  const refusedAtApply = new Set(
+    applyResult.perFile.filter((p) => p.status === "refused_link").map((p) => p.dest),
+  );
+  const generatedOutside = (d) =>
+    transactionModule.outsideRoot(targetRoot, path.join(targetRoot, d.dest));
+  const skippedGenerated = new Set();
+  const skipGenerated = (d, why) => {
+    skippedGenerated.add(d.dest);
+    process.stderr.write(`mc:update: generated file skipped: ${why} — no digest read or recorded through the link\n`);
+    noteWarning(`generated file skipped: ${why} — no digest read or recorded through the link`);
+  };
+  const generated = [];
+  for (const d of decisions) {
+    if (d.category !== "GENERATED_REBUILD") continue;
+    const outside = generatedOutside(d);
+    if (outside || refusedAtApply.has(d.dest)) skipGenerated(d, outside || `${d.dest} was refused as a link`);
+    else generated.push(d);
+  }
+  const digestOf = (d) => transactionModule.sha256File(path.join(targetRoot, d.dest));
+  const beforeGenerators = new Map(generated.map((d) => [d.dest, digestOf(d)]));
+  const generatorsResult = runGenerators(
+    targetRoot,
+    decisions.filter((d) => !skippedGenerated.has(d.dest)),
+  );
+  if (!opts.noTransaction) {
+    for (const d of generated) {
+      const outside = generatedOutside(d);
+      if (outside) {
+        skipGenerated(d, outside);
+        continue;
+      }
+      const after = digestOf(d);
+      if (after !== beforeGenerators.get(d.dest)) {
+        transactionModule.recordDelta(txDir, { kind: "entry-written", dest: d.dest, sha256: after });
+      }
+    }
+  }
+  const settingsLeft = [];
+  let settingsOwn = { carried: [], overrides: [], back: [], notApplied: [], asked: [], notes: [], lines: [], compiled: false };
+  const noteSettingsLeft = (entry) => {
+    if (settingsLeft.some((s) => s.file === entry.file)) return;
+    settingsLeft.push(entry);
+    const line = `${entry.file} ${entry.reason}; ${entry.kind === "copy" ? "" : "it was left as it is, so "}the framework's settings in it were not updated`;
+    noteWarning(line);
+    console.warn(`mc:update: ${line}`);
+  };
   if (generatorsResult.ran) {
     for (const g of generatorsResult.log) {
-      if (g.status === "failed") {
-        console.warn(
+      if (g.status === "skipped" && g.reason !== "not present in target") {
+        noteWarning(`generator ${g.generator} was not run — generated artifacts may be stale: ${g.reason}`);
+      }
+      if (g.settingsLeft) {
+        noteSettingsLeft(g.settingsLeft);
+      } else if (g.status === "failed") {
+        warn(
           `mc:update: generator ${g.generator} exited ${g.exitCode} — generated artifacts may be stale. stderr: ${g.stderr}`,
         );
       }
@@ -1504,8 +2167,10 @@ async function runUpdate(opts, pending) {
     );
   }
 
-  const scaffoldLog = (...a) =>
+  const scaffoldLog = (...a) => {
     process.stderr.write(`mc:update: scaffold — ${a.filter(Boolean).join(" ")}\n`);
+    if (a[0] === "warn" || a[0] === "fail") noteWarning(a.slice(1).filter(Boolean).join(" "));
+  };
   try {
     const scaffoldCore = require("./scaffold-core");
     if (scaffoldCore && typeof scaffoldCore.scaffoldProduct === "function") {
@@ -1516,7 +2181,7 @@ async function runUpdate(opts, pending) {
       });
     }
   } catch (err) {
-    console.warn(
+    warn(
       `mc:update: scaffold-core skipped (${err.message}) — structure skeleton/ROADMAP/PROJECT may be incomplete.`,
     );
   }
@@ -1525,23 +2190,42 @@ async function runUpdate(opts, pending) {
     const sc = require("./scaffold-core");
     if (sc && typeof sc.writeProductManifest === "function") {
       sc.writeProductManifest({ target: targetRoot, mcVersion: target, log: scaffoldLog });
+      if (!opts.noTransaction) {
+        const manifestFile = path.join(targetRoot, ".claude", "manifest.json");
+        const manifestOutside = transactionModule.outsideRoot(targetRoot, manifestFile);
+        if (manifestOutside) {
+          process.stderr.write(`mc:update: ${manifestOutside} — no digest read or recorded through the link\n`);
+          noteWarning(`${manifestOutside} — no digest read or recorded through the link`);
+        } else {
+          transactionModule.recordDelta(txDir, {
+            kind: "metadata-written",
+            dest: ".claude/manifest.json",
+            sha256: transactionModule.sha256File(manifestFile),
+          });
+        }
+      }
     }
   } catch (err) {
-    console.warn(`mc:update: manifest mc.version restamp skipped (${err.message}).`);
+    warn(`mc:update: manifest mc.version restamp skipped (${err.message}).`);
   }
 
+  let mirrorWriteFailures = [];
+  let adopted = [];
   try {
     const scaffoldCore = require("./scaffold-core");
     if (scaffoldCore && typeof scaffoldCore.populateMcMirror === "function") {
-      scaffoldCore.populateMcMirror({
+      const mirror = scaffoldCore.populateMcMirror({
         target: targetRoot,
         mcRoot: sourceTreeRoot,
         shipManifest: capsule.manifest,
         log: scaffoldLog,
+        priorInstallRecord,
       });
+      mirrorWriteFailures = (mirror && mirror.mirrorWriteFailures) || [];
+      adopted = (mirror && mirror.adopted) || [];
     }
   } catch (err) {
-    console.warn(
+    warn(
       `mc:update: _mc/ mirror skipped (${err.message}) — regenerate.js may stay inert downstream.`,
     );
   }
@@ -1556,7 +2240,7 @@ async function runUpdate(opts, pending) {
       });
     }
   } catch (err) {
-    console.warn(`mc:update: _mc/MANIFEST regeneration skipped (${err.message}).`);
+    warn(`mc:update: _mc/MANIFEST regeneration skipped (${err.message}).`);
   }
 
   const postUpdateResults = runPostUpdateChecks(
@@ -1575,25 +2259,60 @@ async function runUpdate(opts, pending) {
           compileScript,
           "--defaults", settingsDefaultsFile,
           "--out", settingsOutFile,
+          "--json",
+          "--update-local-hooks",
         ];
-        if (fs.existsSync(settingsLocalFile)) {
-          compileArgs.push("--local", settingsLocalFile);
-        }
+        compileArgs.push("--local", settingsLocalFile);
+        if (settingsBefore.ownFrom) compileArgs.push("--own-from", settingsBefore.ownFrom);
+        if (settingsBefore.priorDefaults) compileArgs.push("--prior-defaults", settingsBefore.priorDefaults);
         const { spawnSync } = require("child_process");
         const cr = spawnSync(process.execPath, compileArgs, {
           cwd: targetRoot,
           env: { ...process.env, CLAUDE_PROJECT_DIR: targetRoot },
           encoding: "utf8",
         });
-        if (cr.status !== 0) {
-          console.warn(
-            `mc:update: compile.js exited ${cr.status} — settings.json may be stale. stderr: ${(cr.stderr || "").slice(0, 200)}`,
+        let compiled = null;
+        try {
+          compiled = JSON.parse(cr.stdout);
+        } catch {
+        }
+        if (cr.status === 0 && compiled && compiled.report) {
+          settingsOwn = { ...compiled.report, compiled: true };
+          try {
+            settingsOwn.lines = settingsCompile().endingWith(
+              withHookNotes(settingsOwn.lines || [], targetRoot, settingsBefore.ownFrom),
+              settingsOwn.olderBroadRules,
+            );
+          } catch {
+          }
+        } else if (cr.status === EXIT_LEFT_AS_IS) {
+          noteSettingsLeft(settingsLeftEntry(compiled && compiled.error ? compiled : cr.stderr));
+        } else if (cr.status !== 0) {
+          warn(
+            `mc:update: compile.js exited ${cr.status} — settings.json may be stale. stderr: ${(cr.stderr || (compiled && compiled.error) || "").slice(0, 200)}`,
           );
         }
       }
     }
   } catch (err) {
-    console.warn(`mc:update: compile.js spawn failed (${err.message}) — settings.json may be stale.`);
+    warn(`mc:update: compile.js spawn failed (${err.message}) — settings.json may be stale.`);
+  }
+  if (!settingsOwn.compiled) {
+    try {
+      const lost = ownEntriesLost(targetRoot, settingsBefore);
+      if (lost.length > 0) {
+        const shown = lost.slice(0, 20).join("; ") + (lost.length > 20 ? `; and ${lost.length - 20} more` : "");
+        const kept = path.relative(targetRoot, settingsBefore.ownFrom).replace(/\\/g, "/");
+        noteWarning(
+          `settings of yours that are no longer in .claude/settings.json (the settings compile did not finish): ${shown}. The settings.json from before the update is kept at ${kept}`,
+        );
+      }
+    } catch (err) {
+      noteWarning(`could not tell whether settings of yours were dropped from .claude/settings.json: ${err.message}`);
+    }
+  }
+  if (settingsBefore.error) {
+    noteWarning(`could not keep a copy of .claude/settings.json before the update (${settingsBefore.error}), so settings of yours in it may not have been carried`);
   }
 
   const newInstalled = buildInstalledSnapshot(
@@ -1605,8 +2324,25 @@ async function runUpdate(opts, pending) {
     migrationsResult,
     decisions,
   );
-  fs.writeFileSync(installedFile, JSON.stringify(newInstalled, null, 2) + "\n");
+  const installedBytes = Buffer.from(JSON.stringify(newInstalled, null, 2) + "\n", "utf8");
+  const installedOutside = transactionModule.outsideRoot(targetRoot, installedFile);
+  if (installedOutside) {
+    process.stderr.write(`mc:update: ${installedOutside} — not written through the link; the installed version is not recorded\n`);
+    noteWarning(`${installedOutside} — not written through the link; the installed version is not recorded`);
+  } else {
+    fs.writeFileSync(installedFile, installedBytes);
+    if (!opts.noTransaction) {
+      transactionModule.recordDelta(txDir, {
+        kind: "metadata-written",
+        dest: ".claude/framework-installed.json",
+        sha256: transactionModule.sha256Buffer(installedBytes),
+      });
+    }
+  }
   for (const line of renderKeptEdits(applyResult)) {
+    process.stderr.write("mc:update: " + line + "\n");
+  }
+  for (const line of [...notUtf8Lines(applyResult.perFile), ...keptNotInReleaseLines(applyResult.perFile)]) {
     process.stderr.write("mc:update: " + line + "\n");
   }
 
@@ -1659,11 +2395,16 @@ async function runUpdate(opts, pending) {
       "    cp -r <transaction>/backup/* .",
       "",
       "The automated path also restores .claude/framework-installed.json (the installed",
-      "version claim) and .claude/manifest.json. A file edited after the update is left",
-      "in place and named in the output (one you deleted stays deleted). Where the",
-      "transaction has no record of what the update wrote (it never committed, or an",
-      "older updater made it), a current file that differs from its pre-update copy is",
-      "saved to <transaction>/rollback-undo/ before it is restored or removed.",
+      "version claim) and .claude/manifest.json. A file edited after the update wrote it",
+      "is left in place and named in the output (one you deleted stays deleted). One",
+      "limit: an edit made to a generated file while the update's generators were",
+      "running is taken as the update's write, so the rollback replaces that edit with",
+      "the pre-update copy (or removes the file, if the update created it). Where",
+      "the transaction has no record of what the update wrote (an older updater made",
+      "it), a current file that differs from its pre-update copy is saved to",
+      "<transaction>/rollback-undo/ before it is restored or removed. Nothing is",
+      "restored or removed through a link that leads out of the project; each such",
+      "file is named.",
       "",
       "A manual restore makes none of these checks. The pre-update copies of the",
       "installed version claim and .claude/manifest.json are in",
@@ -1705,22 +2446,32 @@ async function runUpdate(opts, pending) {
 
   const postCheckFailed = postUpdateResults.some((c) => c.status === "failed");
 
-  const allOk =
+  const checksOk =
     applyResult.ok &&
     migrationsResult.status !== "failed" &&
     !postCheckFailed &&
     !strictBlock;
+  const allOk = checksOk && mirrorWriteFailures.length === 0 && settingsLeft.length === 0;
 
-  const committedButPostCheckFailed = !allOk;
   const outcome = allOk
     ? "committed"
-    : "committed-with-postcheck-warnings";
+    : checksOk
+      ? mirrorWriteFailures.length > 0
+        ? "committed-with-mirror-write-failures"
+        : "committed-with-settings-left"
+      : "committed-with-postcheck-warnings";
 
   return {
     ok: allOk,
     committed: true,
     outcome,
-    committedWithWarnings: committedButPostCheckFailed,
+    committedWithWarnings: !allOk,
+    checksFailed: !checksOk,
+    warnings: [...new Set(warnings)],
+    mirrorWriteFailures,
+    settingsLeft,
+    settingsOwn,
+    adopted,
     mode: "apply",
     report,
     preflight: preflightReport,
@@ -1728,8 +2479,14 @@ async function runUpdate(opts, pending) {
     generators: generatorsResult,
     newDirs: newDirsResult,
     migrations: migrationsResult,
+    gitIndex: {
+      untracked: beforePreflight.untracked,
+      ignoreLines: beforePreflight.ignoreLines,
+      notice: beforePreflight.notice,
+    },
     postUpdateChecks: postUpdateResults,
     postflight: postflightReport,
+    installRecordWritten: !installedOutside,
     transaction: txId,
     transactionDir: path.relative(targetRoot, txDir).replace(/\\/g, "/"),
   };
@@ -1814,6 +2571,7 @@ function runRollbackCli(txId, opts) {
   try {
     result = transactionModule.rollbackTransaction(txDir, {
       trigger: "operator",
+      expectedTarget: targetRoot,
       reason: "manual-cli-rollback",
       operator:
         process.env.USER ||
@@ -1837,7 +2595,17 @@ function runRollbackCli(txId, opts) {
     }
     process.exit(5);
   }
-  const fullSuccess = !result.partial && !result.error;
+  if (result.refused) {
+    if (opts.json) {
+      console.log(JSON.stringify({ ok: false, mode: "rollback", txId, txDir, error: result.error }, null, 2));
+    } else {
+      console.error(`rollback: ${result.error}`);
+    }
+    process.exit(1);
+  }
+  const left = (result.leftInPlace || []).slice();
+  const notRestored = (result.notRestored || []).slice();
+  const fullSuccess = !result.partial && !result.error && left.length === 0 && notRestored.length === 0;
   if (opts.json) {
     console.log(
       JSON.stringify(
@@ -1851,6 +2619,10 @@ function runRollbackCli(txId, opts) {
           restoredCount: result.restoredCount,
           unlinkedCount: result.unlinkedCount,
           partial: result.partial,
+          restored: result.restored || [],
+          removed: result.removed || [],
+          leftInPlace: left,
+          notRestored,
           error: result.error || null,
         },
         null,
@@ -1858,7 +2630,7 @@ function runRollbackCli(txId, opts) {
       ),
     );
   } else {
-    const status = fullSuccess ? "OK" : result.partial ? "PARTIAL" : "ERROR";
+    const status = fullSuccess ? "OK" : result.partial || left.length || notRestored.length ? "PARTIAL" : "ERROR";
     console.log(
       `[${status}] rollback ${txId}: restored=${result.restoredCount} unlinked=${result.unlinkedCount} partial=${result.partial}`,
     );
@@ -1866,6 +2638,10 @@ function runRollbackCli(txId, opts) {
     console.log(
       `  fromVersion:  ${header.fromVersion} (would have been ${header.toVersion})`,
     );
+    for (const f of result.restored || []) console.log(`  restored:     ${f}`);
+    for (const f of result.removed || []) console.log(`  removed:      ${f}`);
+    for (const f of left) console.log(`  left in place: ${f} (changed after the update)`);
+    for (const f of notRestored) if (!left.includes(f)) console.log(`  not restored: ${f} (see diagnostics.log for the reason)`);
     if (result.error) console.log(`  error:        ${result.error}`);
     if (!fullSuccess) {
       console.log(
@@ -2009,7 +2785,7 @@ function comparableRoot(dir) {
 }
 
 function handoffToNewerEngine(args) {
-  if (process.env.MC_UPDATE_HANDOFF) return null;
+  if (mcEnv.readEnv("UPDATE_HANDOFF")) return null;
   if (args.includes("--no-handoff")) return null;
   const localOnly = (a) =>
     a === "--status" || a === "--rollback" || a.startsWith("--rollback=");
@@ -2017,6 +2793,7 @@ function handoffToNewerEngine(args) {
   const i = args.indexOf("--source");
   const source = i === -1 ? null : args[i + 1];
   if (!source || source.startsWith("--")) return null;
+  if (isNetworkPath(source)) return null;
   const sourceDir = path.resolve(source);
   if (comparableRoot(sourceDir) === comparableRoot(REPO_ROOT)) return null;
   const engine = path.join(sourceDir, "scripts", "mc", "update.js");
@@ -2035,7 +2812,7 @@ function handoffToNewerEngine(args) {
   if (!args.includes("--target")) childArgs.push("--target", REPO_ROOT);
   const child = spawnSync(process.execPath, childArgs, {
     stdio: "inherit",
-    env: { ...process.env, MC_UPDATE_HANDOFF: "1" },
+    env: { ...process.env, ...mcEnv.envPair("UPDATE_HANDOFF", "1") },
   });
   if (child.error) {
     process.stderr.write(
@@ -2158,9 +2935,21 @@ if (require.main === module) {
         if (r.report) console.error(JSON.stringify(r.report, null, 2));
         process.exit(1);
       }
-      if (!r.ok && r.committed) {
+      const mirrorFailed = r.mirrorWriteFailures || [];
+      if (r.committed && mirrorFailed.length > 0) {
         console.warn(
-          `WARNING: update COMMITTED (${r.report.fromVersion} → ${r.report.toVersion}) but one or more post-update checks failed. The files were applied and the installed version was updated — this is NOT a rollback. Review the failed checks below; re-run them after fixing, or roll back explicitly with: node scripts/mc/update.js --rollback ${r.transaction}`,
+          `WARNING: update COMMITTED (${r.report.fromVersion} → ${r.report.toVersion}) but ${mirrorFailed.length} file(s) of the _mc/ mirror could not be written. The update is applied and stays applied — this is NOT a rollback.`,
+        );
+      }
+      const settingsLeft = r.settingsLeft || [];
+      if (r.committed && settingsLeft.length > 0) {
+        console.warn(
+          `WARNING: update COMMITTED (${r.report.fromVersion} → ${r.report.toVersion}) but ${settingsLeft.map((s) => `${s.file} ${s.kind === "copy" ? "" : "was left as it is: it "}${s.reason}`).join("; ")}. The rest of the update is applied.`,
+        );
+      }
+      if (!r.ok && r.committed && r.checksFailed) {
+        console.warn(
+          `WARNING: update COMMITTED (${r.report.fromVersion} → ${r.report.toVersion}) but one or more post-update checks failed. ${r.installRecordWritten ? "The files were applied and the installed version was updated" : "The files were applied, but the installed version was NOT recorded"} — this is NOT a rollback. Review the failed checks below; re-run them after fixing, or roll back explicitly with: node scripts/mc/update.js --rollback ${r.transaction}`,
         );
       }
       console.log(
@@ -2175,7 +2964,7 @@ if (require.main === module) {
       for (const [k, v] of Object.entries(r.report.counts)) {
         console.log(`    ${k.padEnd(22)} ${v}`);
       }
-      console.log(`  Migrations: ${r.report.migrations.length}`);
+      console.log(`  Migrations: ${r.report.migrationChain.length}`);
       console.log(`  Post-update checks: ${r.report.postUpdateChecks.length}`);
       for (const m of r.beforePreflight || []) {
         console.log(`  will run before the checks: ${m.id} — ${m.description}`);
@@ -2214,7 +3003,7 @@ if (require.main === module) {
           console.log("Per-file:");
           for (const p of shown) {
             const tag = p.status.toUpperCase().padEnd(16);
-            const note = p.error || (p.status === "kept_modified" || p.status === "kept_unverified" ? p.reason : "");
+            const note = p.error || (p.notUtf8 || ["kept_modified", "kept_unverified", "refused_link"].includes(p.status) ? p.reason : "");
             console.log(`  ${tag} ${p.dest}${note ? "  [" + note + "]" : ""}`);
           }
           if (!verboseFiles && interesting.length > 20) {
@@ -2268,29 +3057,67 @@ if (require.main === module) {
           }
         }
       }
+      const risks = [];
+      if (isApply) {
+        if (r.report.classCounts.C > 0) risks.push(`${r.report.classCounts.C} Class C item(s)`);
+        if (r.checksFailed) risks.push("One or more migration/post-check failed — see details.");
+        if (ac.deletes_skipped > 0) {
+          risks.push(
+            r.installRecordWritten
+              ? `${ac.deletes_skipped} file(s) this release removed were left in place. A re-run will not remove them; you can delete them by hand:`
+              : `${ac.deletes_skipped} file(s) this release removed were left in place. The install record was not updated, so a re-run reads the old one: it leaves them again, and with --confirm-deletes it removes each one still unchanged. You can delete them by hand:`,
+            ...r.apply.perFile.filter((p) => p.status === "delete_skipped").map((p) => p.dest),
+          );
+        }
+        for (const f of mirrorFailed) risks.push(`_mc/ mirror: could not write ${f.mirror} (${f.reason})`);
+        risks.push(...(r.warnings || []));
+      }
+      const closeAndRerun = mirrorFailed.length
+        ? `Close the program that holds ${mirrorFailed.map((f) => f.mirror).join(", ")}, then run the update again; the file is replaced then. The update itself is applied and stays applied.`
+        : null;
+      const postCheckAdvice = `Re-run the failed post-update check(s) after fixing; the update is applied. Roll back only if needed: node scripts/mc/update.js --rollback ${r.transaction}`;
+      const rebuiltNote =
+        settingsLeft.length && fs.existsSync(path.join(r.report.targetRoot, "_mc/settings/defaults.json"))
+          ? " settings.json is rebuilt from _mc/settings/defaults.json and .claude/settings.local.json, so settings of your own belong in .claude/settings.local.json."
+          : "";
+      const leftOfKind = (kind) => settingsLeft.filter((s) => s.kind === kind).map((s) => s.file).join(", ");
+      const linked = leftOfKind("link");
+      const unread = leftOfKind("unreadable");
+      const other = leftOfKind("other");
+      const copy = leftOfKind("copy");
+      const advice = [
+        unread && `Fix the error in that file, then run the update again: ${unread}.`,
+        linked && `${linked} is not inside the project, so the update does not write it. To have it updated, make it a file inside the project (not a link), then run the update again.`,
+        copy && `A copy of the file could not be saved, so the compile did not change its allow rules; make the backup folder writable, then run the update again: ${copy}.`,
+        other && `Not updated, for the reason printed above: ${other}.`,
+      ].filter(Boolean).join(" ");
+      const fixAndRerun = settingsLeft.length ? `${advice}${rebuiltNote}` : null;
       printHumanReport("mc:update", {
         verdict:
-          r.report.classCounts.C > 0
-            ? "Needs human decision"
-            : isApply
-              ? r.ok
-                ? "Update applied"
-                : "Update applied with failures"
-              : "Dry-run plan ready",
+          isApply && (mirrorFailed.length > 0 || settingsLeft.length > 0)
+            ? "Update applied with failures"
+            : r.report.classCounts.C > 0
+              ? "Needs human decision"
+              : isApply
+                ? r.ok
+                  ? "Update applied"
+                  : "Update applied with failures"
+                : "Dry-run plan ready",
         whatChanged: isApply
-          ? `${r.report.fromVersion} → ${r.report.toVersion}; ${ac.added + ac.updated + ac.deleted} files written/removed; ${r.migrations?.ran || 0} migration(s) ran`
+          ? [
+              `${r.report.fromVersion} → ${r.report.toVersion}; ${ac.added + ac.updated + ac.deleted} files written/removed; ${r.migrations?.ran || 0} migration(s) ran`,
+              ...(r.adopted || []).map((a) => `refreshed ${a.mirror} (it held exactly the copy installed from ${a.evidence})`),
+              ...((r.settingsOwn && r.settingsOwn.lines) || []),
+            ]
           : `${r.report.fromVersion} -> ${r.report.toVersion}; ${Object.keys(r.report.counts).length} categories classified`,
         why: "Classifies local framework assets against the target release capsule, runs migrations + post-update checks, writes transaction record.",
-        risksRemaining:
-          r.report.classCounts.C > 0
+        risksRemaining: isApply
+          ? risks.length
+            ? risks
+            : "None — verify with /mc:doctor."
+          : r.report.classCounts.C > 0
             ? `${r.report.classCounts.C} Class C item(s)`
-            : isApply
-              ? !r.ok
-                ? "One or more migration/post-check failed — see details."
-                : ac.deletes_skipped > 0
-                  ? `${ac.deletes_skipped} delete(s) deferred — re-run with --confirm-deletes.`
-                  : "None — verify with /mc:doctor."
-              : "Run --apply to execute the plan.",
+            : "Run --apply to execute the plan.",
         whatWasRejected:
           r.mode === "dry-run"
             ? "No files were changed."
@@ -2301,23 +3128,27 @@ if (require.main === module) {
                   ? `${ac.merge_conflicts_held} merge-conflict(s) preserved (Class C).`
                   : "Class C items (none surfaced)."
               : "Apply path refused.",
-        whatWasTested: `${r.migrations?.ran || 0}/${r.report.migrations.length} migration(s) ran, ${r.postUpdateChecks?.length || 0} post-update check(s) executed`,
-        needsHumanDecision:
-          r.report.classCounts.C > 0
-            ? "Resolve Class C items before apply."
-            : isApply
-              ? r.ok
-                ? "Run /mc:doctor to verify the install is healthy."
-                : "Inspect transaction record + ROLLBACK.md to recover."
-              : "None for dry-run.",
+        whatWasTested: `${r.migrations?.ran || 0}/${r.report.migrationChain.length} migration(s) ran, ${r.postUpdateChecks?.length || 0} post-update check(s) executed`,
+        needsHumanDecision: fixAndRerun
+          ? [fixAndRerun, closeAndRerun, r.report.classCounts.C > 0 ? "Resolve Class C items too." : null].filter(Boolean).join(" ")
+          : isApply && closeAndRerun && !r.checksFailed
+            ? "Close the program holding the file(s) named above, then run the update again."
+            : r.report.classCounts.C > 0
+              ? "Resolve Class C items before apply."
+              : isApply
+                ? r.ok
+                  ? "Run /mc:doctor to verify the install is healthy."
+                  : "Inspect transaction record + ROLLBACK.md to recover."
+                : "None for dry-run.",
         recommendedNextAction: isApply
           ? r.ok
             ? "node scripts/mc/release-gates.js (or /mc:doctor)"
             : r.committed
-              ? `Re-run the failed post-update check(s) after fixing; the update is applied. Roll back only if needed: node scripts/mc/update.js --rollback ${r.transaction}`
+              ? [fixAndRerun, closeAndRerun, r.checksFailed ? postCheckAdvice : null].filter(Boolean)
               : `Inspect ${r.transactionDir}/ and consider rollback.`
           : "Review the plan; pass --apply to execute, or /mc:doctor to verify pre-flight.",
       });
+      for (const line of (r.gitIndex && r.gitIndex.notice) || []) console.log(line);
       if (!r.ok) process.exit(1);
     })
     .catch((e) => {
@@ -2341,4 +3172,5 @@ module.exports = {
   runPostUpdateChecks,
   runGenerators,
   compareSemver,
+  ownEntriesLost,
 };

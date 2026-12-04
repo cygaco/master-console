@@ -13,6 +13,8 @@ function freshTree() {
     fs.mkdirSync(path.join(root, d), { recursive: true });
   }
   fs.copyFileSync(path.join(__dirname, "regen-maps.js"), path.join(root, "scripts", "regen-maps.js"));
+  fs.copyFileSync(path.join(__dirname, "hooks", "lib", "hook-entry.js"), path.join(root, "scripts", "hooks", "lib", "hook-entry.js"));
+  fs.copyFileSync(path.join(__dirname, "hooks", "lib", "legacy-hook-commands.json"), path.join(root, "scripts", "hooks", "lib", "legacy-hook-commands.json"));
   fs.copyFileSync(path.join(__dirname, "..", ".claude", "paths.json"), path.join(root, ".claude", "paths.json"));
   fs.writeFileSync(path.join(root, ".claude", "settings.json"), JSON.stringify({ hooks: {} }));
   fs.writeFileSync(path.join(root, ".claude", "manifest.json"), JSON.stringify({ build: { features: [] } }));
@@ -36,7 +38,8 @@ test("the uncurated count includes uncurated entries carried forward", () => {
   const root = freshTree();
   fs.writeFileSync(path.join(root, "scripts", "hooks", "x-guard.js"), "// fixture hook\n");
   fs.writeFileSync(path.join(root, ".claude", "project", "maps", "enforcements.jsonl"),
-    JSON.stringify({ _meta: true, name: "Enforcements Map" }) + "\n" + JSON.stringify({ id: "x-guard", type: "hook", uncurated: true }) + "\n");
+    JSON.stringify({ _meta: true, name: "Enforcements Map" }) + "\n" + JSON.stringify({ id: "x-guard", type: "hook", uncurated: true }) + "\n" +
+    JSON.stringify({ id: "hook-entry", type: "module" }) + "\n");
   const r = regen(root);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(meta(root).uncurated_count, 1);

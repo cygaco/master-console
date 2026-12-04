@@ -4,8 +4,9 @@
 const fs = require("fs");
 const path = require("path");
 const { inferSprintSchemaKind } = require("./fs");
+const { requireProjectRoot } = require("./project-root");
 
-const REPO_ROOT = process.cwd();
+const REPO_ROOT = requireProjectRoot() || process.cwd();
 const SPRINT_DIR = path.join(REPO_ROOT, ".claude", "project", "sprint");
 const APPLY = process.argv.includes("--apply");
 

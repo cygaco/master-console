@@ -1,18 +1,6 @@
 #!/usr/bin/env node
-// PreToolUse hook (Agent matcher): advisory infrastructure notes before a builder spawn.
-//
-// A spawn is a builder spawn when its subagent_type is a build-chain role
-// (role-registry build_chain:true, plus the legacy builder/fixer ids). For those:
-//
-// 1. Lists (one line) orphan agent/* branches and unlisted folders under the
-//    sibling .worktrees folder. It never removes anything: other lanes and a
-//    cleanup agent may be using them; cleanup is a deliberate, separate step.
-// 2. Warns if no worktree smoke marker exists this session (never blocks).
-// 3. Warns if run_in_background is not set.
-//
-// Exit code: always 0 (advisory only; fail-open on any error).
 
-const { execFileSync } = require("child_process");
+const { execTool } = require("./lib/tool-path");
 const fs = require("fs");
 const path = require("path");
 
@@ -68,7 +56,7 @@ function isBuilderDispatch(toolInput) {
 
 function git(args, cwd) {
   try {
-    return execFileSync("git", args, { cwd, stdio: ["pipe", "pipe", "pipe"] })
+    return execTool("git", args, { cwd, stdio: ["pipe", "pipe", "pipe"] })
       .toString()
       .trim();
   } catch {
@@ -76,7 +64,6 @@ function git(args, cwd) {
   }
 }
 
-// Read-only: what an orphan cleanup would touch. Nothing is pruned or removed here.
 function listOrphans(repoRoot) {
   const worktreeList = git(["worktree", "list", "--porcelain"], repoRoot);
   const activeBranches = new Set();
@@ -133,7 +120,6 @@ process.stdin.on("end", () => {
     process.stderr.write(`${GREEN}[worktree-preflight] OK: advisory checks done for builder dispatch.${RESET}\n`);
     process.exit(0);
   } catch (e) {
-    // Advisory hook: an error here never blocks a spawn.
     process.stderr.write(
       `${YELLOW}[worktree-preflight] could not complete the advisory checks (${e && e.message ? e.message : "unknown error"}).${RESET}\n`,
     );

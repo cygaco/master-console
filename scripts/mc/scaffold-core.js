@@ -5,6 +5,52 @@
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { isDeepStrictEqual } = require("util");
+const { outsideRoot } = require("./transaction");
+const { decodeUtf8Strict } = require("./lib/merge-local");
+const { writeViaTemp } = require("./lib/write-via-temp");
+const {
+  execHookEntry, checkClaudeCodeVersion, MIN_CLAUDE_CODE_VERSION, hookEntryIdentity, hookEntryText, isLegacyFrameworkEntry, toExecEntry, projectDirWarning,
+} = require("../hooks/lib/hook-entry");
+
+function claudeCodeVersionAllowsInstall({ out = (m) => console.log(m), err = (m) => console.error(m), run } = {}) {
+  const v = checkClaudeCodeVersion({ run });
+  if (v.ok === false) {
+    err(v.message);
+    return false;
+  }
+  if (!v.found) out("Could not read the Claude Code version. Hooks will not run on Claude Code older than " + MIN_CLAUDE_CODE_VERSION + " (the desktop app updates its own copy).");
+  return true;
+}
+
+function refusedLink(root, abs, log) {
+  const outside = outsideRoot(root, abs);
+  if (!outside) return false;
+  log("warn", `${outside} — not written through the link`);
+  return true;
+}
+
+const PATHS_GENERATOR_OUTPUTS = [
+  ".claude/paths.json",
+  "scripts/hooks/lib/paths.generated.js",
+  "scripts/path-lint.rules.generated.json",
+  "schemas/paths.schema.json",
+  "_requirements/03-architecture/PATH_KEYS.md",
+];
+
+function pathsGeneratorRefusals(root, buildScript) {
+  const same = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+  let genRoot;
+  let rootReal = null;
+  try {
+    genRoot = path.resolve(fs.realpathSync.native(path.dirname(buildScript)), "..", "..");
+    rootReal = fs.realpathSync.native(root);
+  } catch (e) {
+    if (!genRoot) return [`${path.relative(root, buildScript).replace(/\\/g, "/")} cannot be checked (${e.code})`];
+  }
+  const base = rootReal && same(genRoot, rootReal) ? root : genRoot;
+  return PATHS_GENERATOR_OUTPUTS.map((rel) => outsideRoot(root, path.join(base, rel))).filter(Boolean);
+}
 
 const SKELETON_DIRS = [
   "_requirements/_audits", "_requirements/_index", "_requirements/_shared",
@@ -29,10 +75,15 @@ function scaffoldProduct({ target, mcRoot, log }) {
   } catch {
   }
   const _regEntries = _registry ? _registry.paths || _registry : null;
+  const pathsRefused = refusedLink(TARGET, pathsFile, log);
   if (_regEntries) {
     const buildScript = path.join(TARGET, "scripts", "paths", "build.js");
     let built = false;
-    if (fs.existsSync(buildScript)) {
+    const generatorRefused = !pathsRefused && fs.existsSync(buildScript) ? pathsGeneratorRefusals(TARGET, buildScript) : [];
+    for (const s of generatorRefused) {
+      log("warn", `${s} — the paths generator was not run, so nothing is written through the link`);
+    }
+    if (!pathsRefused && generatorRefused.length === 0 && fs.existsSync(buildScript)) {
       const r = spawnSync(process.execPath, [buildScript], { cwd: TARGET, encoding: "utf8" });
       if (r.status === 0) {
         built = true;
@@ -42,7 +93,7 @@ function scaffoldProduct({ target, mcRoot, log }) {
         log("warn", `paths/build.js exited ${r.status} — inline fallback. stderr: ${(r.stderr || "").trim().slice(0, 200)}`);
       }
     }
-    if (!built) {
+    if (!built && !pathsRefused) {
       const flat = { $schema: "mc/paths/v5", version: 5 };
       for (const [key, entry] of Object.entries(_regEntries)) {
         if (entry && typeof entry === "object" && typeof entry.path === "string" && !entry.removedIn) {
@@ -54,9 +105,11 @@ function scaffoldProduct({ target, mcRoot, log }) {
         log("ok", `Created paths.json (inline fallback, ${Object.keys(flat).length} keys)`);
         installed++;
       } else {
-        const existing = JSON.parse(fs.readFileSync(pathsFile, "utf8"));
+        const text = decodeUtf8Strict(fs.readFileSync(pathsFile));
+        if (text === null) log("warn", ".claude/paths.json is not UTF-8 text — left as it is; missing keys were not added");
+        const existing = text === null ? {} : JSON.parse(text);
         let added = 0;
-        for (const [k, v] of Object.entries(flat)) {
+        for (const [k, v] of Object.entries(text === null ? {} : flat)) {
           if (!(k in existing)) {
             existing[k] = v;
             added++;
@@ -70,13 +123,14 @@ function scaffoldProduct({ target, mcRoot, log }) {
     }
     for (const entry of Object.values(_regEntries)) {
       if (entry && typeof entry === "object" && entry.kind === "dir" && typeof entry.path === "string") {
+        if (refusedLink(TARGET, path.join(TARGET, entry.path), log)) continue;
         try {
           fs.mkdirSync(path.join(TARGET, entry.path), { recursive: true });
         } catch {
         }
       }
     }
-  } else if (!fs.existsSync(pathsFile)) {
+  } else if (!pathsRefused && !fs.existsSync(pathsFile)) {
     const paths = {
       version: 3,
       events: ".claude/project/events",
@@ -98,6 +152,7 @@ function scaffoldProduct({ target, mcRoot, log }) {
   let _skeletonNew = 0;
   for (const d of SKELETON_DIRS) {
     const abs = path.join(TARGET, d);
+    if (refusedLink(TARGET, path.join(abs, ".gitkeep"), log)) continue;
     try {
       if (!fs.existsSync(abs)) _skeletonNew++;
       fs.mkdirSync(abs, { recursive: true });
@@ -122,7 +177,7 @@ function scaffoldProduct({ target, mcRoot, log }) {
 
   try {
     const rmGen = path.join(MC, "scripts", "mc", "generate-roadmap-scaffold.js");
-    if (fs.existsSync(rmGen)) {
+    if (fs.existsSync(rmGen) && !refusedLink(TARGET, path.join(TARGET, "ROADMAP.md"), log)) {
       const r = spawnSync("node", [rmGen, TARGET], { encoding: "utf8" });
       if (r.status === 0) log("ok", "ROADMAP.md scaffold ensured");
       else log("warn", `ROADMAP scaffold skipped: ${(r.stderr || "").trim().slice(0, 80)}`);
@@ -131,7 +186,8 @@ function scaffoldProduct({ target, mcRoot, log }) {
   }
 
   const projectMdFile = path.join(TARGET, "PROJECT.md");
-  if (!fs.existsSync(projectMdFile)) {
+  if (refusedLink(TARGET, projectMdFile, log)) {
+  } else if (!fs.existsSync(projectMdFile)) {
     const projectMd = [
       `# ${path.basename(TARGET)} — Project Context`,
       "",
@@ -167,9 +223,11 @@ function scaffoldProduct({ target, mcRoot, log }) {
 
   try {
     const mapsDir = path.join(TARGET, ".claude", "project", "maps");
-    fs.mkdirSync(mapsDir, { recursive: true });
     const mapsReadme = path.join(mapsDir, "README.md");
-    if (!fs.existsSync(mapsReadme)) {
+    const mapsRefused = refusedLink(TARGET, mapsReadme, log);
+    if (!mapsRefused) fs.mkdirSync(mapsDir, { recursive: true });
+    if (mapsRefused) {
+    } else if (!fs.existsSync(mapsReadme)) {
       const readme = [
         "# Project Maps",
         "",
@@ -205,9 +263,11 @@ function scaffoldProduct({ target, mcRoot, log }) {
 
   try {
     const runtimeDir = path.join(TARGET, ".claude", "runtime");
-    fs.mkdirSync(runtimeDir, { recursive: true });
     const runtimePkg = path.join(runtimeDir, "package.json");
-    if (!fs.existsSync(runtimePkg)) {
+    const runtimeRefused = refusedLink(TARGET, runtimePkg, log);
+    if (!runtimeRefused) fs.mkdirSync(runtimeDir, { recursive: true });
+    if (runtimeRefused) {
+    } else if (!fs.existsSync(runtimePkg)) {
       fs.writeFileSync(
         runtimePkg,
         JSON.stringify({ type: "commonjs" }, null, 2) + "\n",
@@ -224,7 +284,7 @@ function scaffoldProduct({ target, mcRoot, log }) {
     const scriptsDir = path.join(TARGET, "scripts");
     if (fs.existsSync(scriptsDir)) {
       const scriptsPkg = path.join(scriptsDir, "package.json");
-      if (!fs.existsSync(scriptsPkg)) {
+      if (!fs.existsSync(scriptsPkg) && !refusedLink(TARGET, scriptsPkg, log)) {
         fs.writeFileSync(
           scriptsPkg,
           JSON.stringify({ type: "commonjs" }, null, 2) + "\n",
@@ -239,10 +299,12 @@ function scaffoldProduct({ target, mcRoot, log }) {
   return { installedDelta: installed };
 }
 
-function populateMcMirror({ target, mcRoot, shipManifest, log, HEADER = "", RESET = "" }) {
+function populateMcMirror({ target, mcRoot, shipManifest, log, HEADER = "", RESET = "", priorInstallRecord }) {
   const TARGET = target;
   const MC = mcRoot;
   let installed = 0;
+  let mirrorWriteFailures = [];
+  let adopted = [];
 
   {
     console.log(`\n${HEADER}  FRAMEWORK SOURCE MIRROR (_mc/)${RESET}`);
@@ -254,12 +316,14 @@ function populateMcMirror({ target, mcRoot, shipManifest, log, HEADER = "", RESE
       "populate-source.js",
     );
     try {
-      const { populateSource } = require(populateScript);
+      const { populateSource, describeKept, describeAdopted } = require(populateScript);
       const pr = populateSource({
         targetRoot: TARGET,
         mcRoot: MC,
         shipManifest,
+        priorInstallRecord,
       });
+      mirrorWriteFailures = pr.writeFailed || [];
       if (!pr.ok && pr.code === 2) {
         log("warn", `_mc/ mirror skipped: ${pr.error}`);
       } else {
@@ -268,6 +332,20 @@ function populateMcMirror({ target, mcRoot, shipManifest, log, HEADER = "", RESE
           `_mc/ source mirror: ${pr.copied.length} copied, ${pr.unchanged.length} unchanged (${pr.mirroredCount} view files mirrored)`,
         );
         installed += pr.copied.length;
+        adopted = pr.adopted || [];
+        for (const a of adopted) {
+          log("ok", `_mc/ mirror: ${describeAdopted(a)}`);
+        }
+        for (const k of pr.kept || []) {
+          const line =
+            typeof describeKept === "function"
+              ? describeKept(k)
+              : `kept ${k.mirror}: not part of this version, left in place (${k.reason})`;
+          log("warn", `_mc/ mirror: ${line}`);
+        }
+        for (const x of pr.refused || []) {
+          log("warn", `_mc/ mirror: ${x.reason}`);
+        }
         if (pr.missingSource.length > 0) {
           log(
             "warn",
@@ -292,7 +370,30 @@ function populateMcMirror({ target, mcRoot, shipManifest, log, HEADER = "", RESE
     }
   }
 
-  return { installedDelta: installed };
+  return { installedDelta: installed, mirrorWriteFailures, adopted };
+}
+
+function keepIfOnlyStampChanged(file, before, stampKey, root, log) {
+  if (before === null) return false;
+  if (refusedLink(root, file, log)) return false;
+  try {
+    const stamp = new RegExp("^[ \\t]*\"" + stampKey + "\":.*$", "m");
+    const now = fs.readFileSync(file, "utf8");
+    if (now !== before && now.replace(stamp, "") === before.replace(stamp, "")) {
+      fs.writeFileSync(file, before);
+      return true;
+    }
+  } catch {
+  }
+  return false;
+}
+
+function readTextOrNull(file) {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
 }
 
 function regenerateMcManifest({ target, mcRoot, log }) {
@@ -306,11 +407,14 @@ function regenerateMcManifest({ target, mcRoot, log }) {
     log("warn", `manifest build.js not found at ${buildScript} — _mc/MANIFEST.json not regenerated`);
     return { ok: false, skipped: true, status: null, stderr: "" };
   }
+  const mirrorManifest = path.join(target, "_mc", "MANIFEST.json");
+  const mirrorBefore = readTextOrNull(mirrorManifest);
   const res = spawnSync(
     process.execPath,
     [buildScript, "--root", target, "--source-prefix", "_mc"],
     { encoding: "utf8" },
   );
+  if (res.status === 0) keepIfOnlyStampChanged(mirrorManifest, mirrorBefore, "generatedAt", target, log);
   if (res.status !== 0) {
     log("warn", `manifest build.js exited ${res.status} — _mc/MANIFEST.json may be missing/stale. stderr: ${(res.stderr || "").trim().slice(0, 200)}`);
     return { ok: false, skipped: false, status: res.status, stderr: res.stderr || "" };
@@ -334,8 +438,10 @@ function resolveMcVersion(override) {
 function writeProductManifest({ target, interview = {}, stack = "unknown", framework = "unknown", mcVersion, log }) {
   const TARGET = target;
   let installed = 0;
+  let projectChecksNotOff = false;
 
   const manifestFile = path.join(TARGET, ".claude/manifest.json");
+  if (refusedLink(TARGET, manifestFile, log)) return { installedDelta: 0 };
   if (!fs.existsSync(manifestFile)) {
     const projectName = interview.projectName || path.basename(TARGET);
     const manifest = {
@@ -355,6 +461,9 @@ function writeProductManifest({ target, interview = {}, stack = "unknown", frame
         installed: true,
         source: interview.mcSource,
         features: ["agents", "hooks", "skills", "memory", "maps", "events"],
+        securityClaudeOnlyFallback: true,
+        sessionClipboard: false,
+        projectChecks: false,
       },
       agents: {
         team: {
@@ -421,8 +530,33 @@ function writeProductManifest({ target, interview = {}, stack = "unknown", frame
     log("ok", `Created manifest.json for "${projectName}"`);
     installed++;
   } else {
-    try {
-      const existing = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+    const newInstall = !fs.existsSync(path.join(TARGET, ".claude", "framework-installed.json"));
+    let checksOff = false;
+    if (newInstall) {
+      try {
+        const raw = decodeUtf8Strict(fs.readFileSync(manifestFile));
+        if (raw === null) log("warn", ".claude/manifest.json is not UTF-8 text; project checks could not be set off, nothing was written");
+        if (raw !== null) {
+          const next = require("./json-text-edit").setMcBoolean(raw, "projectChecks", false);
+          if (next !== null && next === raw) checksOff = true;
+          if (next !== null && next !== raw) {
+            writeViaTemp(manifestFile, Buffer.from(next, "utf8"));
+            checksOff = true;
+            log("ok", "Set project checks off in the existing manifest.json");
+            installed++;
+          }
+        }
+      } catch (e) {
+        log("warn", `.claude/manifest.json: project checks could not be set off, nothing was written (${e.message})`);
+      }
+    }
+    if (newInstall && !checksOff) {
+      projectChecksNotOff = true;
+      log("warn", "manifest.json restamp skipped: project checks could not be set off in it, so it is left as it is");
+    } else try {
+      const text = decodeUtf8Strict(fs.readFileSync(manifestFile));
+      if (text === null) throw new Error(".claude/manifest.json is not UTF-8 text; left as it is");
+      const existing = JSON.parse(text);
       const want = resolveMcVersion(mcVersion);
       if (
         existing &&
@@ -431,7 +565,7 @@ function writeProductManifest({ target, interview = {}, stack = "unknown", frame
         existing.mc.version !== want
       ) {
         existing.mc.version = want;
-        fs.writeFileSync(manifestFile, JSON.stringify(existing, null, 2) + "\n");
+        writeViaTemp(manifestFile, Buffer.from(JSON.stringify(existing, null, 2) + "\n", "utf8"));
         log("ok", `Restamped manifest.json mc.version → ${want}`);
         installed++;
       }
@@ -440,7 +574,7 @@ function writeProductManifest({ target, interview = {}, stack = "unknown", frame
     }
   }
 
-  return { installedDelta: installed };
+  return { installedDelta: installed, projectChecksNotOff };
 }
 
 function writeAgentStore({ target, log }) {
@@ -483,6 +617,7 @@ function writeAgentStore({ target, log }) {
       runLog: { runId: null, startedAt: null, entries: [], finalStatus: null },
       sharedFiles: {},
     };
+    if (refusedLink(TARGET, storeFile, log)) return { installedDelta: installed };
     fs.mkdirSync(path.dirname(storeFile), { recursive: true });
     fs.writeFileSync(storeFile, JSON.stringify(store, null, 2) + "\n");
     log("ok", "Created store.json (build system state)");
@@ -492,7 +627,72 @@ function writeAgentStore({ target, log }) {
   return { installedDelta: installed };
 }
 
-function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = "", RESET = "" }) {
+function readExistingSettings(file) {
+  let bytes;
+  try {
+    bytes = fs.readFileSync(file);
+  } catch (err) {
+    if (err.code === "ENOENT") return { settings: {} };
+    return { why: `could not be read (${err.code || "unknown error"})` };
+  }
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return { why: "is not UTF-8 text" };
+  }
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch (err) {
+    const parseError = err.message
+      .replace(/, (\.\.\.)?".*"(\.\.\.)? is not valid JSON$/s, "")
+      .replace(/[\u0000-\u001f]+/g, " ");
+    return { why: `is not valid JSON (${parseError})` };
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { why: "is not valid JSON (it does not hold an object)" };
+  }
+  return { settings: value };
+}
+
+function ownSettingsNote(target) {
+  return fs.existsSync(path.join(target, "_mc/settings/defaults.json"))
+    ? " settings.json is rebuilt from _mc/settings/defaults.json and .claude/settings.local.json, so settings of your own belong in .claude/settings.local.json."
+    : "";
+}
+
+function snapshotSettingsForCarry(target) {
+  const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "mc-settings-own-"));
+  const take = (rel, name) => {
+    const src = path.join(target, rel);
+    try {
+      if (!fs.statSync(src).isFile()) return null;
+      const dst = path.join(dir, name);
+      fs.copyFileSync(src, dst);
+      return dst;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    ownFrom: take(".claude/settings.json", "settings.json"),
+    priorDefaults: take("_mc/settings/defaults.json", "defaults.json"),
+    cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+function shippedAllow(mcRoot) {
+  try {
+    const text = fs.readFileSync(path.join(mcRoot, "_mc/settings/defaults.json"), "utf8");
+    const { allow } = JSON.parse(text).permissions;
+    if (Array.isArray(allow)) return allow;
+  } catch {
+  }
+  return require("./permissions/sets.js").askFirstAllow();
+}
+
+function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = "", RESET = "", carry, warned = new Set(), updateLocalHooks = false }) {
   const TARGET = target;
   const MC = mcRoot;
   let installed = 0;
@@ -500,34 +700,25 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
   console.log(`\n${HEADER}  CONFIGURING HOOKS${RESET}`);
 
   const settingsFile = path.join(TARGET, ".claude/settings.json");
+  if (refusedLink(TARGET, settingsFile, log)) return { installedDelta: 0 };
   fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
-  let settings = {};
-  if (fs.existsSync(settingsFile)) {
-    try {
-      settings = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
-    } catch {
-      settings = {};
-    }
+  const { settings, why } = readExistingSettings(settingsFile);
+  if (why) {
+    const note = ownSettingsNote(TARGET);
+    log("warn", `.claude/settings.json ${why}; left as it is, the hooks in it were not updated${note && `.${note}`}`);
+    return { installedDelta: 0, settingsLeft: [".claude/settings.json"], settingsWhy: `.claude/settings.json ${why}` };
+  }
+
+  const snap = carry || snapshotSettingsForCarry(TARGET);
+
+  if (!settings.env) settings.env = {};
+  if (!settings.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS) {
+    settings.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "1";
   }
 
   if (!settings.permissions) settings.permissions = {};
   if (!settings.permissions.allow) settings.permissions.allow = [];
-  const requiredPerms = [
-    "Bash(npm run *)",
-    "Bash(node *)",
-    "Bash(git *)",
-    "Bash(ls *)",
-    "Bash(pwd)",
-    "Bash(which *)",
-    "Bash(cat *)",
-    "Bash(head *)",
-    "Read",
-    "Edit",
-    "Write",
-    "Glob",
-    "Grep",
-    "Agent",
-  ];
+  const requiredPerms = shippedAllow(MC);
   for (const perm of requiredPerms) {
     if (!settings.permissions.allow.includes(perm)) {
       settings.permissions.allow.push(perm);
@@ -536,10 +727,7 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
 
   if (!settings.hooks) settings.hooks = {};
 
-  const cmd = (script) => ({
-    type: "command",
-    command: `node "$CLAUDE_PROJECT_DIR/scripts/hooks/${script}"`,
-  });
+  const cmd = (script) => execHookEntry("scripts/hooks/" + script);
 
   const sessionStopEntry = [
     {
@@ -558,7 +746,7 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
     UserPromptSubmit: [
       {
         matcher: "",
-        hooks: [cmd("smart-context.js"), cmd("prompt-logger.js")],
+        hooks: [cmd("prompt-logger.js")],
       },
     ],
     PreToolUse: [
@@ -616,15 +804,41 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
   };
 
   function mcScriptPath(entry) {
-    return typeof entry === "object" && entry?.command ? entry.command : null;
+    return entry && typeof entry === "object" && !Array.isArray(entry) && entry.command ? hookEntryIdentity(entry) : null;
   }
 
   function mergeEventHooks(existing, incoming) {
     const result = Array.isArray(existing) ? [...existing] : [];
 
+    for (const b of result) {
+      if (!b || !Array.isArray(b.hooks)) continue;
+      const next = [];
+      for (const h of b.hooks) {
+        let e = h;
+        if (isLegacyFrameworkEntry(h)) {
+          e = toExecEntry(h);
+          const script = e.args[0].slice(e.args[0].indexOf("/") + 1);
+          const same = (o) => isDeepStrictEqual(o, e);
+          if (next.some(same) || b.hooks.some((o) => o !== h && !isLegacyFrameworkEntry(o) && same(o))) {
+            hookNotes.push("updated an earlier framework hook: " + script + " (a duplicate was removed)");
+            continue;
+          }
+          const sameIdentity = (o) => o && typeof o === "object" && o.command && hookEntryIdentity(o) === hookEntryIdentity(e);
+          if (next.some(sameIdentity) || b.hooks.some((o) => o !== h && !isLegacyFrameworkEntry(o) && sameIdentity(o))) {
+            hookNotes.push("updated an earlier framework hook: " + script + " (kept: it differs from another entry for the same script)");
+            next.push(e);
+            continue;
+          }
+          hookNotes.push("updated an earlier framework hook: " + script);
+        }
+        next.push(e);
+      }
+      b.hooks = next;
+    }
+
     for (const block of incoming) {
       const match = result.find(
-        (b) => (b.matcher || "") === (block.matcher || ""),
+        (b) => b && (b.matcher || "") === (block.matcher || ""),
       );
       if (match) {
         match.hooks = match.hooks || [];
@@ -640,6 +854,8 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
     }
     return result;
   }
+
+  const hookNotes = [];
 
   for (const [event, incomingBlocks] of Object.entries(hookConfig)) {
     const before = JSON.stringify(settings.hooks[event] || []);
@@ -662,6 +878,17 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
     }
   }
 
+  for (const n of [...new Set(hookNotes)]) log("ok", n);
+  for (const blocks of Object.values(settings.hooks)) {
+    for (const b of Array.isArray(blocks) ? blocks : []) {
+      for (const h of b && Array.isArray(b.hooks) ? b.hooks : []) {
+        const w = projectDirWarning(h);
+        const t = hookEntryText(h);
+        if (w && !warned.has(t)) { warned.add(t); log("warn", `hook ${t} ${w}`); }
+      }
+    }
+  }
+
   const missing = [];
   if (!hookTools.prettier) missing.push("prettier");
   if (!hookTools.tsc) missing.push("tsc (TypeScript)");
@@ -678,7 +905,8 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
   fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2) + "\n");
 
   const settingsDefaultsFile = path.join(TARGET, "_mc/settings/defaults.json");
-  if (fs.existsSync(settingsDefaultsFile)) {
+  const settingsLocalPath = path.join(TARGET, ".claude/settings.local.json");
+  if (fs.existsSync(settingsDefaultsFile) && !refusedLink(TARGET, settingsLocalPath, log)) {
     const compileScript = path.join(MC, "scripts/mc/settings/compile.js");
     if (fs.existsSync(compileScript)) {
       const settingsLocalFile = path.join(TARGET, ".claude/settings.local.json");
@@ -686,14 +914,30 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
         compileScript,
         "--defaults", settingsDefaultsFile,
         "--out", settingsFile,
+        "--json",
       ];
-      if (fs.existsSync(settingsLocalFile)) {
-        compileArgs.push("--local", settingsLocalFile);
-      }
+      if (updateLocalHooks) compileArgs.push("--update-local-hooks");
+      compileArgs.push("--local", settingsLocalFile);
+      if (snap.ownFrom) compileArgs.push("--own-from", snap.ownFrom);
+      else compileArgs.push("--no-carry");
+      if (snap.priorDefaults) compileArgs.push("--prior-defaults", snap.priorDefaults);
       try {
         const cr = spawnSync(process.execPath, compileArgs, { encoding: "utf8" });
+        let res = null;
+        try {
+          res = JSON.parse(cr.stdout);
+        } catch {
+        }
         if (cr.status === 0) {
+          if (snap.ownFrom) keepIfOnlyStampChanged(settingsFile, readTextOrNull(snap.ownFrom), "_compiledAt", TARGET, log);
           log("ok", `Compiled .claude/settings.json from _mc/settings/defaults.json + settings.local.json`);
+          for (const line of (res && res.report && res.report.lines) || []) log("info", line);
+        } else if (cr.status === 3 && res && typeof res.error === "string") {
+          const rel = ".claude/settings.local.json";
+          const named = res.error.split(settingsLocalFile).join(rel).split(String.fromCharCode(10))[0];
+          log("warn", named);
+          if (!carry) snap.cleanup();
+          return { installedDelta: installed, settingsLeft: [rel], settingsWhy: named };
         } else {
           log("warn", `compile.js exited ${cr.status} — kept inlined settings.json. stderr: ${(cr.stderr || "").slice(0, 200)}`);
         }
@@ -703,17 +947,160 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
     }
   }
 
+  if (!carry) snap.cleanup();
   return { installedDelta: installed };
 }
 
+const FRAMEWORK_BLOCK_START = "<!-- >>> Master Console framework (managed, do not edit) >>> -->";
+const FRAMEWORK_BLOCK_END = "<!-- <<< Master Console framework <<< -->";
+const FRAMEWORK_DOC_FILES = ["CLAUDE.md", "AGENTS.md", "AGENT-STRUCTURE.md", "ANTIGRAVITY.md", "CODEX.md"];
+
+function planFrameworkDoc({ target, mcRoot, name }) {
+  const srcFile = path.join(mcRoot, name);
+  const dest = path.join(target, name);
+  let src;
+  try {
+    src = fs.readFileSync(srcFile, "utf8");
+  } catch {
+    return { name, action: "no-source" };
+  }
+  src = src.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\n+$/, "");
+  const firstLine = src.split("\n")[0].trim();
+  const left = (why) => ({ name, action: "left", why, copies: 0 });
+  const outside = outsideRoot(target, dest);
+  if (outside) return left(outside);
+  let bytes = null;
+  try {
+    bytes = fs.readFileSync(dest);
+  } catch (e) {
+    if (e.code !== "ENOENT") {
+      return left(e.code === "EISDIR" ? "it is a folder, not a file" : "it could not be read (" + (e.code || "unknown error") + ")");
+    }
+  }
+  const block = (eol) => (FRAMEWORK_BLOCK_START + "\n" + src + "\n" + FRAMEWORK_BLOCK_END).replace(/\n/g, eol);
+  if (bytes === null) return { name, action: "create", content: block("\n") + "\n", copies: 0 };
+  const decoded = bytes.includes(0) ? null : decodeUtf8Strict(bytes);
+  if (decoded === null) return left("it is not UTF-8 text");
+  const bom = decoded.charCodeAt(0) === 0xfeff ? "\uFEFF" : "";
+  const current = decoded.slice(bom.length);
+  const eol = current.includes("\r\n") ? "\r\n" : "\n";
+  const starts = [];
+  const ends = [];
+  let pos = 0;
+  for (const line of current.split("\n")) {
+    const text = line.replace(/\r$/, "");
+    if (text.trim() === FRAMEWORK_BLOCK_START) starts.push({ from: pos, to: pos + text.length });
+    else if (text.trim() === FRAMEWORK_BLOCK_END) ends.push({ from: pos, to: pos + text.length });
+    pos += line.length + 1;
+  }
+  if (starts.length === 0 && ends.length === 0) {
+    if (firstLine && current.split(/\r?\n/).some((l) => l.trim() === firstLine)) {
+      return { name, action: "legacy", copies: 0 };
+    }
+    const sep = current === "" ? "" : current.endsWith("\n") ? eol : eol + eol;
+    return { name, action: "append", content: bom + current + sep + block(eol) + eol, copies: 0 };
+  }
+  if (starts.length > 1) return left("the framework start marker is there " + starts.length + " times");
+  if (ends.length > 1) return left("the framework end marker is there " + ends.length + " times");
+  if (starts.length === 0) return left("the framework end marker has no start marker");
+  if (ends.length === 0) return left("the framework start marker has no end marker after it");
+  if (ends[0].from < starts[0].from) return left("the framework end marker comes before the start marker");
+  const next = bom + current.slice(0, starts[0].from) + block(eol) + current.slice(ends[0].to);
+  return next === decoded ? { name, action: "same", copies: 1 } : { name, action: "update", content: next, copies: 1 };
+}
+
+function frameworkDocsToChange({ target, mcRoot }) {
+  return FRAMEWORK_DOC_FILES.map((name) => planFrameworkDoc({ target, mcRoot, name })).filter(
+    (p) => p.action === "append" || p.action === "update",
+  );
+}
+
+function installFrameworkDocs({ target, mcRoot, log }) {
+  let installed = 0;
+  const kept = [];
+  const current = [];
+  let leftCount = 0;
+  for (const name of FRAMEWORK_DOC_FILES) {
+    const plan = planFrameworkDoc({ target, mcRoot, name });
+    if (plan.action === "no-source") continue;
+    if (plan.action === "left") {
+      leftCount++;
+      log("warn", `${name}: left as it is, ${plan.why}`);
+      continue;
+    }
+    if (plan.action === "legacy") {
+      kept.push(name);
+      continue;
+    }
+    if (plan.action === "same") {
+      current.push(name);
+      continue;
+    }
+    fs.writeFileSync(path.join(target, name), plan.content);
+    installed++;
+    if (plan.action === "create") log("ok", `Created ${name} with the framework text`);
+    else if (plan.action === "append") {
+      log("ok", `Added the framework text below your own text in ${name}`);
+      log("info", `Revert: copy .mc-backup/<time>/${name} back over ${name}`);
+    } else log("ok", `Refreshed the framework text in ${name}`);
+  }
+  for (const name of kept) {
+    log("info", `${name}: framework text already present (older install), left as it is`);
+  }
+  if (current.length > 0 && installed === 0 && kept.length === 0 && leftCount === 0) {
+    log("ok", "Framework docs are up to date");
+  }
+  return { installedDelta: installed };
+}
+
+function regenerateFrameworkManifest({ target, mcRoot, log }) {
+  const script = path.join(mcRoot, "scripts", "generate-framework-manifest.js");
+  if (!fs.existsSync(script)) {
+    log("warn", "framework manifest not written: this install source has no generate-framework-manifest.js");
+    return { ok: false };
+  }
+  if (refusedLink(target, path.join(target, ".claude", "framework-manifest.json"), log)) return { ok: false };
+  try {
+    const r = spawnSync(process.execPath, [script, "--root", target], {
+      cwd: target,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: target },
+      encoding: "utf8",
+      timeout: 120000,
+      windowsHide: true,
+    });
+    if (r.error || r.status !== 0) {
+      log("warn", `framework manifest not written (generator exited ${r.status === null ? "without a status" : r.status})`);
+      return { ok: false };
+    }
+    log("ok", "Wrote .claude/framework-manifest.json");
+    return { ok: true };
+  } catch (err) {
+    log("warn", `framework manifest not written: ${err.message}`);
+    return { ok: false };
+  }
+}
+
 module.exports = {
+  claudeCodeVersionAllowsInstall,
+  refusedLink,
+  FRAMEWORK_BLOCK_START,
+  FRAMEWORK_BLOCK_END,
+  FRAMEWORK_DOC_FILES,
+  planFrameworkDoc,
+  frameworkDocsToChange,
+  installFrameworkDocs,
+  regenerateFrameworkManifest,
+  snapshotSettingsForCarry,
   SKELETON_DIRS,
+  PATHS_GENERATOR_OUTPUTS,
+  pathsGeneratorRefusals,
   scaffoldProduct,
   populateMcMirror,
   regenerateMcManifest,
   writeProductManifest,
   writeAgentStore,
   writeProductSettings,
+  ownSettingsNote,
 };
 
 if (require.main === module) {
@@ -741,6 +1128,7 @@ if (require.main === module) {
     process.stderr.write(`target directory does not exist: ${target}\n`);
     process.exit(2);
   }
+  if (!claudeCodeVersionAllowsInstall()) process.exit(1);
   const mcRoot = mcRootArg
     ? path.resolve(mcRootArg)
     : path.resolve(__dirname, "..", "..");
@@ -777,13 +1165,18 @@ if (require.main === module) {
   log("info", `scaffold-core: mcRoot=${mcRoot}`);
 
   let total = 0;
+  let cleanupCarry = () => {};
   try {
     total += scaffoldProduct({ target, mcRoot, log }).installedDelta;
 
     total += writeProductManifest({ target, interview: {}, stack, framework, log }).installedDelta;
     total += writeAgentStore({ target, log }).installedDelta;
 
-    total += writeProductSettings({ target, mcRoot, log }).installedDelta;
+    const carry = snapshotSettingsForCarry(target);
+    cleanupCarry = carry.cleanup;
+    const warned = new Set();
+    const base = writeProductSettings({ target, mcRoot, log, carry, warned });
+    total += base.installedDelta;
 
     const manifestPath = path.join(
       mcRoot,
@@ -804,16 +1197,29 @@ if (require.main === module) {
       }).installedDelta;
       regenerateMcManifest({ target, mcRoot, log });
 
-      total += writeProductSettings({ target, mcRoot, log }).installedDelta;
+      if (!base.settingsLeft) {
+        const late = writeProductSettings({ target, mcRoot, log, carry, warned, updateLocalHooks: true });
+        total += late.installedDelta;
+        if (late.settingsLeft) base.settingsLeft = late.settingsLeft;
+      }
+      regenerateFrameworkManifest({ target, mcRoot, log });
     } else {
       log(
         "warn",
         `_mc/ mirror skipped — no readable framework-manifest at ${manifestPath}. Re-run /mc:setup or regenerate the manifest, then re-run this script.`,
       );
     }
+    if (base.settingsLeft) {
+      const note = ownSettingsNote(target);
+      log("warn", `scaffold-core finished except ${base.settingsLeft.join(", ")}, left as it is (${total} item(s) scaffolded)${note && `.${note}`}`);
+      cleanupCarry();
+      process.exit(3);
+    }
     log("ok", `scaffold-core complete (${total} item(s) scaffolded)`);
+    cleanupCarry();
     process.exit(0);
   } catch (err) {
+    cleanupCarry();
     process.stderr.write(`scaffold-core failed: ${err && err.message ? err.message : err}\n`);
     process.exit(1);
   }

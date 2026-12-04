@@ -107,6 +107,12 @@ h.violation("shell metachar in a flag value rejected", () =>
   assertArgs("codex", ["exec", "-m", "gpt-5.5;rm -rf /", "-"]));
 h.violation("UNC / absolute-exe arg rejected (model never picks the exe)", () =>
   assertArgs("codex", ["exec", "\\\\attacker\\share\\evil.exe", "-"]));
+h.pass("codex --disable code_mode_host passes", () =>
+  assertArgs("codex", ["exec", "--disable", "code_mode_host", "--sandbox", "read-only", "-m", "gpt-5.5", "-"]));
+for (const bad of ["shell_tool", "web_search", "code_mode", "code_mode_host2", "Code_Mode", "code-mode", "a.b", "a=b", "a b", "x&calc", "--sandbox", ""]) {
+  h.violation(`codex --disable value rejected (${JSON.stringify(bad)})`, () =>
+    assertArgs("codex", ["exec", "--disable", bad, "-"]));
+}
 h.violation("bad flag value rejected (sandbox not in allowlist)", () =>
   assertArgs("codex", ["exec", "--sandbox", "full-access-please", "-"]));
 const OUTSIDE_REPO = path.join(path.dirname(PROJECT_ROOT), "not-this-repo-x");

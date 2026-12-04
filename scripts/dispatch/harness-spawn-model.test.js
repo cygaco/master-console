@@ -3,6 +3,7 @@
 const assert = require("assert");
 const path = require("path");
 const { harnessSpawnModel, isClaudeModel, HARNESS_FACE_MODEL, HARNESS_WORKER_MODEL } = require("./harness-spawn-model");
+const mcEnv = require("../hooks/lib/mc-env");
 
 let passed = 0;
 const failures = [];
@@ -55,7 +56,7 @@ test("a role the resolver does not know → the tier map; non-Claude face → fa
   assert.equal(t.model, HARNESS_WORKER_MODEL);
 });
 test("the worker-tier fallback is claude-sonnet-5-5 (not the stale claude-sonnet-5)", () => {
-  assert.equal(HARNESS_WORKER_MODEL, process.env.MC_HARNESS_WORKER_MODEL || process.env.HARNESS_WORKER_MODEL || "claude-sonnet-5-5");
+  assert.equal(HARNESS_WORKER_MODEL, mcEnv.readEnv("HARNESS_WORKER_MODEL") || "claude-sonnet-5-5");
 });
 test("unknown role → face-tier Claude model (fail-safe, invariant holds)", () => {
   const out = harnessSpawnModel("no-such-role-xyz", STUB);

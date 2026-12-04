@@ -21,6 +21,26 @@ If no changed files, report:
 {"scan_type": "passive", "files_checked": 0, "findings": [], "clean_personas": ["stale-reader", "phantom-render", "cascade-amplifier", "gate-dodger", "zombie-agent", "spec-ghost", "silent-misconfig"], "summary": "No files changed."}
 ```
 
+### Step 1b: Write the review inputs
+
+The reviewer specs list no shell (it takes effect in a session whose role files carry this change), so you
+are the conductor: before spawning, run the tests that cover the changed files and write three files under
+`.claude/runtime/`: the diff of the range from Step 1, the test result file (each command, its exit code, the
+tail of its output) and the repo facts file (`git worktree list`; `git ls-files`; `npm audit --json` when a
+lockfile exists). Name them at the end of the prompt:
+
+```
+--- REVIEW INPUTS (written by the conductor; you have no shell) ---
+root: <absolute path of the checkout under review>
+branch: <branch name, or "detached">
+head: <full commit id under review>
+base: <full commit id the change is compared against>
+diff file: <absolute path>  (git diff base...head)
+test result file: <absolute path>  (the conductor's own test runs: each command, its exit code, the tail of its output)
+repo facts file: <absolute path, or "none">  (git worktree list; git ls-files; npm audit --json when a lockfile exists)
+--- END REVIEW INPUTS ---
+```
+
 ### Step 2: Spawn QA Agent
 
 Spawn the QA agent (`.claude/agents/product/quality/qa-reviewer.md`) with:
@@ -30,6 +50,7 @@ Spawn the QA agent (`.claude/agents/product/quality/qa-reviewer.md`) with:
 **Prompt:**
 Run a PASSIVE scan on these changed files:
 [list the files from Step 1]
+[the REVIEW INPUTS block from Step 1b]
 
 Check each file against all 7 personas. Return the structured JSON result.
 scan_type must be "passive".
@@ -38,13 +59,12 @@ scan_type must be "passive".
 
 For each finding in the result, log to the event system. Use a cross-platform approach (Windows-safe):
 ```bash
-node -e "const {log}=require('./scripts/hooks/lib/logger'); log('qa', JSON.parse(process.argv[1]))" -- "${finding_json}"
+node scripts/events/record.js add qa --json "${finding_json}"
 ```
 
-If shell quoting is problematic, write findings to a temp file and read it:
+If shell quoting is problematic, write the findings list to `.claude/runtime/qa-findings.json` (with the Write tool) and log it from there:
 ```bash
-echo '${findings_json}' > /tmp/qa-findings.json
-node -e "const {log}=require('./scripts/hooks/lib/logger'); const f=require('/tmp/qa-findings.json'); f.forEach(r => log('qa', r))"
+node scripts/events/record.js add qa --each --file .claude/runtime/qa-findings.json
 ```
 
 ### Step 4: Report

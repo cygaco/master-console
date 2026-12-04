@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 "use strict";
+const { spawnTool } = require("../hooks/lib/tool-path");
 const { spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
@@ -114,6 +115,28 @@ function evaluate(candidates, { sizeOf, allow } = {}) {
   return { violations, allowed };
 }
 
+function trackedViolations(root, { allow = loadAllowlist() } = {}) {
+  if (allow === null) return { ok: false, error: `allowlist unreadable or malformed: ${ALLOWLIST_FILE}` };
+  const { git } = require("../lib/ensure-gitignore-line");
+  const list = (args) => {
+    const r = git(root, args);
+    return r.status === 0 ? r.stdout.split("\0").filter(Boolean) : null;
+  };
+  const tracked = list(["ls-files", "-z"]);
+  const added = list(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A", "-z"]);
+  if (tracked === null || added === null) return { ok: false, error: "git could not list the tracked files" };
+  const onlyStaged = new Set(added.filter((f) => !f.startsWith(".mc/")));
+  const sizeOf = (f) => {
+    try {
+      return fs.statSync(path.join(root, f)).size;
+    } catch {
+      return 0;
+    }
+  };
+  const candidates = [...new Set(tracked)].filter((f) => !onlyStaged.has(f)).map((file) => ({ file }));
+  return { ok: true, files: evaluate(candidates, { sizeOf, allow }).violations.map((v) => v.file) };
+}
+
 function main() {
   const allow = loadAllowlist();
   if (allow === null) {
@@ -123,7 +146,7 @@ function main() {
     process.exit(2);
   }
 
-  const result = spawnSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const result = spawnTool("git", ["ls-files"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) {
     if (JSON_OUT)
       console.log(
@@ -137,7 +160,7 @@ function main() {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const stagedRes = spawnSync(
+  const stagedRes = spawnTool(
     "git",
     ["diff", "--cached", "--name-only", "--diff-filter=ACMR"],
     { cwd: ROOT, encoding: "utf8" },
@@ -211,4 +234,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { FORBIDDEN, matchForbidden, evaluate, loadAllowlist, TRANSCRIPT_TXT_MIN_BYTES, main };
+module.exports = { FORBIDDEN, matchForbidden, evaluate, trackedViolations, loadAllowlist, TRANSCRIPT_TXT_MIN_BYTES, main };

@@ -1,0 +1,65 @@
+// npm run assemble: checks the credits, writes out/parts.txt from film.json and runs
+// tools/assemble.sh. Needs out/picture.mp4 (npm run render) and, for the music made in
+// code, out/audio/score.wav (npm run sound). Writes out/<name>.mp4.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { checkCredits } from "./credits-check.mjs";
+import { findBash } from "./find-bash.mjs";
+
+const ROOT = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
+const OUT = path.join(ROOT, "out");
+
+function notALink(target) {
+  if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`${target} is a link or junction; refusing to write there`);
+  }
+}
+
+function main() {
+  const { film, sound } = checkCredits(ROOT);
+  const name = film.name;
+  if (typeof name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(name) || name.toLowerCase() === "picture") {
+    throw new Error('film.json "name" must be letters, digits and dashes, and not "picture"');
+  }
+  notALink(OUT);
+  if (!fs.existsSync(path.join(OUT, "picture.mp4"))) throw new Error("there is no out/picture.mp4 yet. Run `npm run render` first.");
+  const audioDir = path.join(OUT, "audio");
+  notALink(audioDir);
+
+  let score = "audio/score.wav";
+  let volume = 0.9;
+  if (sound.source === "file") {
+    // The assembly script only reads from out/, so your file is copied there.
+    score = `audio/user-track${path.extname(sound.file).toLowerCase()}`;
+    volume = sound.volume ?? 0.9;
+    fs.mkdirSync(audioDir, { recursive: true });
+    notALink(path.join(OUT, score));
+    fs.copyFileSync(path.join(ROOT, sound.file), path.join(OUT, score));
+  } else if (!fs.existsSync(path.join(OUT, score))) {
+    throw new Error("there is no out/audio/score.wav yet. Run `npm run sound` first.");
+  }
+
+  const parts = path.join(OUT, "parts.txt");
+  notALink(parts);
+  fs.writeFileSync(parts, [`out=${name}.mp4`, `score=${score}`, `volume=${volume}`, "picture.mp4||", ""].join("\n"));
+
+  const r = spawnSync(findBash(), ["tools/assemble.sh", "out/parts.txt"], { cwd: ROOT, stdio: "inherit" });
+  if (r.error) throw new Error(`could not start bash: ${r.error.message}`);
+  if (r.status !== 0) {
+    throw new Error(
+      "the assembly failed; see the message above.\n" +
+        "Try this: check that out/picture.mp4 exists and plays, run `npm run render` again, " +
+        "and check that ffmpeg and ffprobe are installed (`ffmpeg -version`, `ffprobe -version`).",
+    );
+  }
+  console.log(`wrote out/${name}.mp4`);
+}
+
+try {
+  main();
+} catch (err) {
+  console.error(`error: ${err.message}`);
+  process.exitCode = 1;
+}

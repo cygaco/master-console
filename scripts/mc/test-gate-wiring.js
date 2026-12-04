@@ -103,6 +103,7 @@ const KNOWN_HEAVY_OR_UNRELATED = [
   "path_usage",
   "regression_seed",
   "sealed_capsule_contract",
+  "newcomer_check",
 ];
 
 const summary = run({ skip: KNOWN_HEAVY_OR_UNRELATED });
@@ -114,6 +115,8 @@ for (const name of ["fresh_scaffold_all_ways", "install_matrix", "upgrade_curren
   ok(`${name} actually RAN (severity !== "skipped")`, !!r && r.severity !== "skipped", r && `severity=${r.severity}`);
   ok(`${name} ran GREEN against the canned success payload (wiring reaches the real gate logic)`, !!r && r.severity === "green", r && `severity=${r.severity} message=${r.message}`);
 }
+
+ok("newcomer_check is present in GATES", byName.has("newcomer_check"), `not found in results: ${[...byName.keys()].join(", ")}`);
 
 for (const name of ["fresh_install_fixture", "customized_install_fixture"]) {
   ok(`${name} is RETIRED (absent from GATES entirely)`, !byName.has(name), `still present with severity=${byName.get(name) && byName.get(name).severity}`);

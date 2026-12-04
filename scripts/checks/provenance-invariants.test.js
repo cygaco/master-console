@@ -123,6 +123,113 @@ test("live: the served-model ledger readers route through the choke-point (0 ser
   assert.equal(v.length, 0, `attestLane + buildObserved must invoke the choke-point with no inline agy check: ${JSON.stringify(v)}`);
 });
 
+test("a panel-run reader that calls hunterVerdictFor directly is caught", () => {
+  const direct = `const sel = pv.selectPanelInvocation(records, opts);\nconst hunter = pv.hunterVerdictFor(records, { panelRunId, packetSha, verify });`;
+  assert.deepEqual(g.selectionBypassCalls(direct), ["hunterVerdictFor"]);
+  assert.deepEqual(g.selectionBypassCalls(`const w = pv.hunterWindowFor(cli, null);`), ["hunterWindowFor"]);
+  assert.deepEqual(g.selectionBypassCalls(`// the hunter verdict comes from hunterVerdictFor( inside the selection`), [], "a mention in a comment is not a call");
+  assert.deepEqual(g.selectionBypassCalls(`const sel = pv.selectPanelInvocation(records, opts); const h = sel.hunter;`), []);
+});
+test("a panel-run reader that does not call selectPanelInvocation is caught (a mention is not a call)", () => {
+  assert.equal(g.invokesSelectionChokePoint(`const sel = pv.selectPanelInvocation(records, { panelRunId, verify });`), true);
+  assert.equal(g.invokesSelectionChokePoint(`// selectPanelInvocation( is the one selection`), false);
+  assert.equal(g.invokesSelectionChokePoint(`const records = readLedger(); const h = pv.hunterVerdictFor(records, {});`), false);
+});
+test("the guard fails a consumer that calls hunterVerdictFor directly (a copied checkout with one seeded call)", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { spawnSync } = require("child_process");
+  const repo = path.resolve(__dirname, "..", "..");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pi-selection-"));
+  for (const rel of ["scripts/checks/provenance-invariants.js", "scripts/checks/cert-attest.js", "scripts/dispatch-review.js", "scripts/dispatch/panel-lanes.js", "scripts/dispatch/git-head.js"]) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.copyFileSync(path.join(repo, rel), path.join(root, rel));
+  }
+  const runGuard = () => spawnSync(process.execPath, [path.join(root, "scripts/checks/provenance-invariants.js"), "--json"], { encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+  const green = runGuard();
+  assert.equal(green.status, 0, `control: the copied readers pass the guard: ${green.stdout}${green.stderr}`);
+  const file = path.join(root, "scripts/dispatch-review.js");
+  fs.appendFileSync(file, `\nfunction bypass(records) { return require("./dispatch/provenance-verifier").hunterVerdictFor(records, {}); }\n`);
+  const red = runGuard();
+  assert.equal(red.status, 1, "a reader that decides the hunter itself fails the guard");
+  const found = JSON.parse(red.stdout).violations.filter((v) => v.inv === "NO-PANEL-SELECTION-BYPASS");
+  assert.deepEqual(found.map((v) => v.file), ["scripts/dispatch-review.js"]);
+  fs.copyFileSync(path.join(repo, "scripts/checks/cert-attest.js"), path.join(root, "scripts/checks/cert-attest.js"));
+  const certFile = path.join(root, "scripts/checks/cert-attest.js");
+  fs.writeFileSync(certFile, fs.readFileSync(certFile, "utf8").split("selectPanelInvocation(").join("selectPanelInvocationNot("));
+  fs.copyFileSync(path.join(repo, "scripts/dispatch-review.js"), file);
+  const noSelect = runGuard();
+  assert.equal(noSelect.status, 1, "a reader that never calls the selection fails the guard");
+  assert.ok(JSON.parse(noSelect.stdout).violations.some((v) => v.inv === "PANEL-SELECTION-CHOKEPOINT" && v.file === "scripts/checks/cert-attest.js"));
+});
+test("a panel-run reader that pools the hunter records with boundHunterRecordsFor is caught; only the start-record writer may", () => {
+  assert.ok(g.BYPASS_CALLS.includes("boundHunterRecordsFor"));
+  assert.deepEqual(g.selectionBypassCalls(`const pool = pv.boundHunterRecordsFor(records, { panelRunId, packetSha, verify });`), ["boundHunterRecordsFor"]);
+  const writer = `function recordPanelStart(ctx = {}, deps = {}) {\n  const ids = pv.boundHunterRecordsFor(before, { panelRunId, packetSha, verify });\n  return ids;\n}\n`;
+  const reader = `function applyPanelGate(lanes, ctx) {\n  const pool = pv.boundHunterRecordsFor(records, {});\n  return pool;\n}\n`;
+  assert.deepEqual(g.selectionBypassCalls(g.withoutStartWriter(writer)), [], "the writer names the hunter records it puts in the start record");
+  assert.deepEqual(g.selectionBypassCalls(g.withoutStartWriter(writer + reader)), ["boundHunterRecordsFor"], "a reader after the writer is still scanned");
+  assert.deepEqual(g.selectionBypassCalls(g.withoutStartWriter(reader + writer)), ["boundHunterRecordsFor"], "a reader before the writer is still scanned");
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { spawnSync } = require("child_process");
+  const repo = path.resolve(__dirname, "..", "..");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pi-pool-"));
+  for (const rel of ["scripts/checks/provenance-invariants.js", "scripts/checks/cert-attest.js", "scripts/dispatch-review.js", "scripts/dispatch/panel-lanes.js", "scripts/dispatch/git-head.js"]) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.copyFileSync(path.join(repo, rel), path.join(root, rel));
+  }
+  const runGuard = () => spawnSync(process.execPath, [path.join(root, "scripts/checks/provenance-invariants.js"), "--json"], { encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+  assert.equal(runGuard().status, 0, "control: the copied readers, writer included, pass the guard");
+  for (const rel of ["scripts/checks/cert-attest.js", "scripts/dispatch-review.js"]) {
+    const file = path.join(root, rel);
+    const original = fs.readFileSync(file, "utf8");
+    fs.appendFileSync(file, `\nfunction pool(records) { return require("./dispatch/provenance-verifier").boundHunterRecordsFor(records, {}); }\n`);
+    const red = runGuard();
+    assert.equal(red.status, 1, `a reader in ${rel} that pools the hunter records itself fails the guard`);
+    assert.deepEqual(JSON.parse(red.stdout).violations.filter((v) => v.inv === "NO-PANEL-SELECTION-BYPASS").map((v) => v.file), [rel]);
+    fs.writeFileSync(file, original);
+  }
+});
+test("a panel-run reader that never combines a run's packets through allPacketsPass is caught (a mention is not a call)", () => {
+  assert.equal(g.invokesPacketsCombine(`const all = pv.allPacketsPass(sel, per);`), true);
+  assert.equal(g.invokesPacketsCombine(`// a run is combined with allPacketsPass( only`), false, "a mention in a comment is not a call");
+  assert.equal(g.invokesPacketsCombine(`const ok = per.every((p) => p.ok);`), false, "combining packets by hand is not the rule");
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { spawnSync } = require("child_process");
+  const repo = path.resolve(__dirname, "..", "..");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pi-combine-"));
+  for (const rel of ["scripts/checks/provenance-invariants.js", "scripts/checks/cert-attest.js", "scripts/dispatch-review.js", "scripts/dispatch/panel-lanes.js", "scripts/dispatch/git-head.js"]) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.copyFileSync(path.join(repo, rel), path.join(root, rel));
+  }
+  const runGuard = () => spawnSync(process.execPath, [path.join(root, "scripts/checks/provenance-invariants.js"), "--json"], { encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+  assert.equal(runGuard().status, 0, "control: the copied readers pass the guard");
+  for (const rel of ["scripts/checks/cert-attest.js", "scripts/dispatch-review.js"]) {
+    const file = path.join(root, rel);
+    const original = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, original.split("allPacketsPass(").join("everyPacketByHand("));
+    const red = runGuard();
+    assert.equal(red.status, 1, `a reader in ${rel} that does not combine through allPacketsPass fails the guard`);
+    assert.deepEqual(JSON.parse(red.stdout).violations.filter((v) => v.inv === "PANEL-PACKETS-COMBINE").map((v) => v.file), [rel]);
+    fs.writeFileSync(file, original);
+  }
+});
+test("a panel-run reader that judges a lab record against a packet itself (labRecordProblem) is caught", () => {
+  assert.ok(g.BYPASS_CALLS.includes("labRecordProblem"));
+  assert.deepEqual(g.selectionBypassCalls(`const why = pv.labRecordProblem(r, lane, start, startMs, null, digest);`), ["labRecordProblem"]);
+  assert.deepEqual(g.selectionBypassCalls(`// the selection applies labRecordProblem( to each lane`), [], "a mention in a comment is not a call");
+});
+test("live: both panel-run readers select through selectPanelInvocation and decide no hunter themselves (0 selection violations)", () => {
+  assert.deepEqual(g.SELECTION_READERS, ["scripts/checks/cert-attest.js", "scripts/dispatch-review.js"]);
+  const v = g.run().filter((x) => x.inv === "PANEL-SELECTION-CHOKEPOINT" || x.inv === "NO-PANEL-SELECTION-BYPASS" || x.inv === "PANEL-PACKETS-COMBINE");
+  assert.equal(v.length, 0, JSON.stringify(v));
+});
+
 if (failures.length) {
   process.stderr.write(`FAIL [provenance-invariants.test] ${failures.length} failure(s):\n${failures.map((f) => `  - ${f}`).join("\n")}\n`);
   process.exit(1);

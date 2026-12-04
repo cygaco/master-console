@@ -86,6 +86,20 @@
       "type": "boolean",
       "description": "Did the previous step exit cleanly? false means investigate before resuming."
     },
-    "stop_reason": { "type": ["string", "null"] }
+    "stop_reason": { "type": ["string", "null"] },
+    "closed_on_main": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Audit record of a sprint closed because its work was already on origin/main (full.js --close-on-main).",
+      "required": ["sha", "branch", "evidence_path", "evidence_sha256", "cherry_plus_count", "closed_ts"],
+      "properties": {
+        "sha": { "type": "string" },
+        "branch": { "type": ["string", "null"] },
+        "evidence_path": { "type": ["string", "null"] },
+        "evidence_sha256": { "type": ["string", "null"] },
+        "cherry_plus_count": { "type": ["integer", "null"], "minimum": 0 },
+        "closed_ts": { "type": "string", "format": "date-time" }
+      }
+    }
   }
 }

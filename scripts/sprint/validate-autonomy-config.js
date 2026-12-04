@@ -4,6 +4,8 @@
 
 const fs = require("fs");
 const path = require("path");
+const { validate: validateSchema } = require("../lib/schema-check");
+const { refuseArg } = require("../hooks/lib/project-path");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const PATHS = JSON.parse(
@@ -24,12 +26,22 @@ const FORBIDDEN_PRE_AUTH = Object.freeze([
 ]);
 
 function parseArgs(argv) {
-  const out = { file: null, allowSchemaSkip: false };
+  const out = { file: null, schema: null, allowSchemaSkip: false };
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === "--file") out.file = argv[++i];
+    else if (argv[i] === "--schema") out.schema = argv[++i];
     else if (argv[i] === "--allow-schema-skip") out.allowSchemaSkip = true;
   }
   return out;
+}
+
+function refusedPath(argv) {
+  for (let i = 2; i < argv.length; i++) {
+    if ((argv[i] !== "--file" && argv[i] !== "--schema") || argv[i + 1] === undefined) continue;
+    const refusal = refuseArg(argv[i + 1], { kind: "path", root: REPO_ROOT, flag: argv[i] });
+    if (refusal) return refusal;
+  }
+  return null;
 }
 
 function loadJson(p) {
@@ -38,6 +50,11 @@ function loadJson(p) {
 
 function main() {
   const args = parseArgs(process.argv);
+  const refusal = refusedPath(process.argv);
+  if (refusal) {
+    process.stderr.write(refusal + "\n");
+    return 2;
+  }
   const requiredKeys = args.file
     ? ["sprintSchemas"]
     : ["sprintFullAutonomy", "sprintSchemas"];
@@ -52,13 +69,11 @@ function main() {
     return 1;
   }
   const cfgPath = args.file
-    ? path.resolve(args.file)
+    ? path.resolve(REPO_ROOT, args.file)
     : path.join(REPO_ROOT, PATHS.sprintFullAutonomy);
-  const schemaPath = path.join(
-    REPO_ROOT,
-    PATHS.sprintSchemas,
-    "sprint-full-autonomy.schema.json",
-  );
+  const schemaPath = args.schema
+    ? path.resolve(REPO_ROOT, args.schema)
+    : path.join(REPO_ROOT, PATHS.sprintSchemas, "sprint-full-autonomy.schema.json");
 
   if (!fs.existsSync(cfgPath)) {
     process.stderr.write(`autonomy config missing: ${cfgPath}\n`);
@@ -72,24 +87,16 @@ function main() {
   const cfg = loadJson(cfgPath);
   const schema = loadJson(schemaPath);
 
-  let ajvAvailable = false;
+  let schemaResult;
   try {
-    require.resolve("ajv");
-    ajvAvailable = true;
-  } catch {
+    schemaResult = validateSchema(schema, cfg);
+  } catch (e) {
+    process.stderr.write(`schema check could not run: ${e.message}\n`);
+    return 1;
   }
-
-  if (ajvAvailable) {
-    const Ajv = require("ajv");
-    const ajv = new Ajv({ allErrors: true, strict: false });
-    const validate = ajv.compile(schema);
-    const ok = validate(cfg);
-    if (!ok) {
-      process.stderr.write(
-        `schema validation FAILED:\n${JSON.stringify(validate.errors, null, 2)}\n`,
-      );
-      return 1;
-    }
+  if (!schemaResult.ok) {
+    process.stderr.write(`schema validation FAILED:\n  - ${schemaResult.errors.join("\n  - ")}\n`);
+    return 1;
   }
 
   const presets = cfg.presets || {};
@@ -145,27 +152,6 @@ function main() {
       `autonomy config validation FAILED (${failures} issues)\n`,
     );
     return 1;
-  }
-
-  if (!ajvAvailable) {
-    const skipMsg =
-      `autonomy config: contract checks passed (${presetNames.length} presets ` +
-      `[${presetNames.join(", ")}] + ${declared.length} hard ceilings), but ` +
-      `SCHEMA VALIDATION WAS SKIPPED — ajv is not installed. This is NOT the ` +
-      `same as full validation.`;
-    if (args.allowSchemaSkip) {
-      process.stdout.write(
-        `${skipMsg} --allow-schema-skip was passed — exiting 0 (caller has ` +
-          `explicitly accepted contract-only validation).\n`,
-      );
-      return 0;
-    }
-    process.stderr.write(
-      `${skipMsg} Exiting 3 (distinct from 0/1) so a caller reading only the ` +
-        `exit code cannot mistake this for a full pass. Pass ` +
-        `--allow-schema-skip if contract-only validation is acceptable here.\n`,
-    );
-    return 3;
   }
 
   process.stdout.write(

@@ -110,6 +110,10 @@ function readSpecFrontmatter(entry, opts) {
   }
 }
 
+function roleSpecFrontmatter(role, opts) {
+  return readSpecFrontmatter(roleEntry(loadRegistry(opts), role), opts);
+}
+
 function checkProvider(provider, where) {
   if (!KNOWN_PROVIDERS.includes(provider)) {
     throw new Error(`effective-pin: unknown provider "${provider}" in ${where}`);
@@ -241,5 +245,6 @@ function effectiveProviderForRole(role, opts) {
 
 module.exports = {
   effectivePin, effectivePinMap, effectiveProviderForRole, registryLayer, projectLayer, readManifestSnapshot,
+  roleSpecFrontmatter,
   KNOWN_PROVIDERS, NON_REGISTRY_DEFAULT_PROVIDERS, DEFAULT_PROVIDER,
 };

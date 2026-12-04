@@ -25,6 +25,7 @@ Pre-0.1.3 the only path to a release was: edit version.json in canonical → cd 
 | `/mc:release --no-promote --apply` | Skip the promote step (you've already promoted) |
 | `/mc:release --no-tag --apply` | Skip git tag at the end |
 | `/mc:release --resume-from 7 --apply` | Resume after a gate failure (or wherever) |
+| `/mc:release --version 0.2.0 --resume-from 8 --stop-after 8 --apply` | Stop after the chosen stage (here: release commit and branch built, nothing pushed); check it, then `--resume-from 9` |
 | `/mc:release --json` | Machine-readable receipts |
 
 ## Stages
@@ -33,7 +34,7 @@ The orchestrator runs 11 stages (0-10). Each emits a receipt `{stage, ok, what, 
 
 | # | Stage | Purpose |
 |---|---|---|
-| 0 | locate-canonical | Find the MC clone (--canonical → ../MC sibling → manifest hint) |
+| 0 | locate-canonical | Find the MC clone (--canonical → ../master-console sibling → ../MC → ../mc → manifest hint; a sibling that is the checkout the command runs in is skipped) |
 | 1 | promote | Push framework changes from product to canonical (skippable with --no-promote) |
 | 2 | compute-version | Bump per --version (patch \| minor \| major \| <x.y.z>) |
 | 3 | bump-version | Write new version.json in canonical |

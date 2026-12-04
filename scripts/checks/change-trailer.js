@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 "use strict";
+const { spawnTool } = require("../hooks/lib/tool-path");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -35,6 +36,45 @@ const FIX_LINES = [
   "Blast: <minor|major>",
   "Risks: <comma-separated tokens, or none>",
 ];
+
+const SECURITY_REVIEW_RISKS = RISK_VOCAB.filter((r) => r !== "data-model" && r !== "none");
+
+function unknownRiskTokens(risks) {
+  return (risks || []).filter((r) => typeof r === "string" && RISK_TOKEN_RE.test(r) && !RISK_VOCAB.includes(r));
+}
+
+function unknownRiskMessage(token) {
+  const head = SECURITY_REVIEW_RISKS.slice(0, -1).join(", ");
+  const tail = SECURITY_REVIEW_RISKS[SECURITY_REVIEW_RISKS.length - 1];
+  return `Risks "${token}" is not on the list. Use: ${RISK_VOCAB.join(", ")}. ${head} and ${tail} put the change on the security review.`;
+}
+
+function exampleLines(values) {
+  const v = values || {};
+  const risks = Array.isArray(v.risks) && v.risks.length ? v.risks.join(",") : "none";
+  return [`Change: ${v.change || "update"}`, `Blast: ${v.blast || "minor"}`, `Risks: ${risks}`];
+}
+
+function trailerNextStep(reason, values) {
+  const lines = exampleLines(values);
+  return [
+    `${reason}: add these three lines at the end of the commit message:`,
+    ...lines,
+    `then resume (change the message with git commit --amend). Risks come from: ${RISK_VOCAB.join(", ")}.`,
+  ].join(String.fromCharCode(10));
+}
+
+function missingTrailerNextStep(values) {
+  return trailerNextStep("The newest commit has no change-classification lines, so the gauntlet cannot size the review", values);
+}
+
+function invalidTrailerNextStep(errors, values) {
+  return trailerNextStep(`The newest commit's change-classification lines are not valid (${(errors || []).join("; ")}), so replace them`, values);
+}
+
+function downgradedTrailerNextStep(downgrades, values) {
+  return trailerNextStep(`The newest commit's change-classification lines are lower than the ticket's (${(downgrades || []).join(", ")}), so replace them`, values);
+}
 
 function splitRisks(raw) {
   return String(raw)
@@ -104,7 +144,7 @@ function checkFields({ change, blast, risks }, label) {
   else {
     const bad = risks.filter((r) => typeof r !== "string" || !RISK_TOKEN_RE.test(r));
     if (bad.length) errors.push(tag(`invalid Risks token(s): ${bad.map((b) => JSON.stringify(b)).join(", ")} (lower-case a-z 0-9 . _ -)`));
-    const unknown = risks.filter((r) => typeof r === "string" && RISK_TOKEN_RE.test(r) && !RISK_VOCAB.includes(r));
+    const unknown = unknownRiskTokens(risks);
     if (unknown.length) errors.push(tag(`Risks token(s) outside the controlled vocabulary: ${unknown.map((b) => JSON.stringify(b)).join(", ")} (expected one of ${RISK_VOCAB.join(", ")})`));
     if (risks.includes("none") && risks.length > 1) errors.push(tag('"none" cannot be combined with other Risks tokens'));
   }
@@ -151,7 +191,9 @@ function validatePartial(obj) {
     if (!r || r.length === 0) errors.push('empty "Risks" (use "none" when there are none)');
     else {
       const bad = r.filter((x) => !RISK_TOKEN_RE.test(x));
+      const unknown = unknownRiskTokens(r);
       if (bad.length) errors.push(`invalid Risks token(s): ${bad.map((b) => JSON.stringify(b)).join(", ")}`);
+      else if (unknown.length) for (const u of unknown) errors.push(unknownRiskMessage(u));
       else if (r.includes("none") && r.length > 1) errors.push('"none" cannot be combined with other Risks tokens');
       else value.risks = r;
     }
@@ -295,7 +337,7 @@ function activeSprint(root) {
 
 function gitShowAtRef(root, ref, relPath) {
   if (typeof ref !== "string" || !ref || ref.startsWith("-")) return null;
-  const r = spawnSync("git", ["-C", root, "show", "--end-of-options", `${ref}:${relPath.replace(/\\/g, "/")}`], { encoding: "utf8", windowsHide: true });
+  const r = spawnTool("git", ["-C", root, "show", "--end-of-options", `${ref}:${relPath.replace(/\\/g, "/")}`], { encoding: "utf8", windowsHide: true });
   if (r.status !== 0) return null;
   return r.stdout;
 }
@@ -377,18 +419,18 @@ function loadSprintTickets(root, sprintId) {
 }
 
 function headMessage(root, ref) {
-  const r = spawnSync("git", ["-C", root, "log", "-1", "--format=%B", ref], { encoding: "utf8", windowsHide: true });
+  const r = spawnTool("git", ["-C", root, "log", "-1", "--format=%B", ref], { encoding: "utf8", windowsHide: true });
   if (r.status !== 0) return null;
   return r.stdout;
 }
 
 function mergeHeadMessage(root, opts = {}) {
   if (opts && typeof opts.readMergeHead === "function") return opts.readMergeHead(root);
-  const rev = spawnSync("git", ["-C", root, "rev-parse", "--verify", "-q", "MERGE_HEAD"], { encoding: "utf8", windowsHide: true });
+  const rev = spawnTool("git", ["-C", root, "rev-parse", "--verify", "-q", "MERGE_HEAD"], { encoding: "utf8", windowsHide: true });
   if (rev.status !== 0) return null;
   const sha = String(rev.stdout || "").trim();
   if (!sha) return null;
-  const msg = spawnSync("git", ["-C", root, "log", "-1", "--format=%B", sha], { encoding: "utf8", windowsHide: true });
+  const msg = spawnTool("git", ["-C", root, "log", "-1", "--format=%B", sha], { encoding: "utf8", windowsHide: true });
   if (msg.status !== 0) return null;
   return msg.stdout;
 }
@@ -542,7 +584,14 @@ module.exports = {
   CHANGE_VALUES,
   BLAST_VALUES,
   RISK_VOCAB,
+  SECURITY_REVIEW_RISKS,
   FIX_LINES,
+  unknownRiskTokens,
+  unknownRiskMessage,
+  exampleLines,
+  missingTrailerNextStep,
+  invalidTrailerNextStep,
+  downgradedTrailerNextStep,
   TERMINAL_SPRINT_STATUSES,
   HOOK_BLOCK_EXIT,
   parse,

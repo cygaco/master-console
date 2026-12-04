@@ -146,7 +146,7 @@ The nightmare scenario (it happens a lot): your AI assistant suggests a **typo-s
 | Secrets are **NOT** exposed to pull requests **from forks** | Assistant + 🔴 verify | 🤖 / 🔴 |
 | **Avoid `pull_request_target`** unless you fully understand the risk (it runs with secrets) | Assistant | 🤖 |
 | Deploy to cloud via **OIDC short-lived credentials**, not long-lived AWS/GCP/Azure keys | Assistant | 🤖 |
-| **Preview** deployments get **NO** production secrets or production database | Assistant + 🔴 verify | 🤖 / 🔴 |
+| **Preview** deployments get **NO** production secrets or production database (how: `_guides/STAGING_GUIDE.md`) | Assistant + 🔴 verify | 🤖 / 🔴 |
 | Build logs **never print** env vars, tokens, or `.env` contents | Assistant | 🤖 |
 
 > 🔴 **The one-time toggles only you can flip:** branch protection on `main`, and the workflow-review requirement. Do these in your GitHub repo settings on day one — they're free and they stop the two scariest pipeline attacks (unreviewed workflow edits and direct pushes).

@@ -287,7 +287,16 @@ function lifecycle(o) {
   };
 }
 
-const TELEMETRY_PROBE_ROLE = "qa";
+const TELEMETRY_PROBE = Object.freeze({ role: "cabinet", provider: "openai", model: "gpt-6-luna" });
+const TELEMETRY_PROBE_ROLE = TELEMETRY_PROBE.role;
+
+function telemetryProbe() {
+  return { ...TELEMETRY_PROBE };
+}
+
+function telemetryProbeArgv(dispatchPath, promptFile) {
+  return [dispatchPath, TELEMETRY_PROBE.role, promptFile, "--provider", TELEMETRY_PROBE.provider, "--model", TELEMETRY_PROBE.model];
+}
 
 function defaultRunStep(name, ctx) {
   const { repoDir, role } = ctx;
@@ -320,7 +329,7 @@ function defaultRunStep(name, ctx) {
       if (!dp) return { status: 1, detail: "dispatch wrapper missing from sealed payload (incomplete BOM)" };
       const promptFile = path.join(repoDir, ".telemetry-probe.txt");
       try { fs.writeFileSync(promptFile, "Reply with exactly: OK"); } catch { }
-      const r = node([dp, TELEMETRY_PROBE_ROLE, promptFile], 180000);
+      const r = node(telemetryProbeArgv(dp, promptFile), 180000);
       return { status: r.status === null ? 2 : r.status, detail: `exit=${r.status} ${tail(r.stdout || r.stderr)}`, telemetryRole: TELEMETRY_PROBE_ROLE };
     }
     case "update": {
@@ -344,6 +353,10 @@ function verifyTyped(o) {
     records: o.records,
     requireSignature: o.requireSignature === true,
   });
+}
+
+function verifyTelemetry(o) {
+  return verifyTyped({ window: o.window, roles: [TELEMETRY_PROBE.role], ledgerPath: o.ledgerPath, records: o.records });
 }
 
 function matrix(o) {
@@ -387,9 +400,10 @@ function defaultRunCell(outer) {
       }
 
       const ledger = path.join(iso.repoDir, ".claude", "runtime", "dispatch-completions.jsonl");
-      const vt = verifyTyped({ window: lc.window, roles: [TELEMETRY_PROBE_ROLE], ledgerPath: ledger });
+      const vt = verifyTelemetry({ window: lc.window, ledgerPath: ledger });
       if (!vt.ok) {
-        return { ok: false, role, mode, failedStep: "verifyTyped", detail: `typed-success failed: missing=${(vt.missingRoles || []).join(",")} malformedTainted=${vt.malformedTainted}`, steps: lc.steps };
+        const st = (vt.roles || []).map((x) => `${x.role}:${x.status}`).join(",");
+        return { ok: false, role, mode, failedStep: "verifyTyped", detail: `typed-success failed: missing=${(vt.missingRoles || []).join(",")} status=${st} ledgerMissing=${vt.ledgerMissing === true} malformedTainted=${vt.malformedTainted}`, steps: lc.steps };
       }
 
       return { ok: true, role, mode, failedStep: null, steps: lc.steps, typed: true };
@@ -397,6 +411,18 @@ function defaultRunCell(outer) {
       try { fs.rmSync(iso.repoDir, { recursive: true, force: true }); } catch { }
     }
   };
+}
+
+function describeFailedCells(cells) {
+  const lines = [];
+  for (const c of cells || []) {
+    if (c && c.ok) continue;
+    const name = c ? `${c.role}/${c.mode}` : "(missing cell)";
+    const step = (c && Array.isArray(c.steps) && c.steps.find((s) => s && s.name === c.failedStep)) || null;
+    const why = String((c && (c.detail || c.error)) || (step && step.detail) || "").slice(0, 300);
+    lines.push(`${name}: failed at ${(c && c.failedStep) || "?"}${step && step.exit !== undefined ? ` (exit ${step.exit})` : ""}${why ? " — " + why : ""}`);
+  }
+  return lines;
 }
 
 function tail(s, n = 200) {
@@ -591,6 +617,47 @@ function runSelfTests() {
     assert(typeof r.ok === "boolean", "verify should resolve against canonical ledger without error");
   });
 
+  t("telemetry-verify-needs-the-probe-roles-well-formed-record", () => {
+    const now = Date.now();
+    const win = { since: now - 1000, until: now + 1000 };
+    const rec = (o) => ({ role: TELEMETRY_PROBE.role, ok: true, provider: TELEMETRY_PROBE.provider, model: TELEMETRY_PROBE.model, completed_at: new Date(now).toISOString(), ...o });
+    assert(verifyTelemetry({ window: win, records: [rec()] }).ok, "a well-formed probe record must pass");
+    assert(!verifyTelemetry({ window: win, records: [] }).ok, "no record must fail");
+    assert(!verifyTelemetry({ window: win, records: [rec({ provider: "" })] }).ok, "an ill-typed probe record must fail");
+    assert(!verifyTelemetry({ window: win, records: [rec({ ok: false })] }).ok, "a failed probe record must fail");
+    assert(!verifyTelemetry({ window: win, records: [rec({ role: "ops-analyst" })] }).ok, "another role's record must not satisfy the probe");
+  });
+
+  t("telemetry-probe-is-a-live-lane-the-bridge-runs", () => {
+    const reg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, ".claude", "agents", "_org", "role-registry.json"), "utf8").replace(/^﻿/, ""));
+    assert(reg.roles && reg.roles[TELEMETRY_PROBE.role], `probe role '${TELEMETRY_PROBE.role}' is not a registry role`);
+    assert(!(reg.scrapped && Object.prototype.hasOwnProperty.call(reg.scrapped, TELEMETRY_PROBE.role)), `probe role '${TELEMETRY_PROBE.role}' is retired`);
+    const catalog = require("../dispatch/catalog");
+    const ids = ((catalog.PROVIDERS[TELEMETRY_PROBE.provider] || {}).models || []).map((m) => m.id);
+    assert(ids.includes(TELEMETRY_PROBE.model), `probe model '${TELEMETRY_PROBE.model}' is not in the ${TELEMETRY_PROBE.provider} catalog`);
+    const promptDir = fs.mkdtempSync(path.join(os.tmpdir(), "mc-probe-resolve-"));
+    const promptFile = path.join(promptDir, "prompt.txt");
+    try {
+      fs.writeFileSync(promptFile, "Reply with exactly: OK");
+      const r = spawnSync(process.execPath, [...telemetryProbeArgv(path.join(REPO_ROOT, "scripts", "dispatch-agent.js"), promptFile), "--resolve-only"], {
+        cwd: REPO_ROOT, env: { ...process.env, CLAUDE_PROJECT_DIR: REPO_ROOT }, encoding: "utf8", timeout: 60000,
+      });
+      assert(r.status === 0, `probe resolve-only exited ${r.status}: ${tail(r.stderr || r.stdout)}`);
+      let out = null;
+      try { out = JSON.parse((r.stdout || "").trim().split(/\r?\n/).pop()); } catch { }
+      assert(out && out.provider && out.provider !== "claude", "probe must resolve to a non-Claude lane, got: " + tail(r.stdout));
+    } finally { try { fs.rmSync(promptDir, { recursive: true, force: true }); } catch { } }
+  });
+
+  t("matrix-failure-names-the-step-and-its-detail", () => {
+    const lines = describeFailedCells([
+      { ok: true, role: "canonical", mode: "cold" },
+      { ok: false, role: "consumer", mode: "warm", failedStep: "telemetry", steps: [{ name: "update", exit: 0 }, { name: "telemetry", exit: 2, detail: "exit=2 refused" }] },
+    ]);
+    assert(lines.length === 1, "only failed cells are described: " + JSON.stringify(lines));
+    assert(/consumer\/warm: failed at telemetry \(exit 2\) — exit=2 refused/.test(lines[0]), "line must name cell, step, exit and detail: " + lines[0]);
+  });
+
   t("matrix-runs-both-roles-cold-and-warm", () => {
     const seen = [];
     const r = matrix({ runCell: (role, mode) => { seen.push(`${role}/${mode}`); return { ok: true, role, mode }; } });
@@ -688,7 +755,10 @@ function runGate(opts) {
     if (opts.full) {
       const mres = matrix({ payloadDir });
       if (mres.ok) okmsg(`matrix: all ${mres.cells.length} cells (role×mode) passed`);
-      else fail(`matrix cells failed: ${mres.failed.join(", ")}`);
+      else {
+        fail(`matrix cells failed: ${mres.failed.join(", ")}`);
+        for (const line of describeFailedCells(mres.cells)) log("        " + line);
+      }
     } else {
       log("  ..    (skipping heavy real-matrix lifecycle; run --full for the complete contract)");
     }
@@ -762,6 +832,10 @@ module.exports = {
   scrubbedEnv,
   lifecycle,
   verifyTyped,
+  verifyTelemetry,
+  telemetryProbe,
+  telemetryProbeArgv,
+  describeFailedCells,
   matrix,
   manifestIsCurrent,
   latestCapsuleVersion,

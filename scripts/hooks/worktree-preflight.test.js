@@ -44,6 +44,8 @@ test("orphan agent branches and stray .worktrees folders are listed, never remov
   const repo = path.join(base, "repo");
   fs.mkdirSync(path.join(repo, "scripts", "hooks"), { recursive: true });
   fs.copyFileSync(HOOK, path.join(repo, "scripts", "hooks", "worktree-preflight.js"));
+  fs.mkdirSync(path.join(repo, "scripts", "hooks", "lib"), { recursive: true });
+  fs.copyFileSync(path.join(path.dirname(HOOK), "lib", "tool-path.js"), path.join(repo, "scripts", "hooks", "lib", "tool-path.js"));
   const git = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo, encoding: "utf8" });
   git("init", "-q");
   git("add", "-A");

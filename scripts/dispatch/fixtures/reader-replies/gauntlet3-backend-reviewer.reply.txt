@@ -1,0 +1,64 @@
+REVIEWED SP-FIXTURE-001 73446a9ceb532ca14a874baae5923bcc800fb7d3..fa84f3d36856e0248815cb85dd70e7dadd614861
+FAIL: the account name in the machine's home-folder path still appears 33 times in the committed sprint records. That is personal content, and personal content is never deferred. No fix round has run since the last review. The code itself is small and correct: two guards in C:\Users\<user>\Projects\master-console\runtime\program-29990101-b\firstrun\proof\real\proj\src\login.js. But C:\Users\<user>\Projects\master-console\runtime\program-29990101-b\firstrun\proof\real\proj\test\login.test.js proves nothing: every test still passes with both guards removed. The builder's worktree is also committed as a gitlink. HEAD is on the expected branch sprint/SP-FIXTURE-001. Test results come from the conductor's tests.txt: stage 1 ran 5 tests, 5 passed, exit 0. There are no holdout fixtures under _requirements/.
+
+```json
+{
+  "feature": "SP-FIXTURE-001 Input checks for checkLogin",
+  "score": 65,
+  "verdict": "FAIL",
+  "inputs": "diff.txt, tests.txt, facts.txt",
+  "evaluationSources": ["acceptance-criteria.md", "inputs.md", "T-29990101-001.yaml implementation_notes", "holdout fixtures: none present (step-expectations.json and golden.json absent)"],
+  "checks": {
+    "holdout_fixture": { "pass": true, "notes": "No step-expectations.json or per-feature golden.json exists in the project; nothing to apply." },
+    "code_quality": {
+      "passed": false,
+      "scoreDelta": -35,
+      "findings": [
+        {
+          "id": "PC-001",
+          "severity": "HIGH",
+          "subcheck": "personal_content",
+          "file": ".claude/project/sprint/decisions/routing-trace.jsonl; .claude/project/sprint/requirements/SP-FIXTURE-001/*.md; .claude/project/sprint/sprints/SP-FIXTURE-001/current.yaml; .claude/project/sprint/full-reports/SP-FIXTURE-001/halt-2099-01-01T00-00-00-000Z.md",
+          "line": 0,
+          "evidence": "33 diff lines carry the absolute home-folder path with the account name (e.g. routing-trace.jsonl artifact_path, prd.md line 4 **PRD:**, current.yaml requirements.*), unchanged since the previous run.",
+          "remediation": "Write repo-relative paths (or paths.* keys) in the engine-written records and rewrite the committed ones."
+        },
+        {
+          "id": "7B-001",
+          "severity": "HIGH",
+          "subcheck": "half_finished",
+          "file": "test/login.test.js",
+          "line": 7,
+          "evidence": "All five tests assert false for inputs that return false with no guards at all (wrong user/hash; undefined username short-circuits before sha256), so removing both guards keeps npm test green and AC-1.1 'no hash computed' is unproven.",
+          "remediation": "Spy on crypto.createHash with mock.method as the design said (0 calls for the empty password and the 65-character username) so the guards are load-bearing."
+        },
+        {
+          "id": "7A-001",
+          "severity": "MEDIUM",
+          "subcheck": "scope_creep",
+          "file": ".claude/worktrees/sequential-frolicking-wadler",
+          "line": 1,
+          "evidence": "new file mode 160000, Subproject commit efcc9db: the builder's locked worktree is committed as a gitlink (tracked per facts.txt line 566).",
+          "remediation": "Untrack the gitlink and add .claude/worktrees/ to .gitignore."
+        }
+      ],
+      "lowWarnings": [
+        "src/login.js:20-21 guard order is password-first, the design consult said username-first; no functional effect, but it diverges from the ticket notes."
+      ]
+    }
+  },
+  "blocking_issues": [
+    "PC-001: the home-folder path with the account name appears 33 times in the committed sprint records (routing-trace.jsonl, requirement .md headers, current.yaml, halt report 14-05-41); personal content is never deferred."
+  ],
+  "warnings": [
+    "7B-001 (HIGH): test/login.test.js passes with both guards removed; the 'no hash computed' check (AC-1.1) is not exercised.",
+    "7A-001 (MEDIUM): builder worktree .claude/worktrees/sequential-frolicking-wadler committed as a gitlink.",
+    "Stage-3 leak-gate is red (framework-purity abs_path, readme-drift); tests.txt notes it also fails at base."
+  ],
+  "suggested_fixes": [
+    "Make the engine record writers emit repo-relative paths, then rewrite the committed records.",
+    "Add mock.method(crypto, 'createHash') call-count asserts to the empty-password and 65-character-username tests.",
+    "git rm --cached .claude/worktrees/sequential-frolicking-wadler and ignore .claude/worktrees/."
+  ]
+}
+```

@@ -42,6 +42,7 @@ Do NOT use `/sprint:full` for:
   [--mode solo|adhoc] \
   [--sprint <SP-id>] \
   [--resume] \
+  [--security-handoff <file>] \
   [--allow-main] \
   [--cost-acknowledged]
 ```
@@ -157,7 +158,7 @@ ticket scope from rendered templates.
 
 The orchestrator's Phase 3 will refuse to advance (halt: `no_tickets_ready`)
 if it finds zero `ready_for_execution` tickets AND zero `done`/`deferred`
-tickets — this is the second guard against hollow runs.
+tickets — this is the second guard against hollow runs. A ticket left `in_progress` has its own halt, `tickets_in_progress` (see the halt list).
 
 ### Step 3 — ε-conducted execute phase + Ralph-loop handoff (Phase 3)
 
@@ -193,14 +194,92 @@ Mapping `execute.js` stop_reasons to the preset's
 | `beta_warning` | auto_continue | auto_continue | auto_continue |
 | `unclear_intent` | defer | defer | defer |
 
+### Step 3b — The security review's Claude hunter (gauntlet hand-off)
+
+The security review runner (`scripts/dispatch-review.js`) judges its Claude lane from a signed record of
+the in-process Claude hunter (`security_claude_hunter`), and only the conductor can summon it. When the
+gauntlet's security review needs the hunter — the passes its runner fires include the hunter's pass, or,
+on either tier, the review declares more than one pass while the project's Claude-only opt-in
+(`mc.securityClaudeOnlyFallback`) is on and both other labs are known signed out — the gauntlet step
+runs in two calls:
+
+1. The run halts at the gauntlet with `security_hunter_required` before any stage or consult runs and
+   before anything is dispatched. The step wrote a hand-off folder under
+   `.claude/runtime/epsilon-handoffs/`: a read-only copy of the security packet, its sha256, the panel
+   run id and the exact record command. The halt prints the resume command.
+2. The conductor summons `security_claude_hunter` on that read-only copy (Agent tool, read-only scope,
+   no model parameter), saves its returned JSON unedited, and runs the printed record command.
+3. Resume with `/sprint:full --sprint <SP-id> --resume --security-handoff <file>`. The security review
+   starts only when the copy is unchanged, the checkout is clean and at the hand-off's commit, and a
+   recent signed hunter record of that run is bound to the copy; otherwise the step halts with
+   `security_handoff_refused` and the plain reason. Once the runner has started under a hand-off, that
+   hand-off cannot be reused: run the gauntlet again from step 1.
+
+**A security packet too large for one lab.** The sprint's security packet carries the step directive,
+the requirement artifacts and the review scope's file paths, not the diff: every lab reads requirements
+and paths, not the diff. When the packet fits one lab, the hand-off above is unchanged. When it does
+not, step 1 splits it into packets (each repeats the directive and the file list; the requirements are
+cut at blank lines) and writes one hand-off folder holding the packet set (`packets.json`,
+`packet-01.txt`, `packet-02.txt` and so on, read-only) and one `handoff.json`, which says what the labs
+read and holds one record command per packet. The halt names the number of packets: the conductor
+summons `security_claude_hunter` once for each packet, in parallel, each on its own packet file, and
+runs that packet's record command. On resume the step checks every file and digest, splits the fresh
+packet again (it must give the same packets), and needs a recent signed hunter record bound to each
+packet on the hand-off's commit; a refusal names the packet. The runner then reviews the whole packet
+set at once (`--packets`) under the hand-off's panel run id; it passes only when every packet passes,
+and its result says "reviewed in N parts". The one test of two packets used stub labs; a real full panel
+run over several packets has NOT YET RUN, and neither has this hand-off over several packets in a real
+sprint. A security step that needs no Claude hunter is not split: it still sends one prompt, and one too
+large for a lab fails closed.
+
+A runner that does not pass halts the step and `/sprint:full` with `security_review_held`, and the
+halt report and the checkpoint carry the runner's reason. A
+Claude-only result counts only as the runner's labelled outcome (opt-in on, both other labs signed
+out); its label "reviewed by Claude only — no second lab" appears in the gauntlet check, the release
+check and the sprint record, and it is never shown as a multi-lab review. Enforcers:
+`scripts/sprint/full.security-handoff.test.js`, `scripts/sprint/epsilon-runtime.security-handoff.test.js`.
+
+### Step 3c — Readers that run inside the conductor's session (the gauntlet waits)
+
+When a reader's model chain lands on Claude (for example Codex and Gemini are not signed in), that reader
+can only be started by the conductor with the Agent tool. The gauntlet step then waits for it, up to 30
+minutes (`MC_INPROCESS_READERS_WAIT_MINUTES` changes the bound):
+
+1. Run the gauntlet step in the background. It prints one line, "Waiting up to N minutes for <roles> ...",
+   naming a request file under `.claude/runtime/epsilon-handoffs/` and the run id.
+2. Read that file. For each reader in it: summon the role with the Agent tool on its `prompt_file`
+   (read-only scope, no model parameter), save its reply unedited to its `evidence_file` (the reply
+   begins with the `REVIEWED <sprint> <base>..<head>` line the prompt asks for), then run its
+   `record_command`.
+3. The step goes on by itself once every reader is recorded. If the bound passes first it halts with
+   `inprocess_readers_not_recorded`, naming the readers; run the gauntlet step again, it makes a new
+   request. The request file and the run id belong to that one run and die with it: never reuse them.
+
+Enforcer: `scripts/sprint/epsilon-runtime.inprocess-readers.test.js`.
+
 ### Step 4 — Skill body Phase 4 release-prep handoff
 
-The orchestrator's Phase 4 calls `release.js prepare` for non-production
-targets when the preset allows. For `moderate` (which does NOT
-pre-authorize release approvals), Phase 4 halts and emits a halt
-report; the operator either records the approval and resumes, or
-re-runs with `--autonomy aggressive` (still bounded by hard ceilings
-— production deploy is never auto).
+The orchestrator's Phase 4 calls `release.js prepare` for the non-production
+target (staging) when the preset pre-authorizes it. `moderate` and
+`aggressive` pre-authorize a staging release record, so Phase 4 creates it
+without asking; `conservative` lists no target, so Phase 4 halts with
+`approval_beyond_preset` and the operator either records the approval and
+resumes, or re-runs with `--autonomy moderate` or `aggressive` (still bounded
+by hard ceilings — production deploy is never auto).
+
+Right after `prepare`, Phase 4 runs `release.js check --id <release>` itself and
+keeps its real result (passed or refused, with the refusal's own reason) in the
+step record (`conducted-steps.json`), the release record (`last_check_at`,
+`last_check_result`, `last_check_reason`) and the final report. It never passes
+`--allow-routing-gap`. A refused check is not a halt: the sprint goes on to the
+retro and closes **with gaps** (Step 8). On a resume the check runs again against
+the release already prepared, so a gap you fixed clears.
+
+The check needs a routing trace for every required phase. The engine writes the
+ones it can vouch for from real outcomes: the `execution` trace when the tickets
+are done after the build, and the `qa` and `redteam` traces only after the
+gauntlet step was verified as passed (they name the gauntlet run id and the roles
+that ran). A gauntlet that halted or was refused writes none.
 
 `release.js deploy` is never called from `/sprint:full`. Always.
 
@@ -271,9 +350,26 @@ When all 5 phases complete:
 
 - Orchestrator writes the final report at
   `paths.sprintFullReports/<SP-id>/sprint-full-report.md`.
+- The outcome comes from what really happened, not from reaching the end.
+  `Outcome: done` only when at least one ticket is done, no ticket is set
+  aside or held, the release check ran in this sprint and passed (or the work
+  was already on origin/main, so there was no release to check), and the run
+  ended without a halt. Otherwise `Outcome: closed with gaps`, followed by one
+  plain line per gap (for example "nothing shipped: 0 tickets done, 1 set
+  aside", "the release check refused: <its reason>").
+- The report's "Halts" section lists the halts of every leg of the sprint, read
+  from the saved halt files (the full-reports folder and the off-tree hunter
+  halts folder), each with its time and reason; it says "clean run" only when no
+  halt file exists. Its started, duration and cost lines cover this leg only.
+- A "Retro:" line says whether `retro.md` was written or is still a skeleton,
+  and the gauntlet's known-issue findings are listed from its step record.
 - Emits `sprint_full_done` with totals (tickets, durations, cost
-  estimate, auto-approvals).
+  estimate, auto-approvals), the outcome and the gaps.
 - Final checkpoint with `status: completed`.
+- Exit code: **0** done; **3** closed with gaps (all phases ran and the report
+  was written; there is nothing to resume — read the gaps, fix them, and run
+  the release check or a new sprint). Exit 1 stays a halt (resume it); exit 2
+  stays bad usage. Never retry exit 3 as a crash.
 
 ### Step 8b — Roadmap trace (ALWAYS)
 
@@ -297,13 +393,14 @@ pre-planned roadmap item is still tracked:
 
 Report:
 
-1. Outcome (`done` or `halted:<reason>`).
+1. Outcome (`done`, `closed with gaps` with each gap line, or `halted:<reason>`).
 2. Report path (final or halt).
 3. Per-phase durations from the timeline.
 4. Total cost estimate vs threshold.
 5. Auto-approvals recorded (if any).
-6. Next command (`/sprint:deploy`, typed by the person, if shipping, or
-   the resume command if halted).
+6. Next command (`/sprint:deploy`, typed by the person, only when the outcome
+   is `done`; the resume command if halted; for `closed with gaps`, the fix
+   for the first gap).
 
 ## Outputs
 
@@ -323,15 +420,30 @@ Report:
 
 ## Recovery
 
+A sprint whose work is already on origin/main closes with `--close-on-main <sha>`:
+`node scripts/sprint/full.js --close-on-main <sha> --sprint <SP-id> --branch <lane-ref>`
+(or `--evidence <path>` to the lane's done or landing record when there is no lane
+branch). Run `git fetch origin` first, from a branch other than main. It refuses a
+commit that is not on origin/main, a lane branch with a commit missing there, and a
+call with neither proof. It runs only the retrospective step and its store update:
+no release record, no approval, no ticket edit, no push. The proof is kept under
+`closed_on_main` in the sprint's progress.yaml. Do not edit the registry by hand.
+
 Any halt is recoverable. Read the halt report; it names the resume
 command and the human action needed. Most common:
 
 - `tickets_pending` — Phase 2 design scaffold complete. Fill requirement
   templates, mint `ready_for_execution` tickets via `ticket.js create`,
   then resume.
-- `no_tickets_ready` — Phase 3 found 0 tickets in `ready_for_execution`
-  and 0 in `done`/`deferred`. Ticket minting was skipped. See
+- `no_tickets_ready` — Phase 3 found 0 tickets in `ready_for_execution`,
+  none in progress and 0 in `done`/`deferred`. Ticket minting was skipped. See
   `tickets_pending` above.
+- `tickets_in_progress` — Phase 3 found no ticket ready but one or more
+  left `in_progress` (the build hand-off marks them so). The halt names each
+  ticket: when its commits are on the sprint branch, run
+  `node scripts/sprint/ticket.js update --sprint <SP-id> --id <ticket> --status done --add-commit <sha>`,
+  then resume. The build hand-off's own next step (`build_handed_to_conductor`)
+  says the same before the resume.
 - `no_tickets_done` — Phase 4 refuses to mint a release record when 0
   tickets are in `done` or `deferred`. Complete at least one ticket
   before releasing.

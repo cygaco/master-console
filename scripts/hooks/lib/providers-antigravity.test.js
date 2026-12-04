@@ -48,6 +48,56 @@ test("buildProviderArgv(antigravity) → agy --model translates slug→display, 
 });
 
 {
+  const { AGY_NO_TOOLS_ARGS, AGY_NO_TOOLS_SETTINGS, CMDLINE_MAX, assembledCmdlineLen } = require("../../dispatch/safe-spawn");
+  const { PACKET_COST_MAX } = require("../../dispatch/review-packets");
+  const agy = (opts) => buildProviderArgv("antigravity", "gemini-4-argon-high", [], { prompt: "p", ...opts }).argv;
+  const noTools = (argv) => {
+    const i = argv.indexOf("--sandbox");
+    return i >= 0 && JSON.stringify(argv.slice(i, i + AGY_NO_TOOLS_ARGS.length)) === JSON.stringify(AGY_NO_TOOLS_ARGS);
+  };
+
+  test("agy argv for a reading role denies commands, file reads and writes, URLs and MCP tools", () => {
+    for (const role of ["security-reviewer", "qa-reviewer", "cabinet"]) {
+      const argv = agy({ role });
+      assert.ok(noTools(argv), role);
+      assert.ok(argv.includes("--disable-slash-commands"), role);
+      assert.equal(argv[argv.length - 2], "-p", "the prompt stays last");
+      assert.ok(assertArgs("agy", argv).ok, role);
+    }
+    const deny = JSON.parse(AGY_NO_TOOLS_SETTINGS).permissions.deny;
+    assert.deepEqual(deny, ["command(*)", "unsandboxed(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "mcp(*)"]);
+  });
+  test("agy argv for an unknown or missing role is the reading form", () => {
+    assert.ok(noTools(agy({ role: "no-such-role" })));
+    assert.ok(noTools(agy({})));
+  });
+  test("agy argv for a writing role keeps its tools, and a caller can only narrow", () => {
+    assert.ok(!agy({ role: "backend-builder" }).includes("--settings"));
+    assert.ok(noTools(agy({ role: "backend-builder", sandbox: "read-only" })));
+    assert.ok(noTools(agy({ role: "qa-reviewer", sandbox: "workspace-write" })));
+  });
+  test("the agy policy takes only the fixed settings value and still refuses skipping permissions", () => {
+    const argv = agy({ role: "qa-reviewer" });
+    const at = argv.indexOf("--settings") + 1;
+    for (const other of ['{"permissions":{"allow":["command(*)"]}}', "settings.json", AGY_NO_TOOLS_SETTINGS + " "]) {
+      const changed = argv.slice();
+      changed[at] = other;
+      assert.ok(!assertArgs("agy", changed).ok, other);
+    }
+    assert.ok(!assertArgs("agy", ["--settings"]).ok, "a settings flag with no value is refused");
+    assert.ok(!assertArgs("agy", ["--settings=" + AGY_NO_TOOLS_SETTINGS]).ok);
+    assert.ok(!assertArgs("agy", ["--mode", "accept-edits", ...argv]).ok);
+    for (const flag of ["--dangerously-skip-permissions", "--dangerously-skip-permission", "--yolo", "--skip-permissions", "--allow-all"]) {
+      assert.ok(!assertArgs("agy", [flag, ...argv]).ok, flag);
+    }
+  });
+  test("a full-size review packet still fits the command line with the no-tools arguments", () => {
+    const argv = agy({ role: "security-reviewer", prompt: "x".repeat(PACKET_COST_MAX) });
+    assert.ok(assembledCmdlineLen("C:/Users/" + "a-long-user-name/AppData/Local/agy/bin/agy.exe", argv) < CMDLINE_MAX);
+  });
+}
+
+{
   const KEYS = ["MC_AGY_PRINT_TIMEOUT", "AGY_PRINT_TIMEOUT", "MC_DISPATCH_BACKGROUND", "DISPATCH_BACKGROUND"];
   const withEnv = (env, fn) => {
     const saved = {};

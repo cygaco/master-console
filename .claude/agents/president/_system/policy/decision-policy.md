@@ -67,9 +67,9 @@ to "close" the question.
 
 ## Escalation red lines (Class C triggers)
 
-Only these three go to the operator:
+Only these three go to the operator, plus the one stated exception below (a habit command):
 
-- **A new public surface** — a release not yet approved (a package, a deploy, a post), a new public repo, a visibility change, a new registry, pricing, positioning or compliance claims (promises about user data included); see the push and publish rule below
+- **A new public surface** — a release not yet approved by name (a package, a deploy, a post), a new public repo, a visibility change, a new registry, pricing, positioning or compliance claims (promises about user data included); see the push and publish rule below
 - **Spend of $5 or more** — API costs, paid plans already signed up for
 - **An irreversible action** — deleting data, rewriting history, force-pushing, exposing a credential, a secret or a user's data off this machine
 
@@ -79,8 +79,10 @@ Only these three go to the operator:
 
 **The push and publish rule** (`CLAUDE.md` § Autonomy carries the same three parts):
 1. Pushing green work to the operator's own repos, private or public (branches and main), does not ask. A push whose destination is public first passes the zero-personal-content check and carries a security read of what is new since that repo's last public state.
-2. Publishing a release the operator already approved by name does not ask again; it goes through the project's release or publish command after its content checks.
-3. Asked once: a release not yet approved, a new public repo, a visibility change, a new registry, pricing, positioning or compliance claims. These are what "a new public surface" means.
+2. Publishing a release the operator already approved by name does not ask again; it goes through the project's release or publish command after its content checks. An exact command the person named at the walk-away switch-on (`/session:turbo`) is an approval by name, only as written and while what it reaches is unchanged, until that list ends (switched off, a new session, or 24 hours, whichever comes first); a step not named is not allowed, and the guard refuses the forms it recognises; nothing on that skill's "never taken, named or not" list is ever covered by it (any forced push or history rewrite, a delete on a remote, a step that starts or raises a charge, or whose cost cannot be told, a secret or a person's data sent off the machine, any new public surface). An approval to publish lasts until the session ends. A new session confirms it with the operator once before publishing anything.
+3. Asked once: a release not yet approved by name, a new public repo, a visibility change, a new registry, pricing, positioning or compliance claims. These are what "a new public surface" means.
+
+**A habit command is asked alone.** A change to what a command the operator types by habit does is put to the operator on its own line, never inside a bundle. A yes to a bundle does not cover it. For the speed profile, questions about how the mode behaves are decided against the standing criterion of the person who runs the project, and reported in one line; the three red lines are unchanged.
 
 **Unratified views are advice.** A pending item in `paths.judgmentModel` is cited and labelled as unratified, never as the reason a call goes to the operator.
 
@@ -149,6 +151,10 @@ The one home of these rules; ε, γ, δ, the leads, reviewers and fixers point h
 
 A unit still held after the ceiling is set aside with its finding's row (carrying rule 8's sentence), and the rest of the lane goes on.
 
+One exception to the ceiling, for anything going public for the first time (a release or a new repository). If one serious security problem is still open after the second round, Alex may make one more narrow fix and check it against that one problem, instead of holding the release. Nothing else is reopened.
+
+A review listed as owed runs before a private release is installed into the operator's real products. An owed review is a hold for that install, not a note.
+
 Three things are not review findings and are never deferred: nothing personal ships (the no-personal-content rule and its check stay fail-closed), anything going public gets its security read first, and tests and the build pass before a unit lands.
 
 ## Tech-introduction rule
@@ -189,7 +195,7 @@ When the classifier blocks an action and cites intent mismatch with the user's o
 
 **An autonomy-class ESCALATE resolves UPWARD.** When β ESCALATEs an autonomy question, it recommends the **maximum-autonomy option bounded only by the never-allowed hard ceilings** — **backup-branch deletion, service signup, purchases** (`CLAUDE.md` § Autonomy) — not a conservative middle option; a conservative recommendation only adds a round-trip. The never-allowed list is the only floor β defends without flexing.
 
-**A turbo session may carry an OPERATOR-DECLARED permissions profile** granting spend (+$100 framework default, raisable per session), commit, branch ops and merge-to-main — an operator declaration, never a self-grant. Pushes need no turbo profile: a push of green work to the operator's own repos is the lead's call in every session.
+**A turbo session may carry an OPERATOR-DECLARED permissions profile** granting spend (+$100 framework default, raisable per session), commit, branch ops and merge-to-main — an operator declaration, never a self-grant. Pushes need no turbo profile: a push of green work to the operator's own repos is the lead's call in every session. The walk-away list is the person's own typed answer, never a self-grant; the code records and refuses, it grants nothing.
 
 ---
 

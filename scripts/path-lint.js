@@ -230,7 +230,6 @@ const SKIP_SUBSTRINGS = [
   "_requirements/03-architecture/PATH_KEYS.md",
   ".claude/dreams/",
   ".claude/agents/president/_system/oneshot/retros/",
-  ".claude/agents/.system/dispatch-backups/",
   "backups/",
   "ROADMAP.md",
   ".claude/.session-checkpoint.json",

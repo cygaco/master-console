@@ -4,6 +4,7 @@ const mcEnv = require("../hooks/lib/mc-env");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const crypto = require("crypto");
 
 const SCHEMA_ID = "mc/portfolio-registry/v1";
 const SCHEMA_PATH = path.resolve(
@@ -36,13 +37,13 @@ function emptyRegistry() {
   return { schema: SCHEMA_ID, products: {} };
 }
 
-function load() {
+function load({ log = true } = {}) {
   const rp = registryPath();
   let doc;
 
   if (!fs.existsSync(rp)) {
     doc = emptyRegistry();
-    _emitRegistryRead(rp, 0, true);
+    if (log) _emitRegistryRead(rp, 0, true);
     return doc;
   }
 
@@ -68,18 +69,139 @@ function load() {
   }
 
   const count = doc.products ? Object.keys(doc.products).length : 0;
-  _emitRegistryRead(rp, count, false);
+  if (log) _emitRegistryRead(rp, count, false);
   return doc;
 }
 
-function save(doc) {
+function save(doc, { log = true } = {}) { // eslint-disable-line no-unused-vars
   const rp = registryPath();
-  const dir = path.dirname(rp);
-  fs.mkdirSync(dir, { recursive: true });
+  _writeAtomic(rp, Buffer.from(JSON.stringify(doc, null, 2) + "\n", "utf8"));
+}
 
-  const tmp = rp + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + "\n", "utf8");
-  fs.renameSync(tmp, rp);
+function _writeAtomic(target, bytes) {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
+  let fd = null;
+  try {
+    fd = fs.openSync(tmp, "wx");
+    let off = 0;
+    while (off < bytes.length) {
+      const n = fs.writeSync(fd, bytes, off, bytes.length - off);
+      if (!(n > 0)) throw Object.assign(new Error("the project list could not be written in full"), { code: "EIO" });
+      off += n;
+    }
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+    if (fs.statSync(tmp).size !== bytes.length) throw Object.assign(new Error("the project list was not written in full"), { code: "EIO" });
+    fs.renameSync(tmp, target);
+  } catch (err) {
+    if (fd !== null) { try { fs.closeSync(fd); } catch { } }
+    try { fs.unlinkSync(tmp); } catch { }
+    throw err;
+  }
+}
+
+function _sha(bytes) {
+  return crypto.createHash("sha256").update(bytes).digest("hex");
+}
+
+function readRaw() {
+  const rp = registryPath();
+  let bytes = null;
+  try {
+    bytes = fs.readFileSync(rp);
+  } catch (err) {
+    if (err.code !== "ENOENT") {
+      throw Object.assign(
+        new Error(`Portfolio registry is unreadable at ${rp}: ${err.message}`),
+        { exitCode: 2 }
+      );
+    }
+  }
+  return { path: rp, bytes, sha: bytes ? _sha(bytes) : null };
+}
+
+function restoreRaw(snap, { expectSha } = {}) {
+  const own = registryPath();
+  const same = (a, b) => (process.platform === "win32" ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b));
+  if (!snap || typeof snap.path !== "string" || !snap.path || !same(snap.path, own)) {
+    return "left: the saved project list names another file than this computer's project list, so nothing was written";
+  }
+  const target = own;
+  let cur = null;
+  try {
+    cur = fs.readFileSync(target);
+  } catch (err) {
+    if (err.code !== "ENOENT") return `left: cannot read the registry (${err.code || "error"})`;
+  }
+  const curSha = cur ? _sha(cur) : null;
+  const snapSha = snap && snap.bytes ? _sha(snap.bytes) : null;
+  if (curSha === snapSha) return "restored";
+  if (curSha !== (expectSha === undefined ? null : expectSha)) {
+    return "left: the registry was changed by something else since the move";
+  }
+  try {
+    if (snap.bytes === null || snap.bytes === undefined) {
+      fs.unlinkSync(target);
+    } else {
+      _writeAtomic(target, snap.bytes);
+    }
+  } catch (err) {
+    return `left: could not write the registry (${err.code || "error"})`;
+  }
+  return "restored";
+}
+
+function _key(p) {
+  const r = path.resolve(String(p));
+  return process.platform === "win32" ? r.toLowerCase() : r;
+}
+
+function findByPath(p) {
+  const want = _key(p);
+  const doc = load({ log: false });
+  return Object.keys(doc.products || {})
+    .filter((slug) => {
+      const rp = doc.products[slug] && doc.products[slug].repo_path;
+      return typeof rp === "string" && _key(rp) === want;
+    })
+    .map((slug) => ({ slug, entry: doc.products[slug] }));
+}
+
+function _fail(msg, exitCode) {
+  return Object.assign(new Error(msg), { exitCode });
+}
+
+function setRepoPath(slug, newPath, { log = true } = {}) {
+  const doc = load({ log });
+  const cur = doc.products && doc.products[slug];
+  if (!cur) throw _fail(`'${slug}' is not registered.`, 4);
+  if (typeof newPath !== "string" || !newPath.trim()) {
+    throw _fail("The new path must be a non-empty string.", 2);
+  }
+  const abs = path.resolve(newPath);
+  const before = { ...cur };
+  const after = { ...cur, repo_path: abs, last_synced: new Date().toISOString() };
+  try {
+    const fi = path.join(abs, ".claude", "framework-installed.json");
+    const data = JSON.parse(fs.readFileSync(fi, "utf8"));
+    if (data.installedVersion) after.mc_version = data.installedVersion;
+  } catch { }
+  const { valid, errors } = validate(after);
+  if (!valid) throw _fail(`Entry validation failed: ${errors.join("; ")}`, 2);
+  doc.products[slug] = after;
+  save(doc, { log });
+  return { before, after };
+}
+
+function remove(slug, { log = true } = {}) {
+  const doc = load({ log });
+  const cur = doc.products && doc.products[slug];
+  if (!cur) throw _fail(`'${slug}' is not registered.`, 4);
+  delete doc.products[slug];
+  save(doc, { log });
+  return { removed: cur };
 }
 
 function list() {
@@ -167,4 +289,7 @@ function _pathOffset(absPath) {
   }
 }
 
-module.exports = { load, save, list, findBySlug, validate, registryPath, emptyRegistry };
+module.exports = {
+  load, save, list, findBySlug, validate, registryPath, emptyRegistry,
+  readRaw, restoreRaw, findByPath, setRepoPath, remove,
+};

@@ -5,8 +5,18 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 
-const ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
-const VALIDATOR = path.join(ROOT, "scripts", "trackers", "validate.js");
+function resolveRoot() {
+  const named = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
+  try {
+    const { requireProjectRoot } = require("../sprint/project-root");
+    return requireProjectRoot("tracker-completion-gate", { hook: true }) || named;
+  } catch {
+    return named;
+  }
+}
+
+const ROOT = resolveRoot();
+const VALIDATOR = path.resolve(__dirname, "..", "trackers", "validate.js");
 const ENFORCE = process.env.TRACKER_GATE_ENFORCE === "1";
 
 function readStdin() {

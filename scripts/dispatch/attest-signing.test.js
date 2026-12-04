@@ -58,8 +58,64 @@ function signedRecord(overrides = {}) {
   return r;
 }
 
-test("SIGNED_FIELDS tail is [workorder_digest, dispatch_id, gauntlet_run_id, packet_sha256] (appended at the END, prior order untouched)", () => {
-  assert.deepStrictEqual(SIGNED_FIELDS.slice(-4), ["workorder_digest", "dispatch_id", "gauntlet_run_id", "packet_sha256"]);
+test("SIGNED_FIELDS tail is the panel runner fields, then the packet fields, then a lab record's packet mark, after [workorder_digest, dispatch_id, gauntlet_run_id, packet_sha256] (appended at the END, prior order untouched)", () => {
+  assert.deepStrictEqual(SIGNED_FIELDS.slice(-14), [
+    "workorder_digest",
+    "dispatch_id",
+    "gauntlet_run_id",
+    "packet_sha256",
+    "panel_invocation_id",
+    "panel_lanes",
+    "panel_hunter_dispatch_ids",
+    "panel_outcome_dispatch_id",
+    "hunter_dispatch_id",
+    "signin_snapshot",
+    "panel_packets",
+    "panel_change_sha256",
+    "packet_hunter_dispatch_ids",
+    "panel_packet",
+  ]);
+});
+test("a record without the packet fields keeps the same signature after they were appended", () => {
+  const r = baseRecord({
+    dispatch_id: "d-x", packet_sha256: "a".repeat(64), panel_invocation_id: "pi-" + "0".repeat(32),
+    panel_lanes: [{ dispatch_id: "d-1", provider: "openai" }], panel_hunter_dispatch_ids: ["d-2"], panel_outcome_dispatch_id: "d-3",
+    hunter_dispatch_id: "d-2", signin_snapshot: { claude: true, openai: false, antigravity: false },
+  });
+  const before = signRecord(r);
+  const prior = SIGNED_FIELDS.slice(0, SIGNED_FIELDS.indexOf("signin_snapshot") + 1);
+  assert.strictEqual(canonicalIdentityString(r), canonicalIdentityString(r, prior));
+  assert.strictEqual(verifyRecord({ ...r, attest_sig: before }), true);
+});
+test("editing a signed packet list or change digest after signing invalidates the signature", () => {
+  const packets = [
+    { index: 1, packet_sha256: "b".repeat(64), lanes: [{ dispatch_id: "d-1", provider: "openai" }], hunter_dispatch_ids: ["d-2"] },
+    { index: 2, packet_sha256: "c".repeat(64), lanes: [{ dispatch_id: "d-3", provider: "openai" }], hunter_dispatch_ids: ["d-4"] },
+  ];
+  const r = signedRecord({ panel_packets: packets, panel_change_sha256: "d".repeat(64), packet_hunter_dispatch_ids: ["d-2", "d-4"] });
+  assert.strictEqual(verifyRecord(r), true, "control: the signed record verifies");
+  for (const edit of [
+    { panel_packets: [packets[1], packets[0]] },
+    { panel_packets: [packets[0]] },
+    { panel_packets: [packets[0], { ...packets[1], hunter_dispatch_ids: ["d-9"] }] },
+    { panel_change_sha256: "e".repeat(64) },
+    { packet_hunter_dispatch_ids: ["d-4", "d-2"] },
+  ]) {
+    assert.strictEqual(verifyRecord({ ...r, ...edit }), false, JSON.stringify(edit).slice(0, 80));
+  }
+});
+test("a record without the panel runner fields keeps the same signature after they were appended", () => {
+  const r = baseRecord({ dispatch_id: "d-x", packet_sha256: "a".repeat(64) });
+  const before = signRecord(r);
+  const legacy = SIGNED_FIELDS.slice(0, SIGNED_FIELDS.indexOf("packet_sha256") + 1);
+  assert.strictEqual(canonicalIdentityString(r), canonicalIdentityString(r, legacy));
+  assert.strictEqual(verifyRecord({ ...r, attest_sig: before }), true);
+});
+test("editing a signed panel lane list after signing invalidates the signature", () => {
+  const r = signedRecord({ panel_lanes: [{ dispatch_id: "d-1", provider: "openai" }], panel_invocation_id: "pi-" + "0".repeat(32) });
+  assert.strictEqual(verifyRecord(r), true);
+  r.panel_lanes = [{ dispatch_id: "d-2", provider: "openai" }];
+  assert.strictEqual(verifyRecord(r), false);
 });
 test("SIGNED_FIELDS retains every pre-existing field in its original relative order", () => {
   const preExisting = [

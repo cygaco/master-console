@@ -799,11 +799,11 @@ ok("CONTRACT: a replacement body's slug is judged against its SIBLINGS, not on i
   assert.deepStrictEqual(
     mod.frontmatterProblems({ hasFrontmatter: true, name: "a-slug", description: "d", type: "feedback" }),
     [],
-    "and the per-FILE validator sees nothing wrong with it — which is exactly why the store-wide state must be projected",
+    "and the per-FILE validator sees nothing wrong with it — which is exactly why the whole store must be judged",
   );
 });
 
-ok("CONTRACT: index state is part of the record — a delete must be projected into the index too", () => {
+ok("CONTRACT: index state is part of the record — a delete changes the verdict through the index too", () => {
   const files = [{ file: "a.md", hasFrontmatter: true, name: "a-slug", description: "d", type: "feedback", wikilinks: [] }];
   const withStaleLine = mod.parseIndex("- [A](a.md) — h\n- [B](b.md) — h\n");
   const resynced = mod.parseIndex("- [A](a.md) — h\n");
@@ -812,12 +812,12 @@ ok("CONTRACT: index state is part of the record — a delete must be projected i
   }).findings;
   assert.ok(
     stale.some((f) => f.kind === "broken-index-pointer"),
-    `deleting b.md WITHOUT projecting the index re-sync leaves a broken pointer: ${JSON.stringify(stale)}`,
+    `deleting b.md WITHOUT removing its index line leaves a broken pointer: ${JSON.stringify(stale)}`,
   );
   const clean = mod.evaluate({
     stores: [{ dir: "store", indexEntries: resynced.entries, indexMalformed: resynced.malformed, indexLineCount: resynced.lineCount, files }],
   }).findings;
-  assert.deepStrictEqual(clean, [], "projecting the re-sync as well yields the verdict the post-check will reach");
+  assert.deepStrictEqual(clean, [], "with the line removed as well, the store is clean");
 });
 
 console.log(`\nmemory-integrity: ${pass}/${pass + fail} pass`);

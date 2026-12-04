@@ -6,6 +6,7 @@ const mcEnv = require("../hooks/lib/mc-env");
 const fs = require("fs");
 const path = require("path");
 
+if (require.main === module && !process.argv.includes("--status")) require("../sprint/project-root").requireProjectRoot("turbo-apply");
 const PROJECT = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd());
 let PATHS = {};
 try {
@@ -461,12 +462,100 @@ function offTurbo() {
     } catch {
     }
   }
+  try {
+    require("./walkaway").clearAll(PROJECT);
+  } catch {
+  }
   logAudit(
     "turbo-off",
     SETTINGS_PATH,
     restored ? "snapshot restored" : "no snapshot to restore",
   );
   return restored;
+}
+
+function isExpired(auth) {
+  if (!auth) return false;
+  if (typeof auth.expires_at !== "string" || !auth.expires_at) return false;
+  const ms = new Date(auth.expires_at).getTime();
+  return Number.isFinite(ms) && ms <= Date.now();
+}
+
+function takeBackExpired(auth) {
+  const out = { removed: [], settingsTouched: false, note: null, failed: null };
+  let snap = null;
+  try {
+    snap = JSON.parse(fs.readFileSync(SNAPSHOT_PATH, "utf8"));
+  } catch {
+    snap = null;
+  }
+  const scopeLines = new Set();
+  for (const s of Array.isArray(auth.scopes) ? auth.scopes : []) {
+    for (const p of SCOPE_PERMISSIONS[s] || []) scopeLines.add(p);
+  }
+  let live = null;
+  try {
+    live = readSettings();
+  } catch {
+    live = null;
+  }
+  const liveAllow =
+    live && live.permissions && Array.isArray(live.permissions.allow) ? live.permissions.allow : null;
+  const present = liveAllow ? liveAllow.filter((p) => scopeLines.has(p)) : [];
+  if (!live) {
+    out.failed = "the settings file could not be read";
+  } else if (!snap) {
+    if (present.length) out.failed = "no snapshot of the earlier settings was found";
+  } else {
+    const had = new Set(
+      snap.permissions && Array.isArray(snap.permissions.allow) ? snap.permissions.allow : [],
+    );
+    const granted = new Set([...scopeLines].filter((p) => !had.has(p)));
+    if (liveAllow) {
+      const kept = [];
+      const takenOnce = new Set();
+      for (const p of liveAllow) {
+        if (granted.has(p) && !takenOnce.has(p)) {
+          takenOnce.add(p);
+          out.removed.push(p);
+        } else kept.push(p);
+      }
+      if (out.removed.length) {
+        live.permissions.allow = kept;
+        const snapHadAllow = !!(snap.permissions && Array.isArray(snap.permissions.allow));
+        if (!kept.length && !snapHadAllow) {
+          delete live.permissions.allow;
+          if (!Object.keys(live.permissions).length) delete live.permissions;
+        }
+      } else if (present.length) {
+        out.failed = "the snapshot already lists the earlier grant's lines";
+      }
+    }
+  }
+  if (out.failed) return out;
+  if (out.removed.length) {
+    writeSettings(live);
+    out.settingsTouched = true;
+  }
+  try {
+    fs.unlinkSync(AUTH_PATH);
+  } catch {
+  }
+  try {
+    fs.unlinkSync(SNAPSHOT_PATH);
+  } catch {
+  }
+  try {
+    require("./walkaway").clearAll(PROJECT);
+  } catch {
+  }
+  logAudit(
+    "turbo-expired-taken-back",
+    SETTINGS_PATH,
+    `removed=${out.removed.length}`,
+    { removed: out.removed },
+  );
+  return out;
 }
 
 function main() {
@@ -503,7 +592,25 @@ function main() {
   const reason = args.reason || "";
   const spendCeilingUsd = parseSpendCeiling(args.spendCeiling);
 
-  const prior = readAuthorization();
+  let prior = readAuthorization();
+  let takenBack = null;
+  if (prior && isExpired(prior)) {
+    try {
+      takenBack = takeBackExpired(prior);
+      if (takenBack.failed) {
+        process.stderr.write(
+          `[turbo] REFUSED: The earlier grant's lines could not be taken back automatically: ${takenBack.failed}. Run /turbo --off first.
+`,
+        );
+        return 5;
+      }
+    } catch (e) {
+      process.stderr.write(`[turbo] FATAL: could not take back the expired grant: ${e.message}
+`);
+      return 3;
+    }
+    prior = null;
+  }
   const nextExpiresAtMs = Date.now() + ttlMin * 60 * 1000;
   const { widening, reasons } = diffWidening(prior, {
     scopes,
@@ -517,6 +624,7 @@ function main() {
       )}) without operator provenance.\n` +
         `  A widening re-grant requires a fresh attestation. Re-run with:\n` +
         `    /turbo --scope ... --attest "<operator note: who authorized this widening, why>"\n` +
+        `  Or end the current grant and start fresh with: /turbo --off\n` +
         `  (A narrowing or equal re-apply needs no attestation.)\n`,
     );
     logAudit(
@@ -558,8 +666,24 @@ function main() {
     { scopes, ttl_min: ttlMin, reason, spend_ceiling_usd: spendCeilingUsd },
   );
 
+  const takeBackLines = takenBack
+    ? [
+        "[turbo] The earlier grant had expired and was taken back first.",
+        takenBack.removed.length
+          ? `  removed lines: ${takenBack.removed.join(", ")}`
+          : "  removed lines: (none)",
+        ...(takenBack.removed.length
+          ? [
+              "  If you had added any of these yourself, add them back.",
+            ]
+          : []),
+        ...(takenBack.note ? [`  note: ${takenBack.note}`] : []),
+        "",
+      ]
+    : [];
   process.stdout.write(
     [
+      ...takeBackLines,
       `[turbo] ON`,
       `  scopes:        ${scopes.join(", ")}`,
       `  ttl_min:       ${ttlMin}`,

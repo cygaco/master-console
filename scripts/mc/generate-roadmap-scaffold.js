@@ -5,18 +5,6 @@
 const fs = require("fs");
 const path = require("path");
 
-const target = path.resolve(process.argv[2] || process.cwd());
-if (!fs.existsSync(target)) {
-  process.stderr.write(`target directory does not exist: ${target}\n`);
-  process.exit(2);
-}
-
-const dest = path.join(target, "ROADMAP.md");
-if (fs.existsSync(dest)) {
-  process.stdout.write(`ROADMAP.md exists at ${dest} — leaving it alone.\n`);
-  process.exit(0);
-}
-
 const scaffold = [
   "# Roadmap",
   "",
@@ -47,6 +35,26 @@ const scaffold = [
   "",
 ].join("\n");
 
-fs.writeFileSync(dest, scaffold);
-process.stdout.write(`Wrote ${dest}\n`);
-process.exit(0);
+function renderScaffold() {
+  return scaffold;
+}
+
+module.exports = { renderScaffold };
+
+if (require.main === module) {
+  const target = path.resolve(process.argv[2] || process.cwd());
+  if (!fs.existsSync(target)) {
+    process.stderr.write(`target directory does not exist: ${target}\n`);
+    process.exit(2);
+  }
+
+  const dest = path.join(target, "ROADMAP.md");
+  if (fs.existsSync(dest)) {
+    process.stdout.write(`ROADMAP.md exists at ${dest} — leaving it alone.\n`);
+    process.exit(0);
+  }
+
+  fs.writeFileSync(dest, scaffold);
+  process.stdout.write(`Wrote ${dest}\n`);
+  process.exit(0);
+}

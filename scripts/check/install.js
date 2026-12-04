@@ -92,7 +92,7 @@ function main() {
       if (!fs.existsSync(dir)) return false;
       return fs.readdirSync(dir).some((f) => f.endsWith(".md"));
     }),
-    check("agent-teams flag (legacy — informational, no longer required)", () => {
+    check("agent-teams setting (an experimental switch of Claude Code)", () => {
       const f = path.join(REPO_ROOT, ".claude", "settings.json");
       if (!fs.existsSync(f))
         return { ok: false, detail: "settings.json missing" };
@@ -103,12 +103,12 @@ function main() {
         return { ok: false, detail: `unparseable: ${e.message}` };
       }
       const v = s && s.env && s.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS;
-      const present = v === "1" || v === 1 || v === true;
+      const present = v === "1";
       return {
         ok: true,
         detail: present
-          ? "present (legacy flag — harmless; v2.1.178 made teams implicit, safe to remove)"
-          : "absent (fine — v2.1.178 removed TeamCreate/TeamDelete; teams are implicit + session-scoped, spawn via Agent)",
+          ? "\"1\" in .claude/settings.json"
+          : "not \"1\" in .claude/settings.json (the environment can still set it); re-run setup to put the framework's setting back",
       };
     }),
     check("sprint-full path keys registered", () => {

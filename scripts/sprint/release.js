@@ -6,6 +6,7 @@ const mcEnv = require("../hooks/lib/mc-env");
 const fs = require("fs");
 const path = require("path");
 const SPRINT = require("./paths");
+const { toRepoRelative } = require("../hooks/lib/paths");
 const {
   readYamlMaybe,
   writeYaml,
@@ -164,7 +165,7 @@ function cmdPrepare(argv) {
   writeYaml(releasePath(id), release);
   current.current_phase = "release";
   current.status = "releasing";
-  current.reports.release = releasePath(id);
+  current.reports.release = toRepoRelative(releasePath(id));
   current.updated_at = now;
   current.crash_recovery.resume_command = "/sprint:release";
   current.crash_recovery.resume_summary = `Release ${id} in preparing state. Run /sprint:release with --id ${id}.`;
@@ -174,7 +175,7 @@ function cmdPrepare(argv) {
     const result = recordTrace({
       phase: "release",
       artifact_id: id,
-      artifact_path: releasePath(id),
+      artifact_path: toRepoRelative(releasePath(id)),
       sprint: current.id,
       model: mcEnv.readEnv("RECORDING_MODEL") || "claude:claude-opus-4-8",
       recorded_by: "/sprint:release",
@@ -225,9 +226,24 @@ function cmdCheck(argv) {
     return 1;
   }
   const current = loadCurrent();
+  const refuse = (reason, help = "") => {
+    process.stderr.write(`/sprint:release: refused — ${reason}.\n${help}`);
+    try {
+      release.last_check_at = nowIso();
+      release.last_check_result = "refused";
+      release.last_check_reason = reason;
+      release.updated_at = release.last_check_at;
+      writeYaml(rp, release);
+    } catch (err) {
+      process.stderr.write(`release check: could not record the refusal (${err.code || "write failed"})\n`);
+    }
+    return 1;
+  };
+  let notRun = current ? null : "there is no current sprint record to check";
   try {
     const { coverageReport } = require("./routing");
     const cov = coverageReport(release.sprint || (current && current.id));
+    if (cov && cov.error) notRun = "routing coverage could not be read";
     if (cov && cov.missing && cov.missing.length > 0) {
       if (f["allow-routing-gap"]) {
         try {
@@ -253,15 +269,15 @@ function cmdCheck(argv) {
         } catch {
         }
       } else {
-        process.stderr.write(
-          `/sprint:release: refused — sprint ${release.sprint} missing required routing traces: ${cov.missing.join(", ")}.\n` +
-            `fix: record the missing traces or downgrade sprint-routing.json#enforcement.mode to "warn" if rollout is incomplete.\n` +
+        return refuse(
+          `sprint ${release.sprint} missing required routing traces: ${cov.missing.join(", ")}`,
+          `fix: record the missing traces or downgrade sprint-routing.json#enforcement.mode to "warn" if rollout is incomplete.\n` +
             `override: pass --allow-routing-gap (logs to decision-ledger).\n`,
         );
-        return 1;
       }
     }
   } catch (err) {
+    notRun = "routing coverage could not be read";
     process.stderr.write(`routing-coverage: skipped (${err.message})\n`);
   }
   if (current) {
@@ -293,7 +309,12 @@ function cmdCheck(argv) {
       current.requirements?.inputs == null ? true : true;
     release.checklist.trace_satisfied =
       current.requirements?.trace == null ? true : true;
-    const acSatRes = computeAcceptanceCriteriaSatisfied(release, current);
+    let acSatRes;
+    try {
+      acSatRes = computeAcceptanceCriteriaSatisfied(release, current);
+    } catch (err) {
+      return refuse(`the acceptance criteria check could not run (${err.code || err.name})`);
+    }
     release.checklist.acceptance_criteria_satisfied =
       acSatRes.acceptance_criteria_satisfied;
     if (acSatRes.cited_test_results) {
@@ -307,8 +328,12 @@ function cmdCheck(argv) {
     const notReady = (ext.identified || []).concat(ext.blocked || []);
     release.checklist.external_services_ready = notReady.length === 0;
     release.checklist.approval_recorded = Boolean(release.approval_ref);
+    if (acSatRes.ship_gate_refusal) return refuse(acSatRes.ship_gate_refusal);
   }
   release.updated_at = nowIso();
+  release.last_check_at = release.updated_at;
+  release.last_check_result = notRun ? null : "passed";
+  release.last_check_reason = notRun;
   const c = release.checklist;
   const allCheckable = [
     "tickets_done_or_deferred",
@@ -552,7 +577,8 @@ function computeAcceptanceCriteriaSatisfied(release, current) {
   );
   if (!fs.existsSync(acPath)) {
     out.acceptance_criteria_satisfied = false;
-    out.notes = `acceptance-criteria.md not on disk at ${acPath}`;
+    out.notes = "the linked acceptance-criteria.md is not on disk";
+    out.ship_gate_refusal = out.notes;
     return out;
   }
   const ac = fs.readFileSync(acPath, "utf8");
@@ -561,6 +587,7 @@ function computeAcceptanceCriteriaSatisfied(release, current) {
     out.acceptance_criteria_satisfied = false;
     out.notes =
       "acceptance-criteria.md present but no verified_by: lines found; ship-gate refuses";
+    out.ship_gate_refusal = "acceptance-criteria.md has no verified_by: lines";
     return out;
   }
   process.stdout.write(
@@ -595,6 +622,7 @@ function computeAcceptanceCriteriaSatisfied(release, current) {
     out.acceptance_criteria_satisfied = true;
   } else {
     out.acceptance_criteria_satisfied = false;
+    out.ship_gate_refusal = `${failed.length} cited test(s) failed and ${inconclusiveUnresolved.length} could not be read`;
     if (failed.length > 0) {
       out.notes = `${failed.length} cited test(s) failed; ship-gate fail-closed.`;
     }

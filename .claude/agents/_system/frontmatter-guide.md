@@ -59,7 +59,7 @@ Tools the agent is allowed to call. Common patterns:
 
 ```yaml
 tools: Read, Grep, Glob, Bash, Edit, Write     # builder/fixer
-tools: Read, Grep, Glob, Bash                  # reviewer/compliance (read-only)
+tools: Read, Grep, Glob                        # reviewer (read-only, lists no shell)
 tools: Agent, Bash, Read, Grep, Glob, Edit, Write   # gamma/delta (orchestrators)
 ```
 

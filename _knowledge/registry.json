@@ -74,7 +74,7 @@
       ],
       "index": "_knowledge/growth-mechanics/registry.json",
       "overview": "_knowledge/growth-mechanics/README.md",
-      "artifact_count": 3
+      "artifact_count": 5
     },
     {
       "domain": "product-telemetry",
@@ -100,7 +100,7 @@
       ],
       "index": "_knowledge/security/registry.json",
       "overview": "_knowledge/security/README.md",
-      "artifact_count": 9
+      "artifact_count": 10
     },
     {
       "domain": "tech-stack-selection",

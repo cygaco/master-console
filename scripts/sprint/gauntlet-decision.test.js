@@ -14,6 +14,7 @@ const hookPoints = require("./hook-points");
 const GOOD = "fix: x\n\nChange: bugfix\nBlast: minor\nRisks: none\n";
 const BAD = "fix: x\n\nChange: not-a-real-value\nBlast: minor\nRisks: none\n";
 const TICKET = { unit_types: ["backend"], max_risk: "low", domains: [], change: "bugfix", blast: "minor", risks: ["none"] };
+const UNKNOWN_TOKEN = ["fix: x", "", "Change: bugfix", "Blast: minor", "Risks: input-validation", ""].join(String.fromCharCode(10));
 const REG_EMPTY = "schema: mc/sprint/active-sprints/v1\nsprints: []\n";
 const REG_ACTIVE = ["schema: mc/sprint/active-sprints/v1", "primary: SP-T", "sprints:", "  - id: SP-T", "    title: live", "    status: executing", "    layout: per_sprint_subdir"].join("\n") + "\n";
 
@@ -91,11 +92,34 @@ test("change_trailer_downgraded: ticket higher than the HEAD trailer", () => {
   assert.match(res.error, /downgrade blocked/);
 });
 
-test("sprint_registry_unreadable: trailer-less HEAD and no registry at the base", () => {
+test("change_trailer_missing: trailer-less HEAD and no registry at the base keeps the registry reason and gives a next step", () => {
+  const root = mkRepo({ headMsg: "plain commit" });
+  const res = gd.resolveGauntletDecision("SP-T", { ...TICKET, change: "update", blast: "minor", risks: ["auth"] }, { root });
+  expectHalt(res, "change_trailer_missing");
+  assert.match(res.error, /unreadable at ref/);
+  assert.match(res.next_step, /Change: update[^]Blast: minor[^]Risks: auth/);
+  assert.match(res.next_step, /security, auth, secrets/);
+});
+
+test("change_trailer_missing: never falls back to the ticket when HEAD has no trailer and the registry is unreadable", () => {
   const root = mkRepo({ headMsg: "plain commit" });
   const res = gd.resolveGauntletDecision("SP-T", TICKET, { root });
-  expectHalt(res, "sprint_registry_unreadable");
-  assert.match(res.error, /^sprint_registry_unreadable:/);
+  assert.strictEqual(res.decision, null);
+});
+
+test("change_trailer_invalid: an unknown Risks token in HEAD names the token and the list in the next step", () => {
+  const root = mkRepo({ headMsg: UNKNOWN_TOKEN });
+  const res = gd.resolveGauntletDecision("SP-T", TICKET, { root });
+  expectHalt(res, "change_trailer_invalid");
+  assert.match(res.next_step, /input-validation/);
+  assert.match(res.next_step, /security, auth, secrets, dispatch, leak-gate, ci, data-model, paths-registry, hooks, release-pipeline, none/);
+});
+
+test("change_trailer_downgraded: the next step says to raise the lines", () => {
+  const root = mkRepo({});
+  const res = gd.resolveGauntletDecision("SP-T", { ...TICKET, change: "release", blast: "major" }, { root });
+  expectHalt(res, "change_trailer_downgraded");
+  assert.match(res.next_step, /Change: release[^]Blast: major/);
 });
 
 test("head_unreadable: git seam fails on `git log`", () => {

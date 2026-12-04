@@ -3,6 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const { PROJECT, relPath } = require("./lib/paths");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("./lib/network-path");
 
 const MANIFEST_REGEX = /(^|\/)extension\/manifest\.json$/;
 const BACKGROUND_REGEX = /(^|\/)extension\/(background|content|config)\.js$/;
@@ -17,6 +18,17 @@ process.stdin.on("end", () => {
     if (!/^(Edit|Write)$/.test(toolName)) process.exit(0);
 
     const toolInput = event.tool_input || {};
+    for (const field of ["file_path", "path"]) {
+      if (isNetworkPath(toolInput[field])) {
+        console.log(
+          JSON.stringify({
+            decision: "block",
+            reason: REFUSAL_MESSAGE(`${toolName} ${field}`),
+          }),
+        );
+        process.exit(0);
+      }
+    }
     const filePath = toolInput.file_path || toolInput.path || "";
     if (!filePath) process.exit(0);
 

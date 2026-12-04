@@ -47,7 +47,7 @@ const ROLE = "security-reviewer";
 const SPRINT = "SP-20261031-SF";
 const SINCE = Date.now() - 60_000;
 function ledger(dir, runId) {
-  const r = { role: ROLE, ok: true, provider: "openai", model: "gpt-5.5", completed_at: new Date().toISOString(), tool_id: "codex", cmdline_checksum: "abc123", sprint_id: SPRINT, gauntlet_run_id: runId };
+  const r = { role: ROLE, ok: true, provider: "openai", model: "gpt-5.5", completed_at: new Date().toISOString(), tool_id: "codex", cmdline_checksum: "abc123", sprint_id: SPRINT, gauntlet_run_id: runId, verdict: "pass" };
   r.attest_sig = signRecord(r);
   const f = path.join(dir, "l.jsonl");
   fs.writeFileSync(f, JSON.stringify(r) + "\n");
@@ -99,7 +99,7 @@ for (const [label, extra, rc, stamped] of RI) {
       fs.writeFileSync(evidence, JSON.stringify({ verdict: "pass" }));
       const root = path.resolve(__dirname, "..", "..");
       const env = { ...process.env, CLAUDE_PROJECT_DIR: root, DISPATCH_LEDGER_DIR: dir, MC_GAUNTLET_RUN_ID: GS };
-      delete env.WARPOS_GAUNTLET_RUN_ID;
+      delete env[mcEnv.envNames("GAUNTLET_RUN_ID").legacy];
       const argv = [path.join(__dirname, "..", "sprint", "epsilon-runtime.js"), "record-inprocess", "--sprint", SPRINT, "--role", "quality-lead", "--step", "gauntlet", "--evidence", evidence, ...extra];
       const r = spawnSync(process.execPath, argv, { encoding: "utf8", env });
       assert.strictEqual(r.status, rc, r.stdout + r.stderr);

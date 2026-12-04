@@ -36,7 +36,8 @@ $ARGUMENTS  (skill-level flags — interpreted here, then mapped to the Console)
    node scripts/models/check.js
    ```
    If it reports deprecated/shut-down ids (`ERROR`) or missing options, tell the operator
-   and recommend `/models:update` — but still open the panel (it's a viewer/editor).
+   and recommend `/models:swap` (a missing or dead catalog entry is `models catalog add` or
+   `retire`, described there) — but still open the panel (it's a viewer/editor).
 
 2. **Open the panel:**
    - Default (browser GUI) — via the Console's `gui` subcommand:
@@ -68,4 +69,4 @@ $ARGUMENTS  (skill-level flags — interpreted here, then mapped to the Console)
 
 - `/models:route` — non-interactive single-role route (same backend as the panel)
 - `/models:check` — what "latest options" means; run with `--refresh` to re-ingest vendor docs
-- `/models:update` — migrate the catalog to the latest models
+- `/models:swap` — move to newer models; add or retire catalog entries

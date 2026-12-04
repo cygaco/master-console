@@ -132,7 +132,7 @@ test("row G: dispatched gauntlet with verify null or absent halts gauntlet_not_v
 
 test("row C kept: a conduct throw returns exactly [findings, halt_reason, message, ok]", () => {
   const restoreResolve = patch(gauntletDecision, "resolveGauntletDecision", () => ({ decision: FULL_DECISION, halt_reason: null, error: null }));
-  const restoreConduct = patch(epsilonRuntime, "conductStep", (step) => { if (step === "gauntlet") throw new Error("planted conduct throw"); return { step }; });
+  const restoreConduct = patch(epsilonRuntime, "conductStep", (step) => { if (step === "gauntlet") throw new Error("planted conduct throw"); return { step, dispatched: [] }; });
   try {
     const res = full.emitPhaseConsults("SP-FC-C", "execute", { epsilon: true });
     assert.strictEqual(res.ok, false);
@@ -143,4 +143,57 @@ test("row C kept: a conduct throw returns exactly [findings, halt_reason, messag
 
 test("resolveGauntletDecision stays importable from full.js", () => {
   assert.strictEqual(typeof full.resolveGauntletDecision, "function");
+});
+
+test("a gauntlet whose check holds a reader on its verdict halts, naming the reader and what it said (never ok:true)", () => {
+  const restoreResolve = patch(gauntletDecision, "resolveGauntletDecision", () => ({ decision: FULL_DECISION, halt_reason: null, error: null }));
+  const verify = {
+    ok: false,
+    roles: [
+      { role: "qa-reviewer", status: "ran", satisfied: true },
+      { role: "backend-reviewer", status: "not-passed", satisfied: false, reason: "backend-reviewer answered FAIL" },
+    ],
+  };
+  const restoreConduct = patch(epsilonRuntime, "conductStep", (step) => ({ step, halt_reason: null, verify, dispatched: [], stage_results: [] }));
+  try {
+    const res = full.emitPhaseConsults("SP-FC-RV", "execute", { epsilon: true, epsilonDispatch: true });
+    assert.strictEqual(res.ok, false, JSON.stringify(res));
+    assert.strictEqual(res.halt_reason, "gauntlet_reader_verdict_held");
+    assert.match(res.message, /backend-reviewer answered FAIL/);
+    assert.doesNotMatch(res.message, /qa-reviewer/);
+  } finally { restoreConduct(); restoreResolve(); }
+});
+
+test("a step that stopped on a recorded reader's verdict halts with the step's own words", () => {
+  const restoreResolve = patch(gauntletDecision, "resolveGauntletDecision", () => ({ decision: FULL_DECISION, halt_reason: null, error: null }));
+  const restoreConduct = patch(epsilonRuntime, "conductStep", (step) => ({
+    step, halt_reason: "inprocess_reader_verdict_held", message: "qa-reviewer answered FAIL. Fix what the reader found, then run the gauntlet step again.",
+    next_human_action: "Fix what qa-reviewer found, then run the gauntlet step again.", verify: { ok: false }, dispatched: [], stage_results: [],
+  }));
+  try {
+    const res = full.emitPhaseConsults("SP-FC-RV2", "execute", { epsilon: true, epsilonDispatch: true });
+    assert.strictEqual(res.ok, false);
+    assert.strictEqual(res.halt_reason, "inprocess_reader_verdict_held");
+    assert.match(res.message, /qa-reviewer answered FAIL/);
+    assert.match(res.next_human_action, /Fix what qa-reviewer found/);
+  } finally { restoreConduct(); restoreResolve(); }
+});
+
+test("a gauntlet that passed on a warn reader writes its findings as rows, and the Claude-only wording, in the conducted record", () => {
+  const restoreResolve = patch(gauntletDecision, "resolveGauntletDecision", () => ({ decision: FULL_DECISION, halt_reason: null, error: null }));
+  const text = "Passed on the conductor's saved copy of Claude reviewers' replies; the record binds the verdict to those bytes but cannot show the reviewer wrote them; no second lab read these readers' part of the review.";
+  const restoreConduct = patch(epsilonRuntime, "conductStep", (step) => ({
+    step, halt_reason: null, verify: { ok: true }, dispatched: [], stage_results: [],
+    labels: [{ role: "qa-reviewer", text, counted: true, kind: "readers_claude_only" }],
+    reader_findings: [{ role: "qa-reviewer", verdict: "warn", items: ["first thing", "second thing"] }, { role: "backend-reviewer", verdict: "warn", items: [] }],
+  }));
+  const recorded = [];
+  const conducted = { record: (...a) => recorded.push(a), head: () => "h", check: () => null };
+  try {
+    const res = full.emitPhaseConsults("SP-FC-RV3", "execute", { epsilon: true, epsilonDispatch: true, conducted });
+    assert.strictEqual(res.ok, true, JSON.stringify(res));
+    const rows = res.findings.filter((f) => f.kind === "reader_warn");
+    assert.deepStrictEqual(rows.map((r) => r.detail), ["first thing", "second thing", "backend-reviewer answered warn; its findings could not be read from its reply"]);
+    assert.ok(res.findings.some((f) => f.kind === "reader_claude_only" && f.detail === text));
+  } finally { restoreConduct(); restoreResolve(); }
 });

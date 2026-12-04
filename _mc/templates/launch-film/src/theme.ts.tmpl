@@ -1,0 +1,17 @@
+// Colours, frame rate, beat and size, all taken from film.json.
+import filmJson from "../film.json";
+
+const given: { background?: string; text?: string; accent?: string } =
+  (filmJson as { colors?: Record<string, string> }).colors ?? {};
+
+export const COLORS = {
+  background: given.background ?? "#15191e",
+  text: given.text ?? "#f1eee8",
+  accent: given.accent ?? "#7cb7a6",
+};
+
+export const WIDTH = filmJson.format.width;
+export const HEIGHT = filmJson.format.height;
+export const FPS = filmJson.format.fps;
+/** Frames in one beat. */
+export const BEAT = (60 / filmJson.format.bpm) * FPS;

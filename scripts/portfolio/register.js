@@ -3,11 +3,11 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { load, save, validate } = require("./registry");
+const { load, save, validate, setRepoPath, remove } = require("./registry");
 
 const RESERVED = new Set([
   "list", "register", "open", "new", "adopt", "status",
-  "dispatch", "sync", "bootstrap", "clone", "ponder", "import",
+  "dispatch", "sync", "bootstrap", "clone", "ponder", "import", "move",
 ]);
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -24,56 +24,91 @@ function emitTrace(slug, status, rejectionReason) {
   }
 }
 
-function die(code, msg) {
-  process.stderr.write(msg + "\n");
-  process.exit(code);
+const USAGE =
+  "Usage: register.js <slug> <path> [<github-url>]\n" +
+  "       register.js --update <slug> <new-path>\n" +
+  "       register.js --remove <slug>";
+
+function samePath(a, b) {
+  const ra = path.resolve(a);
+  const rb = path.resolve(b);
+  return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
 }
 
-function main() {
-  const args = process.argv.slice(2);
+function run(argv) {
+  const args = Array.isArray(argv) ? argv : [];
+  const fail = (code, msg) => ({ code, out: msg + "\n" });
+
+  if (args[0] === "--remove") {
+    const slug = args[1];
+    if (!slug || args.length !== 2) return fail(2, USAGE);
+    try {
+      remove(slug);
+    } catch (err) {
+      return fail(err.exitCode || 2, err.message);
+    }
+    return { code: 0, out: `removed: ${slug}
+` };
+  }
+
+  if (args[0] === "--update") {
+    const slug = args[1];
+    const rawNew = args[2];
+    if (!slug || !rawNew || args.length !== 3) return fail(2, USAGE);
+    const newPath = path.resolve(rawNew);
+    if (!fs.existsSync(newPath)) return fail(4, `Directory does not exist: ${newPath}`);
+    try {
+      const { after } = setRepoPath(slug, newPath);
+      return { code: 0, out: `updated: ${slug} → ${after.repo_path}
+` };
+    } catch (err) {
+      return fail(err.exitCode || 2, err.message);
+    }
+  }
+
   const slug = args[0];
   const rawPath = args[1];
   const githubUrl = args[2] || null;
 
-  if (!slug) die(2, "Usage: register.js <slug> <path> [<github-url>]");
-  if (!rawPath) die(2, "Usage: register.js <slug> <path> [<github-url>]");
+  if (!slug || !rawPath) return fail(2, USAGE);
 
   if (!SLUG_RE.test(slug)) {
     const normalized = slug.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^[^a-z0-9]+/, "");
     emitTrace(slug, "rejected", "invalid_slug");
-    die(2, `Invalid slug '${slug}'. Slugs must match ^[a-z0-9][a-z0-9-]{0,63}$.\nSuggested: ${normalized || "<fix slug>"}`);
+    return fail(2, `Invalid slug '${slug}'. Slugs must match ^[a-z0-9][a-z0-9-]{0,63}$.
+Suggested: ${normalized || "<fix slug>"}`);
   }
   if (RESERVED.has(slug)) {
     emitTrace(slug, "rejected", "reserved_slug");
-    die(2, `'${slug}' collides with a reserved /portfolio:* skill name. Choose a different slug.`);
+    return fail(2, `'${slug}' collides with a reserved /portfolio:* skill name. Choose a different slug.`);
   }
 
   if (githubUrl && !GH_RE.test(githubUrl)) {
     emitTrace(slug, "rejected", "invalid_github_url");
-    die(2, `Invalid github-url '${githubUrl}'. Only github.com URLs supported in v1 (https://, git@github.com:, git://).`);
+    return fail(2, `Invalid github-url '${githubUrl}'. Only github.com URLs supported in v1 (https://, git@github.com:, git://).`);
   }
 
   const repoPath = path.resolve(rawPath);
   if (!fs.existsSync(repoPath)) {
     emitTrace(slug, "rejected", "path_not_found");
-    die(4, `Directory does not exist: ${repoPath}`);
+    return fail(4, `Directory does not exist: ${repoPath}`);
   }
 
   let doc;
   try {
     doc = load();
   } catch (err) {
-    die(2, err.message);
+    return fail(2, err.message);
   }
 
   const existing = doc.products[slug];
   if (existing) {
-    if (existing.repo_path === repoPath) {
-      process.stdout.write(`already registered: ${slug} → ${repoPath}\n`);
-      process.exit(0);
+    if (samePath(existing.repo_path, repoPath)) {
+      return { code: 0, out: `already registered: ${slug} → ${repoPath}
+` };
     }
     emitTrace(slug, "rejected", "slug_conflict");
-    die(2, `'${slug}' is already registered at ${existing.repo_path}. Unregister it first with /portfolio:register --remove ${slug}.`);
+    return fail(2, `'${slug}' is already registered at ${existing.repo_path}. Unregister it first with /portfolio:register --remove ${slug}, or point it at the new folder with /portfolio:register --update ${slug} <new-path>.`);
   }
 
   let mcVersion = null;
@@ -97,18 +132,26 @@ function main() {
   const { valid, errors } = validate(entry);
   if (!valid) {
     emitTrace(slug, "rejected", "validation_failed");
-    die(2, `Entry validation failed:\n${errors.map(e => "  " + e).join("\n")}`);
+    return fail(2, `Entry validation failed:
+${errors.map(e => "  " + e).join("\n")}`);
   }
 
   doc.products[slug] = entry;
-  save(doc);
-
-  process.stdout.write(
-    `registered: ${slug} → ${repoPath} (github_url: ${githubUrl || "none"})\n`
-  );
+  try {
+    save(doc);
+  } catch (err) {
+    return fail(err.exitCode || 2, err.message);
+  }
 
   emitTrace(slug, "registered");
-  process.exit(0);
+  return { code: 0, out: `registered: ${slug} → ${repoPath} (github_url: ${githubUrl || "none"})
+` };
 }
 
-main();
+if (require.main === module) {
+  const { code, out } = run(process.argv.slice(2));
+  (code === 0 ? process.stdout : process.stderr).write(out);
+  process.exit(code);
+}
+
+module.exports = { run };

@@ -3,6 +3,7 @@
 
 const fs = require("fs");
 const path = require("path");
+if (require.main === module) require("./sprint/project-root").requireProjectRoot("materialize-decisions");
 const { query } = require("./hooks/lib/logger");
 const { materialize } = require("./state/materialize-core");
 

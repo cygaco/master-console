@@ -1,5 +1,5 @@
 ---
-description: Slow, deep audit of our models against the vendors' own pages — finds drift, deprecations and dead ("ghost") ids in the dispatch catalog; --refresh re-reads the live vendor docs first. For a quick look at what is new, use /models:swap.
+description: Audit our models for shut-down, unknown or outdated ids. Slow and deep: it compares the catalog with saved copies of the vendors' model pages; only with --refresh does it first re-read the live pages. For a quick look at what is new, use /models:swap.
 user-invocable: true
 namespace: models
 reads: [scripts/dispatch/catalog.js, runtime/models-research]
@@ -10,11 +10,11 @@ writes: [runtime/models-research]
 
 > **Not the quick question.** "Are we on the latest models" and "any new models out" are
 > `/models:swap`'s find step (`node scripts/models/models.js find`), which reports and swaps
-> nothing. Use this skill for the slow, deep audit against the vendors' own pages.
+> nothing. Use this skill for the slow, deep audit.
 
 Audit the dispatch catalog (`scripts/dispatch/catalog.js`, the provider/model/effort
-source of truth) against the **latest** model catalogs published by each vendor, and
-report drift: deprecated/shut-down ids still in use, configured ids missing from the
+source of truth) against saved copies of each vendor's model pages (with `--refresh`,
+re-read from the live pages first), and report drift: deprecated/shut-down ids still in use, configured ids missing from the
 current docs, and newer flagships than our defaults.
 
 Two layers:
@@ -77,7 +77,8 @@ flagship exists than the default (keep if intentional).
 
 ### 3. Report + next step
 
-Summarize the findings. If there are `ERROR`s, recommend `/models:update` to migrate.
+Summarize the findings. If there are `ERROR`s, recommend `/models:swap` to migrate: swap every use
+off the dead id, then drop its catalog entry with `node scripts/models/models.js catalog retire`.
 If a newer flagship is flagged (`INFO`) and adopting it is a model-choice call, consult
 Beta before changing a default (per the β-consultation protocol).
 
@@ -96,6 +97,5 @@ $ node scripts/models/check.js
 ## See also
 
 - `/models:swap` — the everyday flow: find what each lab serves now, swap one in, undo
-- `/models:update` — the maintainer's manual catalog migration after this audit
 - `/models:router` — open the model router panel (and ensure latest options are in it)
 - `/models:route` — point one role at a specific model

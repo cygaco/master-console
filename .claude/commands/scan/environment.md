@@ -51,7 +51,7 @@ Spawn a general-purpose agent (runs commands). Focus: **is everything ready to g
 - **E10 paths.json present and valid** — parse check; report version
 - **E11 manifest.json present and valid** — parse check; required keys: `project.name`, `mc.version`, `agents.team.name`
 - **E12 store.json present and valid** — if oneshot mode may be used; optional otherwise
-- **E13 All hook scripts exist** — every hook command in `settings.json` resolves to a file in `paths.hooks`
+- **E13 All hook scripts exist** — every hook in `settings.json` resolves to a file in `paths.hooks`. A hook's script path is in the entry's `args` (exec form: `command` is `node`) or, in older entries, inside `command`.
 - **E14 Hook lib present** — `scripts/hooks/lib/paths.js`, `logger.js`, `context-sources.js`, `project-config.js` all present
 - **E15 Event log writable** — `paths.events/events.jsonl` is writable (try appendFileSync of an empty string)
 - **E16 Memory stores writable** — same for `learnings.jsonl`, `traces.jsonl`, `systems.jsonl`
@@ -59,7 +59,7 @@ Spawn a general-purpose agent (runs commands). Focus: **is everything ready to g
 
 ### Environment variables
 
-- **E18 ANTHROPIC_API_KEY** — required for smart-context (prompt enhancement). WARN if missing, but smart-context fail-opens.
+- **E18 API keys** — none are required; do not ask for one. Skip.
 - **E19 Additional keys** — read `manifest.requiredEnvKeys` if present; check each. ERROR on missing required.
 
 ### Git hygiene
@@ -74,19 +74,18 @@ Spawn a general-purpose agent (runs commands). Focus: **is everything ready to g
 
 Read `manifest.agentProviders` to determine which providers this project uses. For each non-Claude provider, the corresponding CLI must be present — without it, the agent dispatches fall back to Claude (degrades model diversity).
 
-- **E25 Codex (OpenAI) CLI** — `codex --version`. Required iff any role in `manifest.agentProviders` maps to `"openai"`. By default: `evaluator`, `compliance`, `qa`, `auditor`. If configured-but-missing → ERROR; if no openai roles configured → skip.
+- **E25 Codex (OpenAI) CLI** — `codex --version`. Required iff any role in `manifest.agentProviders` maps to `"openai"`. By default: `evaluator`, `compliance`, `qa`, `auditor`. Optional: if not installed → INFO ("optional; its roles move down their model list (to Claude on a machine with only Claude)"), never ERROR; if no openai roles configured → skip.
   - Install: `npm i -g @openai/codex`
-  - Auth: set `OPENAI_API_KEY` env var or run `codex login`
-- **E26 Gemini CLI** — `gemini --version`. Required iff any role maps to `"gemini"`. By default: `redteam`. If configured-but-missing → ERROR; if no gemini roles configured → skip.
-  - Install: `npm i -g @google/gemini-cli`
-  - Auth: set `GEMINI_API_KEY` env var OR run `gemini auth login` (OAuth → `~/.gemini/oauth_creds.json`)
+  - Auth: run `codex login`
+- **E26 Gemini (agy)** — the Google CLI MC uses is `agy` (the standalone `gemini` CLI is not used). Optional: if `agy` is not installed → INFO ("optional; its roles move down their model list (to Claude on a machine with only Claude)"), never ERROR.
+  - Install and sign in per the Antigravity `agy` setup.
 - **E27 Provider config in store** — verify `paths.store.providers` (if present) has matching entries for every provider referenced in `manifest.agentProviders`.
 - **E28 Provider fallback chain** — every non-Claude provider in `manifest.providers` must declare a `fallback`. If any is missing → WARN (loss of fallback safety).
 - **E28.5 Provider tier readiness (report-only)** — run `node scripts/mc/provider-tier-check.js --json`. This layers a **T1/T2/T3 tier grade** over the health stack (T1 = CLI+auth reachable · T2 = funded/keyed for paid models · T3 = subscription floor met) — **value-free** (reads only key NAMEs, never values) and **report-only**. Surface each provider's `verdict` (`tier_met` / `tier_short` / `unknown-self-attested`) and the `t3_floor` (operator-tunable, default `max_5x`). Severity: **INFO** — never blocks (the check itself exits 0; T3 funding/subscription is undetectable value-free, so an unmet T3 reports `unknown-self-attested`, not an error). To raise a provider's selected tier the operator runs the confirm-class `node scripts/mc/provider-tier-check.js --set-tier <provider> <t1|t2|t3> --sub <subscription>`. Rationale: health checks reachability but not tier; this surfaces whether each provider meets the selected funding/subscription floor without spending a token.
 
 ### Platform
 
-- **E29 Platform note** — if `process.platform !== 'win32'`, WARN (MC MVP is Windows-only; features may degrade)
+- **E29 Platform note** — if `process.platform !== 'win32'`, INFO (tested on Windows; on this platform some features are untested)
 - **E30 paths.json directory resolution** — parse `.claude/paths.json`. For each key whose value is a directory path (no `.` extension): verify the directory exists. Flag any missing path as ERROR: "`paths.X` → \"<path>\" does not exist. Either create the dir or remove the key." Severity: ERROR.
 - **E31 Mode-aware team-mode hook deployed** — `scripts/hooks/smart-context.js` (the active UserPromptSubmit hook that emits `TEAM MODE ACTIVE` / `ONESHOT MODE ACTIVE`) MUST branch on `store.heartbeat.agent` or `.claude/runtime/mode.json`, not unconditionally emit `TEAM MODE ACTIVE`. Grep the active hook for `heartbeat.agent` or `mode.json`; if neither reference appears, flag as ERROR: "team-mode hook fires during oneshot — Delta will get directed to consult Beta who is not active." Severity: ERROR.
 - **E32 prompt-validator scopes by subagent_type** — `scripts/hooks/prompt-validator.js` MUST read `event.tool_input.subagent_type` as the primary role signal, with `detectRole(prompt)` only as a fallback. Grep the file for `subagent_type`; if absent or only referenced after `detectRole`, flag as ERROR. Severity: ERROR.
@@ -109,7 +108,7 @@ Spawn an Explore agent. Focus: **not just "does it work?" but "is it good?"**
 ### 1. Hook system
 
 **Wiring:**
-- Every hook in `settings.json` resolves to `paths.hooks/<file>`
+- Every hook in `settings.json` resolves to `paths.hooks/<file>` (read the path from the entry's `args`, or from `command` in older entries)
 - No orphan scripts (on disk but not registered)
 - Event names valid (SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostCompact, Stop, SessionEnd, StopFailure, WorktreeCreate)
 - Matcher syntax valid (Bash, Edit|Write, Agent, or empty)

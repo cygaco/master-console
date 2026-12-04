@@ -1,5 +1,5 @@
 ---
-description: "From 'just MC' to something on screen — one in-project command: setup (deterministic create+scaffold+intake) → canon (degrade-proof AI synthesis) → roadmap (epics + sprints) → paint (core loop serves). Step-driven, idempotent, resumable. The idea→screen on-ramp."
+description: "From 'just MC' to something on screen — one in-project command with six steps: health (install check) → trackers (tracker files + check) → setup (intake) → canon (degrade-proof AI synthesis) → roadmap (epics + sprints) → paint (core loop serves). Step-driven, idempotent, resumable; says so when it is already finished."
 user-invocable: true
 ---
 
@@ -25,11 +25,13 @@ are positional subcommands, not separate skills.
                   [--where android|ios|web|desktop-pc|desktop-mac]
                   [--research simple|deep] [--research-in <findings.json>]
                   [--allow-needs-input <field>]... [--repo-root <path>] [--resume] [--json]
+                  [--serve-url <local url>] [--answers <file>] [--in-place]
 ```
 
-- **`<step>` ∈ `{ setup, canon, roadmap, paint }`** — a positional SUBCOMMAND.
-  Omitted ⇒ the full chain `setup → canon → roadmap → paint`. (`--phase <step>`
-  is accepted as a back-compat alias.)
+- **`<step>` ∈ `{ health, trackers, setup, canon, roadmap, paint }`** — a positional SUBCOMMAND.
+  Omitted ⇒ the full chain `health → trackers → setup → canon → roadmap → paint`.
+  (`--phase <step>` is accepted as a back-compat alias.) An unknown dashed flag is
+  refused with exit 2 and the usage line.
 - **`--clone <target>`** — a MODIFIER on `setup`: derive intent from a competitor
   instead of structured args. Produces the clone doc under `_docs/clones/<slug>/`
   (kept) and feeds it into the same on-ramp.
@@ -37,20 +39,45 @@ are positional subcommands, not separate skills.
   INTENT/brief artifact (raw → intent; canon synthesizes the substance).
 - **`--where`** — the platform target. v1 scaffolds the web/PWA baseline for
   every target and records the target honestly; native packaging is a follow-on epic.
-- **`--resume`** — continue a partially-completed on-ramp from its last step.
+- **`--resume`** — run the FIRST missing steps, in order (a step recorded as
+  complete is skipped; an older state file that lacks a newer step runs that step).
+- **`--serve-url <url>`** — the local address the paint step checks (`http://` or
+  `https://` on localhost, 127.0.0.1 or [::1], no user or password; anything else is
+  refused with exit 2). Paint finishes when the first screen answers there.
+- **`--answers <file>`** — a JSON file `{"name","what","who"}` (text, at most 200
+  characters each) that sets `--name/--what/--who`; a missing or bad file is refused (exit 2).
+- **`--run-app <script>`** — on a project of the person's own: runs exactly ONE `package.json` script, by name, through `paint`
+  (for example `paint --run-app test --json --in-place`). Only a script name that is in the project's `package.json` is accepted. An
+  install-type name (install, preinstall, postinstall, prepare, ci and the like) is refused, and a script that itself runs an install
+  is refused. It never runs `npm install`: when `node_modules` is missing it runs nothing and says so. Non-Node projects run nothing.
+  The result carries the exit code and the last 20 lines of output (`data.appRun`). Run it only after the person said yes to that exact command.
+- **`--in-place`** — what the guided setup (`/mc:setup`) passes. Set up the project this runs in only;
+  `--state`, `--clone` and a `--repo-root` other than the current folder are refused with it. If setup would create a
+  NEW project instead, the run is refused (exit 2) before any step; creating a new
+  project is `/portfolio:new`.
 
 ## Pipeline (idea → on screen)
 
 ```
-spinup [setup → canon → roadmap → paint]
-  → 1. setup    DETERMINISTIC: create + platform-aware app scaffold + register +
-                capture raw intake (--name/--what/--who/--where, or --clone) into the
-                INTENT/brief ONLY + /scan:install preflight gate. (reuses portfolio:new)
-  → 2. canon    AI SYNTHESIS (anti-degrade): scaffold _requirements/00-canonical/* then
+spinup [health → trackers → setup → canon → roadmap → paint]
+  → 1. health   the install check (scripts/check/install.js); no network. Done when it exits 0.
+  → 2. trackers creates the tracker files that are missing (never overwrites), then runs the
+                tracker validator; done when every check passes.
+  → 3. setup    DETERMINISTIC: capture raw intake (--name/--what/--who/--where, or --clone)
+                into the INTENT/brief + the install check. When setup would CREATE a new
+                project (only without --in-place) it also creates + registers it, and the
+                order becomes setup → health → trackers → canon → roadmap → paint.
+  → 4. canon    AI SYNTHESIS (anti-degrade): scaffold _requirements/00-canonical/* then
                 an AI synthesizes every thin field; fail-closed canon-no-unfilled-tokens gate.
-  → 3. roadmap  roadmap:create — EPICS + sprints (core-loop first).
-  → 4. paint    execute Epic-1's first sprint until the core loop SERVES (verify-before-claim).
+  → 5. roadmap  roadmap:create — EPICS + sprints (core-loop first).
+  → 6. paint    execute Epic-1's first sprint until the core loop SERVES (verify-before-claim).
 ```
+
+When a step stops without finishing (a model turn is needed, or it failed) the driver
+saves `lastAttempt {step, status, at, message}` in `.mc/spinup-state.json`. When every
+step is complete it saves `finishedAt`; a later run with no step (with or without
+`--resume`) prints `spin-up already finished at <time>` and exits 0 — an explicit
+`<step>` still runs that step.
 
 <!-- guide-anchor:DEV_SETUP anchor:spinup:preflight shape:checklist -->
 > ⏱️ **Day-zero launch guide — DEV_SETUP (start the slow clocks NOW):** the moment you begin, fire off the long-lead developer-account signups — see [`_guides/DEV_SETUP_GUIDE.md`](../../../_guides/DEV_SETUP_GUIDE.md). Apple ~2d payment+verify, Google Play identity review + 12-tester / 14-day closed test, D-U-N-S days–weeks. The setup is cheap; the *waiting* is the cost — so start the waiting early. (Surfaced here by `/guides:integrate`.)
@@ -63,18 +90,32 @@ spinup [setup → canon → roadmap → paint]
 <!-- guide-anchor:COMPLIANCE_TRIGGERS anchor:spinup:preflight shape:notice -->
 > ⚖️ **Day-zero triage — COMPLIANCE_TRIGGERS:** 10 questions that switch on extra duties (cross-border sales tax/MoR, SMS/TCPA, UGC/DMCA/CSAM, ad pixels/GPC, health/biometric data, sanctions). Answer them in writing on day zero and re-answer when adding feature classes. See [`_guides/COMPLIANCE_TRIGGERS_GUIDE.md`](../../../_guides/COMPLIANCE_TRIGGERS_GUIDE.md). (Surfaced here by `/guides:integrate`.)
 
-### Step 1 — setup (DETERMINISTIC — no LLM)
-Create the product repo when the target isn't a MC repo yet (reusing
-`portfolio:new`'s `create()`/`scaffold()` callables — one implementation), or
-operate in-place; scaffold the platform-aware app (web/PWA baseline); register;
-and capture RAW intake into the INTENT/brief artifact ONLY:
+### Steps 1–2 — health and trackers (DETERMINISTIC — no LLM, no network)
+`health` runs `scripts/check/install.js --json` in the project and is done when it
+exits 0; otherwise it fails naming each failing check. `trackers` runs
+`scripts/trackers/init.js` (adds only what is missing) then
+`scripts/trackers/validate.js --json`, and is done when the validator exits 0;
+otherwise it fails naming every failing check.
+
+### Step 3 — setup (DETERMINISTIC — no LLM)
+Create the product repo only when the target isn't a MC repo yet and `--in-place`
+is not given (reusing `portfolio:new`'s create callable, which also registers it);
+otherwise operate in the project as it is. Setup does not register an existing
+project. It captures RAW intake into the INTENT/brief artifact ONLY:
 - **structured** `--name/--what/--who/--where` → a deterministic founding brief.
 - **`--clone <target>`** → reuse the clone engine `scripts/portfolio/clone.js` (do
   NOT reimplement) — discover across **source classes** `product | review | landing |
   devdocs | appimg`, tag each, synthesize JTBDs / scored features / gaps /
   opportunities. The clone doc is written to `_docs/clones/<slug>/` **and kept**.
 - **`--intent <file>`** → accept a brief the caller already wrote.
-Then runs the `/scan:install` preflight gate — a gappy install is a hard refuse.
+**A project the person already has** (a `package.json`, `pyproject.toml`, `requirements.txt`, `setup.py`, `Cargo.toml`, `go.mod`,
+`Gemfile`, `pom.xml`, `build.gradle`, `*.csproj`, `composer.json`, `Makefile`, a README, or a `src/` or `app/` folder, besides Master
+Console's own files) is recognised first. Setup then adds no app and no app lines to `.gitignore`, and drafts the brief from what is
+there: the name (package.json, pyproject or Cargo name, else the folder name), the README's first prose paragraph, the stack from
+the manifests, and the project's own commands. The three answers, when given, override the drafted lines. The `--json` result carries
+what it found as `data.detected` (name, description, stack, commands). `paint` then does not ask for a web address: it lists the
+commands it found (`data.appCommands`) and says so in one plain sentence.
+Then runs the install check (`scripts/check/install.js`, the same check `/scan:install` runs) — a gappy install is a hard refuse.
 setup is deterministic: with structured args it NEVER blocks on an interactive
 prompt and NEVER exit-3 dead-ends; with no intent source at all it fails with a
 clear error (it does not run an LLM discussion — the consumer gathers intake and
@@ -98,9 +139,10 @@ degraded output, no matter what a caller requests:**
    generic-substitute). The consumer fulfills it and re-invokes `canon --resume`;
    the gate is the proof the synthesis was real.
 
-**Research depth.** `--research simple` (the floor + default — a handful of parallel
-web searches, cents, under the `## Autonomy` $5 line) or `--research deep` (the
-explicit opt-up). **There is NO `--research off`/`light` and no `--auto`/skip path —
+**Research depth.** `--research simple` (the floor + default) or `--research deep`
+(the explicit opt-up). The engine itself runs NO research: it writes a research
+request file (`.canon-research-request.json` in the canon folder) for the model step,
+and findings supplied with `--research-in` are used. **There is NO `--research off`/`light` and no `--auto`/skip path —
 they are REJECTED non-zero (anti-degrade; the degraded-research regression class is
 structurally impossible).** The bounded research fill (cited category signal) is
 governed by `schemas/canon/research-fields.schema.json`; every finding MUST carry
@@ -111,30 +153,28 @@ GENUINELY-EXTERNAL field unfilled (a real-world fact only the user can supply, e
 D-U-N-S number) — per field, with a logged reason (`/enforcement:log`). It is NOT a
 bulk escape and NEVER applies to thinkable substance.
 
-### Step 3 — roadmap
+### Step 5 — roadmap
 Invoke `roadmap:create` to produce `ROADMAP.md` — grounded in the canonical docs
 (preferred) or the brief/clone — with **EPICS + sprints, MVP-core-loop first**:
 Epic 1's first sprint = the paint step (core loop on screen). A node process can't
-run that synthesis, so the step seeds the deterministic scaffold and returns
-`needs_orchestration`; the consumer runs `roadmap:create` and re-invokes
-`roadmap --resume`. There is no `--auto` thin-roadmap path (a templated roadmap is
+run that synthesis, so the step returns `needs_orchestration`; the consumer runs
+`roadmap:create` and re-invokes `roadmap --resume`. The roadmap step forces only an
+untouched installer roadmap; a roadmap the person has edited is merged into, never
+overwritten. There is no `--auto` thin-roadmap path (a templated roadmap is
 degraded output).
 
-### Step 4 — paint
-**Scaffold-if-missing:** an idempotent safety net materializes the MC app
-scaffold (Next.js+Tailwind v4+shadcn/ui+Radix+Lucide via `scripts/scaffold/app.js`)
-when the repo has no `package.json` (setup is the primary scaffolder). Then execute
-Epic-1's first sprint until the core loop **serves**, gated by verify-before-claim:
-build clean + dev server returns HTTP 200 + entry module transforms without error.
-"It builds" ≠ "it serves" — prove both; a live `node` process or an existing worktree
-is not evidence. The gate is `paint.verifyServe()` in
-`scripts/bootstrap/phases/paint.js`. The actual first-sprint execution is product-side
-(LLM-orchestrated); the step returns `needs_orchestration` and the consumer drives it,
-gating completion with `verifyServe`. There is NO `--auto` self-complete path (a
+### Step 6 — paint
+Execute Epic-1's first sprint until the core loop **serves**, gated by
+verify-before-claim: the first screen answers HTTP 200 at a local address. A live
+`node` process or an existing worktree is not evidence. The gate is
+`paint.verifyServe()` in `scripts/bootstrap/phases/paint.js`; it checks that
+one answer and runs no build command. The first-sprint execution is product-side
+(LLM-orchestrated); the step returns `needs_orchestration` and the consumer drives
+it. Paint finishes when `verifyServe` passes on `--serve-url`. There is NO `--auto` self-complete path (a
 bare-scaffold "serve" is a degraded first paint).
 
 > **Visual confirmation is opt-in and needs Playwright.** The objective serve gate
-> above (build clean + HTTP 200 + entry transforms) is the only auto-verifiable
+> above (the first screen answers at a local address) is the only auto-verifiable
 > check. A *visual* "does it look right" pass via the `visual-review` agent requires
 > the Playwright MCP server connected (`mcp__playwright__browser_*`); when it is
 > absent, `visual-review` correctly BAILS rather than fabricating — treat that as
@@ -160,7 +200,7 @@ bare-scaffold "serve" is a degraded first paint).
 
 ## The consumer dispatch contract (expose, do not implement)
 
-Each LLM step (`canon`, `roadmap`, `paint`) returns — via the orchestrator's stable
+Each LLM step (`canon`, `roadmap`, `paint`; also any step that fails) returns — via the orchestrator's stable
 `--json` status — a machine-readable handoff so ANY consumer (an in-loop Alpha
 session, OR a product-side headless runner like the Master Console cockpit) can
 drive **one step = one turn**:
@@ -171,7 +211,8 @@ drive **one step = one turn**:
 ```
 
 A consumer fulfills the `orchestration_prompt` (synthesize canon / run
-`roadmap:create` / execute the sprint) and re-invokes the SAME step with `--resume`;
+`roadmap:create` / execute the sprint) and re-invokes with `--resume` (which runs the
+first missing step, so it picks up the same step; paint re-invokes as `paint --serve-url <url>`);
 the engine's fail-closed gate is the proof the synthesis was real, not dumb. The
 engine DEFINES + DOCUMENTS this contract; it does NOT spawn agents itself.
 
@@ -186,7 +227,8 @@ the anti-degrade gate (thin → `needs_orchestration`, raw `{{token}}` → fail,
 node scripts/bootstrap/spinup-orchestrate.js [<step>] \
   [--name <n>] [--what <w>] [--who <c>] [--where <platform>] [--clone <target>] \
   [--intent <file>] [--research simple|deep] [--research-in <findings.json>] \
-  [--allow-needs-input <field>] [--repo-root <dir>] [--resume] [--json] [--dry-run]
+  [--allow-needs-input <field>] [--repo-root <dir>] [--resume] [--json] [--dry-run] \
+  [--serve-url <local url>] [--run-app <script>] [--answers <file>] [--in-place]
 ```
 
 - Each step is independently dispatchable, idempotent (2nd run = no-op), resumable.
@@ -195,12 +237,22 @@ node scripts/bootstrap/spinup-orchestrate.js [<step>] \
   `scripts/portfolio/clone.js`, `scripts/mc/generate-roadmap-scaffold.js`).
 - LLM steps exit **3 (`needs_orchestration`)** with an `orchestration_prompt`; the
   consumer fulfills it then re-invokes `--resume`.
-- Phase-state persists to `.mc/spinup-state.json`; `--resume` continues after the
-  last completed step, `<step>` re-runs exactly one.
+- Phase-state persists to `.mc/spinup-state.json` (completed steps, `lastAttempt`,
+  `finishedAt`); `--resume` runs the first missing steps, `<step>` re-runs exactly one.
 - Seam + anti-degrade + headless-contract tests: `node scripts/bootstrap/test-spinup-orchestrate.js`.
 
+## The remote is the person's line
+
+This command never creates a GitHub repository and never pushes. When the person wants one, give them the exact line to type from
+inside the project folder (the create path also returns it as `data.githubLine`):
+
+```
+gh repo create <name> --private --source=. --remote=origin --push
+```
+
 ## Pre-flight — install completeness
-The `setup` step runs `/scan:install` (incl. the sprint-subsystem probe) and refuses
+The `health` step (and `setup`, after intake) runs the install check
+(`scripts/check/install.js`, incl. the sprint-subsystem probe) and refuses
 to proceed on a gappy install — a fresh `/portfolio:new` scaffold or a manual
 `/mc:setup` must reach a complete, sprint-capable state first.
 
@@ -213,7 +265,7 @@ to proceed on a gappy install — a fresh `/portfolio:new` scaffold or a manual
 ## Notes
 - Reference paths via `paths.*` keys, not literals (path-lint enforces).
 - Reversible per step: setup/canon/roadmap each write to their own dirs; the paint
-  step runs in a sprint branch.
+  step's work is ordinary project files you review and commit like any other change.
 - Supersedes the former standalone product-brief and competitor-clone skills —
   both are now `setup` intake modes. Their engines
   (`scripts/portfolio/bootstrap.js`, `scripts/portfolio/clone.js`) are reused.

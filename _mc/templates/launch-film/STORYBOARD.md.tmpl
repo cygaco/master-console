@@ -1,0 +1,46 @@
+# Storyboard
+
+## Brief
+
+**Product:**
+**Who it is for:**
+**The one thing to remember:**
+**What the viewer should do next:**
+
+One paragraph that joins the four lines above, in plain words:
+
+## Scenes
+
+The scene types are `title`, `line`, `feature`, `screenshot` and `end`. Words and order here must match `film.json`.
+
+Seconds are computed from the words on screen, not chosen:
+
+- words are counted across all of a scene's text: title and end: text and sub; line: text; feature: title and text;
+  screenshot: caption
+- 2 s, plus 0.3 s for each word past four
+- at least 2.5 s for a title or end scene, 1.5 s for the others
+- then a `hold` value in `film.json` adds seconds
+- the result is rounded up to a whole number of beats (60 / bpm seconds; 0.5 s at the default 120 bpm)
+
+`src/timing.ts` does the real calculation. The review sheet (`npm run sheet`) shows its numbers. If this table disagrees, the
+kit wins.
+
+| Scene | Type | On screen | Seconds (computed) | Claim checked? |
+|---|---|---|---|---|
+| 1 | title |  |  |  |
+| 2 | line |  |  |  |
+| 3 | feature |  |  |  |
+| 4 | end |  |  |  |
+
+"Claim checked?" is `yes` once the claim has a row in `FACTCHECK.md`, or `no claim`.
+
+## Before the full render
+
+- [ ] Text is inside the safe area
+- [ ] No text is smaller than the kit's floor: capital letters 28 px high on a 1080p frame (check screenshot text too)
+- [ ] Every claim is true of the product (see `FACTCHECK.md`)
+- [ ] Plain words, no internal names
+- [ ] The product is named early
+- [ ] Nothing sits idle on screen
+- [ ] The film makes sense with the sound off
+- [ ] Nothing personal is visible (names, emails, user names in paths, private messages)

@@ -3,6 +3,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { execTool, systemTool } = require("../hooks/lib/tool-path");
 const { execFileSync } = require("child_process");
 
 const ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
@@ -80,8 +81,9 @@ function enumerateProcs() {
         "Get-CimInstance Win32_Process | " +
         "Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | " +
         "ConvertTo-Json -Compress -Depth 2";
+      const powershellExe = path.join(process.env.SystemRoot || process.env.windir || "C:/Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
       const out = execFileSync(
-        "powershell.exe",
+        powershellExe,
         ["-NoProfile", "-NonInteractive", "-Command", ps],
         { encoding: "utf8", timeout: 20000, maxBuffer: 32 * 1024 * 1024 },
       );
@@ -168,7 +170,7 @@ function enumerateProcFromPs(now) {
   const procs = [];
   let out;
   try {
-    out = execFileSync("ps", ["-eo", "pid=,ppid=,lstart="], {
+    out = execTool("ps", ["-eo", "pid=,ppid=,lstart="], {
       encoding: "utf8",
       timeout: 20000,
       maxBuffer: 8 * 1024 * 1024,
@@ -188,7 +190,7 @@ function enumerateProcFromPs(now) {
     const startMs = Date.parse(m[3]);
     let cmd = "";
     try {
-      cmd = execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+      cmd = execTool("ps", ["-p", String(pid), "-o", "command="], {
         encoding: "utf8",
         timeout: 5000,
         maxBuffer: 1 * 1024 * 1024,
@@ -305,7 +307,9 @@ function terminate(pid) {
   }
   try {
     if (process.platform === "win32") {
-      execFileSync("taskkill", ["/T", "/PID", String(pid)], { timeout: 8000, stdio: "pipe" });
+      const tk = systemTool("taskkill");
+      if (!tk) return { pid, signalled: false, error: "taskkill not found" };
+      execFileSync(tk, ["/T", "/PID", String(pid)], { timeout: 8000, stdio: "pipe" });
     } else {
       process.kill(pid, "SIGTERM");
     }

@@ -5,6 +5,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const signin = require("./signin");
+const CT = require("./claude-only-text");
 
 const LEAK_TOKEN = "FAKETOKEN-0123456789abcdef";
 const LEAK_EMAIL = "leak.check@example.invalid";
@@ -253,6 +254,7 @@ function cli(spec, file, extra = {}) {
   const calls = [];
   const opts = {
     ...fakes(spec, calls),
+    claudeOnlyOptIn: false,
     file,
     now: NOW,
     stdout: (s) => out.push(s),
@@ -271,22 +273,68 @@ test("CLI plain lines: signed in, not signed in, not found; the note line is alw
     "Claude: signed in",
     "Codex (OpenAI): signed in",
     "Gemini (agy): signed in — 3 models listed",
+    CT.OFF_NOTICE,
     "Checked just now.",
     "Checked with each tool's own status command; the Gemini tool asks Google's service for your model list. This engine calls no AI service itself to check.",
   ]);
   const b = cli({ claude: { exit: 1, stdout: '{"loggedIn":false}' }, codex: { exit: 1, stderr: "Not logged in" }, agy: { exit: 1 } }, path.join(dir, "b.json"));
   await signin.main(["--refresh"], b.opts);
   const bl = b.out.join("");
-  assert.match(bl, /^Claude: not signed in or not installed — run `claude auth login` to sign in$/m);
-  assert.match(bl, /^Codex \(OpenAI\): not signed in or not installed/m);
-  assert.match(bl, /^Gemini \(agy\): could not check .* treated as signed in/m);
+  assert.match(bl, /^Claude: not signed in, or Claude command-line tool not found \(needed later for builders\) — if the `claude` command is missing, first install the Claude command-line tool .* then run `claude auth login` to sign in$/m);
+  const bLines = bl.split("\n");
+  assert.ok(bLines.includes(CT.labStatusLine("openai", false, CT.labPresence("openai", { resolveTool: b.opts.resolveTool }))), "Codex signed-out line comes from the shared module");
+  assert.ok(bLines.some((l) => l.startsWith(CT.labStatusLine("antigravity", null, CT.labPresence("antigravity", { resolveTool: b.opts.resolveTool }))) && /For routing it is treated as signed in/.test(l)), "Gemini unreadable line comes from the shared module");
   const c = cli({ claude: "missing", codex: "missing", agy: { exit: null, timedOut: true } }, path.join(dir, "c.json"));
   await signin.main(["--refresh"], c.opts);
   const cl = c.out.join("");
-  assert.match(cl, /^Claude: not signed in or not installed/m);
-  assert.match(cl, /^Codex \(OpenAI\): not signed in or not installed/m);
-  assert.match(cl, /^Gemini \(agy\): could not check/m);
+  assert.match(cl, /^Claude: not signed in, or Claude command-line tool not found/m);
+  assert.ok(cl.split("\n").includes(CT.labStatusLine("openai", false, { presence: "not installed" })), "Codex not-installed line comes from the shared module");
+  assert.ok(cl.includes(CT.labStatusLine("antigravity", null, CT.labPresence("antigravity", { resolveTool: c.opts.resolveTool }))), "Gemini unreadable line comes from the shared module");
   assert.match(cl, /This engine calls no AI service itself to check\.$/m);
+});
+
+test("CLI: the project's Claude-only setting is printed, on and off, and an unreadable lab says it blocks a Claude-only review", async () => {
+  const dir = tmpDir();
+  const spec = { claude: SIGNED_IN.claude, codex: { exit: null, timedOut: true }, agy: { exit: 1 } };
+  const on = cli(spec, path.join(dir, "on.json"), { claudeOnlyOptIn: true });
+  await signin.main(["--refresh"], on.opts);
+  const onText = on.out.join("");
+  assert.ok(onText.includes(CT.ON_NOTICE), "the on notice is printed");
+  assert.ok(!onText.includes(CT.OFF_NOTICE));
+  assert.match(onText, /^Codex is installed but its sign-in could not be read.*so a review by Claude alone cannot count: run codex login, or take codex off PATH\. For routing it is treated as signed in/m);
+  assert.match(onText, /^Gemini \(agy\) is installed but its sign-in could not be read/m);
+  const off = cli(spec, path.join(dir, "off.json"), { claudeOnlyOptIn: false });
+  await signin.main(["--refresh"], off.opts);
+  assert.ok(off.out.join("").includes(CT.OFF_NOTICE));
+  assert.ok(!off.out.join("").includes(CT.ON_NOTICE));
+});
+
+test("describe: the setting line comes from the project's manifest: on for exactly true, off for false and for an absent key", async () => {
+  async function lineFor(mc) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "signin-proj-"));
+    fs.mkdirSync(path.join(root, ".claude"));
+    fs.writeFileSync(path.join(root, ".claude", "manifest.json"), JSON.stringify({ mc }));
+    const dir = tmpDir();
+    const c = cli(SIGNED_IN, path.join(dir, "m.json"), { projectRoot: root });
+    delete c.opts.claudeOnlyOptIn;
+    await signin.main(["--refresh"], c.opts);
+    return c.out.join("");
+  }
+  const on = await lineFor({ securityClaudeOnlyFallback: true });
+  assert.ok(on.includes(CT.ON_NOTICE) && !on.includes(CT.OFF_NOTICE), "true prints the on line");
+  const off = await lineFor({ securityClaudeOnlyFallback: false });
+  assert.ok(off.includes(CT.OFF_NOTICE) && !off.includes(CT.ON_NOTICE), "false prints the off line");
+  const absent = await lineFor({});
+  assert.ok(absent.includes(CT.OFF_NOTICE) && !absent.includes(CT.ON_NOTICE), "an absent key prints the off line");
+});
+
+test("describe: a signedIn value that is not true, false or null is shown as unreadable, never as signed out", () => {
+  const rec = (v) => ({ providers: { claude: { signedIn: true }, openai: { signedIn: v }, antigravity: { signedIn: v, served: [] } } });
+  const lines = signin._describe(rec("yes"), { optIn: true, resolveTool: () => "x" });
+  const signedOut = (p) => CT.labStatusLine(p, false, { presence: "installed" });
+  assert.ok(!lines.includes(signedOut("openai")) && !lines.includes(signedOut("antigravity")), "not shown as signed out");
+  assert.ok(lines.some((l) => l.startsWith(CT.labStatusLine("openai", null, { presence: "installed" }).slice(0, 20)) && /For routing it is treated as signed in/.test(l)));
+  assert.ok(lines.some((l) => l.startsWith(CT.labStatusLine("antigravity", null, {}).slice(0, 20)) && /For routing/.test(l)));
 });
 
 test("CLI: no cache -> checks and saves; valid cache -> shows it with its age, no CLI run; --refresh re-checks", async () => {
@@ -454,5 +502,5 @@ test("wiring: /mc:health and the installer run the sign-in refresh", () => {
   assert.doesNotMatch(setup, /path\.join\(TARGET, "scripts", "dispatch", "signin\.js"\)/);
   assert.match(setup, /CLAUDE_PROJECT_DIR: TARGET/);
   const skill = fs.readFileSync(path.join(root, ".claude", "commands", "mc", "setup.md"), "utf8");
-  assert.match(skill, /node scripts\/dispatch\/signin\.js --refresh/);
+  assert.doesNotMatch(skill, /signin\.js/);
 });

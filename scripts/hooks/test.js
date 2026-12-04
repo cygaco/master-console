@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { spawnSync } = require("child_process");
+const { hookEntryText } = require("./lib/hook-entry");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const SETTINGS = path.join(ROOT, ".claude", "settings.json");
@@ -96,7 +97,7 @@ function discover() {
     for (const reg of registrations || []) {
       const matcher = reg.matcher || "";
       for (const h of reg.hooks || []) {
-        const script = extractScript(h.command || "");
+        const script = extractScript(hookEntryText(h));
         if (!script) continue;
         const name = path.basename(script);
         if (!hooks[name]) {
@@ -215,7 +216,7 @@ function indexSettingsScripts(settings) {
   for (const blocks of Object.values(settings.hooks || {})) {
     for (const block of blocks || []) {
       for (const h of block.hooks || []) {
-        const script = extractScript(h.command || "");
+        const script = extractScript(hookEntryText(h));
         if (script) out.add(path.basename(script));
       }
     }
@@ -392,4 +393,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { discover, testAll, runFixture };
+module.exports = { discover, testAll, runFixture, extractScript, indexSettingsScripts };

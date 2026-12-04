@@ -1,0 +1,22 @@
+// Picks the right component for a scene's type.
+import type { SceneInput } from "../inputs";
+import { EndScene } from "./EndScene";
+import { FeatureScene } from "./FeatureScene";
+import { LineScene } from "./LineScene";
+import { ScreenshotScene } from "./ScreenshotScene";
+import { TitleScene } from "./TitleScene";
+
+export const Scene = ({ scene, duration }: { scene: SceneInput; duration: number }) => {
+  switch (scene.type) {
+    case "title":
+      return <TitleScene scene={scene} duration={duration} />;
+    case "line":
+      return <LineScene scene={scene} duration={duration} />;
+    case "feature":
+      return <FeatureScene scene={scene} duration={duration} />;
+    case "screenshot":
+      return <ScreenshotScene scene={scene} duration={duration} />;
+    case "end":
+      return <EndScene scene={scene} duration={duration} />;
+  }
+};

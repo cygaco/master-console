@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { isCanonicalDir } = require("../repo-role");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("../../hooks/lib/network-path");
 
 const FRAMEWORK_SUBDIRS = [
   "commands",
@@ -31,7 +32,10 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === "--help" || a === "-h") out.help = true;
     else if (a === "--root") out.root = path.resolve(argv[++i]);
-    else if (a === "--source") out.source = path.resolve(argv[++i]);
+    else if (a === "--source") {
+      const value = argv[++i];
+      out.source = isNetworkPath(value) ? value : path.resolve(value);
+    }
     else if (a === "--force") out.force = true;
     else if (a === "--dry-run") out.dryRun = true;
     else if (a === "--json") out.json = true;
@@ -119,6 +123,9 @@ function readJsonSafe(p) {
 }
 
 function discoverSource(root, explicit) {
+  if (isNetworkPath(explicit)) {
+    return { ok: false, reason: REFUSAL_MESSAGE("--source") };
+  }
   if (explicit) {
     if (!fs.existsSync(explicit)) {
       return {
@@ -131,7 +138,9 @@ function discoverSource(root, explicit) {
   const fi = readJsonSafe(
     path.join(root, ".claude", "framework-installed.json"),
   );
-  if (fi && typeof fi.source === "string" && fs.existsSync(fi.source)) {
+  if (fi && isNetworkPath(fi.source)) {
+    process.stderr.write(`${REFUSAL_MESSAGE(".claude/framework-installed.json source")}\n`);
+  } else if (fi && typeof fi.source === "string" && fs.existsSync(fi.source)) {
     return {
       ok: true,
       source: path.resolve(fi.source),
@@ -139,7 +148,7 @@ function discoverSource(root, explicit) {
     };
   }
   const parent = path.dirname(root);
-  const candidates = ["MC", "mc", "Warpos"];
+  const candidates = ["master-console", "MC", "mc", "Warpos"];
   for (const c of candidates) {
     const cand = path.join(parent, c);
     if (
@@ -407,6 +416,11 @@ function main(argv) {
   if (opts.help) {
     printHelp();
     return 0;
+  }
+
+  if (isNetworkPath(opts.source)) {
+    process.stderr.write(`${REFUSAL_MESSAGE("--source")}\n`);
+    return 3;
   }
 
   if (!fs.existsSync(opts.root)) {

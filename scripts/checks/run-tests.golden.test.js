@@ -118,3 +118,14 @@ test("GOLDEN test-runner-quarantine: a focused run resolving zero files exits 3"
     assert.match(r.out, /zero focused test files resolved/, r.out);
   });
 });
+
+test("GOLDEN test-runner-quarantine: a declared run-alone file runs by itself and the summary line names it", () => {
+  const files = { "ROADMAP.md": "- RM-FIXTURE-1 a row\n", "tests/ok/pass.test.js": PASSING, "tests/t/timing.test.js": PASSING };
+  withRepo({ files }, (dir) => {
+    fs.writeFileSync(path.join(dir, "tests", "run-alone.json"), JSON.stringify({ entries: [{ file: "tests/t/timing.test.js", reason: "measures timing", roadmap: "RM-FIXTURE-1" }] }), "utf8");
+    const r = runRunner(dir);
+    assert.strictEqual(r.status, 0, r.out);
+    assert.match(r.out, /run-tests: PASS/, r.out);
+    assert.match(r.out, /alone: tests\/t\/timing\.test\.js \(pass\)/, r.out);
+  });
+});

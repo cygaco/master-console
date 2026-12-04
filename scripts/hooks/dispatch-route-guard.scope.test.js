@@ -64,6 +64,36 @@ test("a subshell cd does not move the outer directory", () => {
   assert.strictEqual(findForbidden(`( cd "${ROOT}" && true ); ${RAW}`, OUTSIDE), null);
 });
 
+test("an escaped parenthesis is text, not a subshell", () => {
+  assert.ok(findForbidden(`(cd "${OUTSIDE}"; echo \\(); ${RAW}`, ROOT));
+  assert.strictEqual(findForbidden(`echo \\); ${RAW}`, OUTSIDE), null);
+  assert.strictEqual(findForbidden(`echo \\( ; ${RAW}`, OUTSIDE), null);
+  assert.ok(findForbidden(`(cd "${OUTSIDE}"; echo \\"); ${RAW}`, ROOT));
+  assert.ok(findForbidden(`(cd "${OUTSIDE}"; echo 'a\\'); ${RAW}`, ROOT));
+});
+
+test("a cd followed by || (or backgrounded) is not trusted", () => {
+  for (const form of [
+    `cd "${OUTSIDE}/missing" || ${RAW}`,
+    `cd "${OUTSIDE}/missing" || true; ${RAW}`,
+    `cd "${OUTSIDE}/missing" || echo no && ${RAW}`,
+    `cd "${OUTSIDE}/missing" && true || ${RAW}`,
+    `cd "${OUTSIDE}/missing" &&
+  true ||
+  ${RAW}`,
+    `(cd "${OUTSIDE}/missing" || ${RAW})`,
+    `cd "${OUTSIDE}" & ${RAW}`,
+  ]) {
+    assert.ok(findForbidden(form, ROOT), `judged: ${form}`);
+  }
+  assert.ok(findForbidden(`cd "${ROOT}" || exit 1; ${RAW}`, OUTSIDE));
+  assert.strictEqual(findForbidden(`cd "${OUTSIDE}/x" || exit 1; ${RAW}`, OUTSIDE), null);
+  assert.strictEqual(findForbidden(`cd "${OUTSIDE}" && ${RAW}`, ROOT), null);
+  assert.strictEqual(findForbidden(`cd "${OUTSIDE}" && ls 2>&1; ${RAW}`, ROOT), null);
+  assert.strictEqual(findForbidden(`cd "${OUTSIDE}" && ls &> log; ${RAW}`, ROOT), null);
+  assert.strictEqual(findForbidden(`cd "${OUTSIDE}"; ls || true; ${RAW}`, ROOT), null);
+});
+
 test("directory changes the guard cannot follow are judged as if in home", () => {
   for (const form of [
     `pushd "${OUTSIDE}"; popd; ${RAW}`,
@@ -96,6 +126,48 @@ test("a tool flag that sets the working dir to home is judged", () => {
   assert.ok(hook(`codex exec -C "${HOME}" "do it"`, OUTSIDE).blocked);
 });
 
+test("a prefix before claude does not slip the role block", () => {
+  for (const form of [`FOO=1 ${RAW}`, `env ${RAW}`, "env FOO=1 claude -p --agent backend-reviewer x"]) {
+    assert.ok(findForbidden(form, ROOT), `judged: ${form}`);
+    assert.strictEqual(findForbidden(form, OUTSIDE), null, `not judged outside: ${form}`);
+  }
+  assert.ok(hook(`FOO=1 ${RAW}`, HOME).blocked);
+  assert.ok(hook(`env -C "${HOME}" ${RAW}`, OUTSIDE).blocked);
+});
+
+test("env's working-directory option is judged, from outside the repo too", () => {
+  for (const form of [
+    `env -C "${ROOT}" ${RAW}`,
+    `env -C '${ROOT}' ${RAW}`,
+    `env --chdir="${ROOT}" ${RAW}`,
+    `env --chdir "${ROOT}" ${RAW}`,
+    `env -C"${ROOT}" ${RAW}`,
+    `env -iC "${ROOT}" ${RAW}`,
+    `sudo -D "${ROOT}" ${RAW}`,
+    `env -C"${ROOT}" claude -p "do it"`,
+    `env -C "$TARGET" ${RAW}`,
+    `env --not-a-known-option ${RAW}`,
+    `env -Z ${RAW}`,
+  ]) {
+    assert.ok(findForbidden(form, OUTSIDE), `judged: ${form}`);
+  }
+  assert.strictEqual(findForbidden(`env -C "${OUTSIDE}" ${RAW}`, OUTSIDE), null);
+  assert.strictEqual(findForbidden(`env -C"${OUTSIDE}" ${RAW}`, OUTSIDE), null);
+});
+
+test("the wrapped-command reading follows cd, subshells and substitutions", () => {
+  const wrapped = `FOO=1 ${RAW}`;
+  assert.strictEqual(findForbidden(`cd "${OUTSIDE}" && ${wrapped}`, ROOT), null);
+  assert.strictEqual(findForbidden(`(cd "${OUTSIDE}" && ${wrapped})`, ROOT), null);
+  assert.strictEqual(findForbidden(`echo "$(cd "${OUTSIDE}" && ${wrapped})"`, ROOT), null);
+  assert.ok(findForbidden(`cd "${ROOT}" && ${wrapped}`, OUTSIDE));
+  assert.ok(findForbidden(`echo "$(cd "${ROOT}" && ${wrapped})"`, OUTSIDE));
+  assert.ok(findForbidden(`echo "$(cd "${OUTSIDE}")"; ${wrapped}`, ROOT));
+  assert.ok(findForbidden(`(cd "${OUTSIDE}"); ${wrapped}`, ROOT));
+  assert.ok(findForbidden(`cd "${OUTSIDE}/missing" || ${wrapped}`, ROOT));
+  assert.ok(findForbidden(`cd "${OUTSIDE}" | true; ${wrapped}`, ROOT));
+});
+
 test("a worktree of the home repo outside its folder is still judged", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "drg-repo-"));
   const wt = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "drg-wt-")), "wt");
@@ -118,4 +190,39 @@ test("a worktree of the home repo outside its folder is still judged", () => {
 test("without a cwd the matcher judges every command (its original contract)", () => {
   assert.ok(findForbidden(RAW));
   assert.ok(findForbidden(`cd "${OUTSIDE}" && ${RAW}`));
+});
+
+const notSeen = (forms) => {
+  for (const form of forms) assert.strictEqual(findForbidden(form, ROOT), null, `now judged: ${form}`);
+};
+
+test("known gap: a failed or skipped cd followed by ; is not blocked", () => {
+  notSeen([`cd "${OUTSIDE}/missing"; ${RAW}`, `false && cd "${OUTSIDE}"; ${RAW}`]);
+});
+
+test("known gap: a role name built by expansion, substitution or ANSI-C quoting is not blocked", () => {
+  notSeen([
+    'claude -p --agent "$ROLE" x',
+    "claude -p --agent ${ROLE:-builder} x",
+    'claude -p --agent "$(echo builder)" x',
+    "claude -p --agent $'\\x62uilder' x",
+  ]);
+});
+
+test("known gap: a call inside another program or fed its role on standard input is not blocked", () => {
+  notSeen([
+    `bash -c '${RAW}'`,
+    'cmd /c "claude -p --agent builder x"',
+    `eval ${RAW}`,
+    "find . -name p.txt -exec claude -p --agent builder {} \\;",
+    `stdbuf -oL ${RAW}`,
+    `setsid ${RAW}`,
+    "echo builder | xargs claude -p --agent",
+  ]);
+});
+
+test("known gap: a call past the second parse pass's nesting limit is not blocked", () => {
+  const nested = (depth) => `${"echo $(".repeat(depth)}FOO=1 ${RAW}${")".repeat(depth)}`;
+  assert.ok(findForbidden(nested(2), ROOT));
+  notSeen([nested(60)]);
 });

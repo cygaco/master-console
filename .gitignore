@@ -33,6 +33,21 @@ Thumbs.db
 .claude/settings.local.json
 .claude/agents/**/events.jsonl
 .mc/
+.mc-backup/
+.claude/.compact-summary.md
+.claude/.store-lock
+.claude/plans/
+.claude/project/builds/
+runtime/admin-preview/
+runtime/arbitration/
+runtime/beta-consult/
+runtime/cert-attest/
+runtime/epsilon-prompts/
+runtime/growth/
+runtime/models-research/
+runtime/notes/
+runtime/reviews/
+runtime/skill-runs/
 
 # Session handoff dump (regenerable)
 /DUMP.md
@@ -74,6 +89,7 @@ scripts/public-repo/private/
 .claude/content/
 .claude/dreams/
 .claude/portfolio/
+.claude/project/model-presets.log.jsonl
 .claude/agents/**/beta/mined/
 .claude/agents/store.json
 .claude/agents/president/_system/oneshot/store.json

@@ -121,7 +121,38 @@ The smoke test is not the full QA suite. It is the "is the live kitchen open and
 
 ---
 
-## 8. Rollback plan
+## 8. Is it really live?
+
+Pushed is not live. A host can quietly reject every new deploy (for example, because of a setting your hosting plan does not allow) while the old build keeps serving. Every smoke check can still pass, because the old build still works. So the smoke test alone cannot tell you the release is out.
+
+**Check the build id after each release.**
+
+- Stamp every build with the commit it was built from. Serve it somewhere small: a version address (recommended), a response header, or a meta tag.
+- After each release, compare what the live site serves with the commit you pushed.
+- If you cannot read the served id, treat the release as **not live**. Never read it as "probably fine".
+
+**Installable web apps (apps with a service worker).** A service worker is a small script that keeps a copy of your app on the visitor's device.
+
+- Stamp a build id into the service worker before the build, so each release changes the file. Otherwise installed users may never get the update.
+- Tell your host or CDN (the network that serves copies of your files) not to cache the service worker file.
+
+**Test shortcuts must be dead in production.** Test backdoors and mock sign-in are handy while building. Check each one on the live site with a request that cannot change any data, and see it refuse. Never call a seed, reset or delete shortcut on the live site. Searching the code is not proof.
+
+**Users must not see each other's data.** On the live app and its live database, create throwaway accounts with `@example.com` addresses and write down their ids. Save something with one and try to read it from another, including by asking for it directly by its id. The attempt must fail. Then delete only those accounts, by those ids, and the test records they made.
+
+**Settings can drift.**
+
+- Keep a list of the environment variable **names** your app expects. Names only, never values.
+- Compare that list with your local files and with the host.
+- Flag any value changed after the live build was made. Redeploy so the change takes effect.
+
+> 🤖 **AI CAN DO THIS:** add the build stamp, write the live-versus-pushed check, compare the variable names, and write a short "before I deploy, I need from you" page that lists each thing only you can do and why.
+
+> 🔴 **YOU MUST DO THIS:** do the items on that page in your own dashboards.
+
+---
+
+## 9. Rollback plan
 
 Every launch needs a way back.
 
@@ -138,7 +169,33 @@ If the deploy includes a production database migration, rollback is harder. See 
 
 ---
 
-## 9. Launch checklist
+## 10. Rolling back safely
+
+A rollback puts older code back. It does not turn back time for everything else.
+
+**Database changes go forward only.**
+
+- Add, do not destroy, in the same release. Add the new column or table, let the app use it, and remove the old one in a later release if you still want to.
+- Before a release, run a check that flags destructive statements: dropping tables or columns, or narrowing a column's type.
+- Each flagged statement needs your explicit yes or no.
+
+**Code, database, and settings are separate.** Returning to older code leaves the database **as it is**, and the environment variables may or may not be restored, depending on your host. For each release, write down the plan for each of them on its own. Check that the older code still works with the newer database.
+
+> 🧒 *Newbie note:* some hosts bring old settings back along with an old deployment and some do not. Check what yours does before you need it.
+
+**Keep sleeping features asleep.** During a rollback, keep every dormant capability switched off, for example:
+
+- scheduled deletions
+- live-mode payment keys you are not using yet
+- automatic clawbacks or refunds
+
+Older code or old settings can switch one of these on by surprise, so check each one. Do not rotate payment keys in the middle of a rollback. A leaked key is a separate emergency: see `_guides/INCIDENT_RESPONSE_GUIDE.md`.
+
+**Then check again.** After rolling back, run "Is it really live?" on the old build: the served id must match the commit you rolled back to.
+
+---
+
+## 11. Launch checklist
 
 ```
 DEPLOYMENT / INFRA
@@ -153,20 +210,29 @@ DEPLOYMENT / INFRA
 [ ] Smoke test checklist exists and has been run
 [ ] Rollback target and rollback steps are written down
 [ ] No production migration or live-mode switch runs without explicit approval
+[ ] Live build id matches the pushed commit (an unreadable id counts as not live)
+[ ] Service worker is stamped with the build id and not cached by the CDN, if the app has one
+[ ] Test backdoors and mock sign-in refuse requests on the live site
+[ ] Throwaway accounts cannot see each other's data on the live app, and are then deleted
+[ ] Expected env var names match the host, and values changed since the live build are redeployed
+[ ] Database changes only add, and destructive statements are flagged for your decision
+[ ] Rollback plan covers code, database, and env vars separately
+[ ] Dormant capabilities stay off, and payment keys are not rotated, during a rollback
 ```
 
 ---
 
-## 10. Cross-references
+## 12. Cross-references
 
 - `_guides/DATABASE_GUIDE.md` - migrations, backups, and production database care.
 - `_guides/SECURITY_GUIDE.md` - secrets, headers, rate limits, and hardening.
 - `_guides/EMAIL_GUIDE.md` - DNS records can block email deliverability.
 - `_guides/ANALYTICS_TELEMETRY_GUIDE.md` - verify live events after deploy.
+- `_guides/STAGING_GUIDE.md` - a safe place to try a release before production.
 
 ---
 
-## 11. Official sources
+## 13. Official sources
 
 - Vercel deployment docs: https://vercel.com/docs/deployments
 - Netlify deployment docs: https://docs.netlify.com/site-deploys/overview/

@@ -1,0 +1,265 @@
+I1201 21:17:45.950186       1 resolver.go:85] Model ID Gemini 4 Neon (High) not in local config, defaulting to CCPA
+I1201 21:17:45.950186       1 resolver.go:111] Model resolved via default
+I1201 21:17:45.950712      66 server.go:2854] Starting language server process with pid 48968
+I1201 21:17:45.950712      66 workflow_python.go:21] run_workflow Python: interpreter "", embedded true
+I1201 21:17:45.951238      66 server.go:2913] Language server version: 1.5.21
+I1201 21:17:45.951238      66 server.go:1345] Language server will attempt to listen on host localhost
+I1201 21:17:45.963793      66 server.go:1360] Language server listening on random port at 52704 for HTTPS (gRPC)
+I1201 21:17:45.963793      29 server.go:1368] Language server listening on random port at 52707 for HTTP
+W1201 21:17:45.964991      53 cache.go:269] Cache(userInfo): Singleflight refresh failed: error getting token source: You are not logged into Antigravity.
+I1201 21:17:45.964991     114 model_configs.go:234] Auth mode is unspecified, skipping fetchAvailableModels and returning empty response
+W1201 21:17:45.964991     130 cache.go:269] Cache(loadCodeAssistResponse): Singleflight refresh failed: error getting token source: You are not logged into Antigravity.
+E1201 21:17:45.964991     130 errorreport.go:282] error getting token source: You are not logged into Antigravity.
+E1201 21:17:45.966033      91 errorreport.go:282] Failed to poll ListExperiments: error getting token source: You are not logged into Antigravity.
+I1201 21:17:45.979720      83 store_client.go:714] summary store: starting background reconciliation (trigger=startup)
+W1201 21:17:45.982845      30 cache.go:269] Cache(peopleInfo): Singleflight refresh failed: error getting token source: You are not logged into Antigravity.
+E1201 21:17:45.982845      30 errorreport.go:282] error getting token source: You are not logged into Antigravity.
+W1201 21:17:45.983879      66 defaults.go:713] failed to get cs path: cs path /usr/bin/cs invalid
+I1201 21:17:45.983879      66 manager.go:162] Creating trajectory store manager with proto store and SQLite store
+I1201 21:17:46.038107      43 work_efficiently_override.go:26] work_efficiently prompt section and reminder disabled for this session
+I1201 21:17:46.040868     178 manager.go:98] Migration [MIGRATION_ID_SANITY_CHECK_PROJECT_URIS] is enabled
+I1201 21:17:46.041399     242 manager.go:107] Migration [MIGRATION_ID_SANITY_CHECK_PROJECT_URIS] already has stI1201 21:17:46.041399     184 manager.go:1I1201 21:17:46.041399     242 manager.go:98] Migration [MIGRATION_ID_PLUGIN_ENABLEMENT] is enabled
+I1201 21:17:46.041399     242 manager.go:107] Migration [MIGRATION_ID_PLUGIN_ENABLEMENT] already has status MIGI1201 21:17:46.041921     184 manager.go:107] Migration [MIGRATION_ID_PLUGIN_ENABLEMENT] already has status MIGRATION_STATUS_COMPLETED, skippinI1201 21:17:46.041921     242 manager.go:107] Migration [MIGRATION_ID_BUILTIN_SIDECARS_TO_PLUGINS] already has I1201 21:17:46.041921US_COMPLETED, sk.go:107I1201 21:17:46.041921     242 manager.go:95] Migration [MIGRATION_ID_LIN_BUILTIN_TO_MARKETPLACE] is disabled, skipping entirely
+I1201 21:17:46.041921     242 manager.go:95] Migration [MIGRATION_ID_ADOPT_BWG_INSTALLS] is disabled, skipping I1201 21:I1201 21:17:46.041921     242 manager.go:95] Migration [MIGRATION_ID_GDRIVE_BUILTIN_PLUGIN] is disabled, skipping entirely
+I1201 21:17:46.041921     242 manager.go:98] Migration [MIGRATION_ID_RESET_MAGIC_WORKSPACE_VCS] is enabled
+I1201 21:17:46.042453     242 manager.go:107] Migration [MIGRATION_ID_RESET_MAGIC_WORKSPACE_VCS] already has stI1201 21:17:46.042453     184 manager.go:1I1201 21:17:46.042453     242 manager.go:95] Migration [MIGRATION_ID_SPLIT_SCIENCE_PLUGIN] is disabled, skippinI1201 21:17I1201 21:17:46.078778      66 server.go:4374] initialized server successfully in 130.3781ms
+I1201 21:17:46.0787I1201 21:17:46.079310     259 server.go:5340] Auth succeeded, refreshing features and managers
+I1201 21:17:46.079310      43 server.go:4374] initialized server successfully in 131.14ms
+W1201 21:17:46.079310     191 rpcs_plugin_auth.go:110] Not reloading plugin MCP servers: cannot get the signed-in user: error getting token source: You are not logged into Antigravity.
+W1201 21:17:46.079837     193 cache.go:269] Cache(loadCodeAssistResponse): Singleflight refresh failed: error getting token source: You are not logged into Antigravity.
+E1201 21:17:46.079837     193 errorreport.go:282] error getting token source: You are not logged into Antigravity.
+E1201 21:17:46.079837     259 errorreport.go:282] Failed to poll ListExperiments: error getting token source: You are not logged into Antigravity.
+I1201 21:17:46.079837     259 server.go:5363] State refresh took 0ms
+I1201 21:17:46.079837     259 server.go:5379] [RemoteControl] Subscription callback triggered.
+I1201 21:17:46.079837     259 server.go:5382] [RemoteControl] RemoteControlEnabled value: true
+I1201 21:17:46.079837     259 server.go:6614] [RemoteControl] Session toggle is off, staying disconnected
+I1201 21:17:46.079837     259 server.go:6257] [RemoteControl] Resolved proxyServerURL: ""
+I1201 21:17:46.080348     259 profiler.go:231] Continuous pprof profiling is disabled.
+I1201 21:17:46.080348     285 manager.go:98] Migration [MIGRATION_ID_SANITY_CHECK_PROJECT_URIS] is enabled
+I1201 21:17:46.080348       1 auto_updater.go:319] Last check was less than 15 minutes ago, skipping update (fast path)
+I1201 21:17:46.080348       1 common.go:194] Launching CLI mode
+I1201 21:17:46.080348     285 manager.go:107] Migration [MIGRATION_ID_SANITY_CHECK_PROJECT_URIS] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1201 21:17:46.080348     285 manager.go:98] Migration [MIGRATION_ID_PLUGIN_ENABLEMENT] is enabled
+E1201 21:17:46.080348       1 launchsteps.go:108] Failed to resolve GeminiDir ".gemini": .gemini must be an absolute path: path is not absolute, falling back to default
+I1201 21:17:46.080348       1 common.go:215] CLI app data directory: C:\Users\user\.gemini\antigravity-cli
+I1201 21:17:46.080875       1 server.go:315] Creating CLI server backend: product=antigravity workspaceDirs=[C:\Users\user\project] appDataDir=C:\Users\user\.gemini\antigravity-cli languageServer=true codeAssist=true
+I1201 21:17:46.080875       1 auth_provider.go:1146] [AuthProvider] SetEnableBusinessLogin called with enable: true
+I1201 21:17:46.080875     285 manager.go:107] Migration [MIGRATION_ID_PLUGIN_ENABLEMENT] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1201 21:17:46.080875     285 manager.go:98] Migration [MIGRATION_ID_BUILTIN_SIDECARS_TO_PLUGINS] is enabled
+I1201 21:17:46.080875     285 manager.go:107] Migration [MIGRATION_ID_BUILTIN_SIDECARS_TO_PLUGINS] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1201 21:17:46.080875     285 manager.go:95] Migration [MIGRATION_ID_LIN_BUILTIN_TO_MARKETPLACE] is disabled, skipping entirely
+I1201 21:17:46.080875     285 manager.go:95] Migration [MIGRATION_ID_ADOPT_BWG_INSTALLS] is disabled, skipping entirely
+I1201 21:17:46.080875     285 manager.go:95] Migration [MIGRATION_ID_GDRIVE_BUILTIN_PLUGIN] is disabled, skipping entirely
+I1201 21:17:46.080875     285 manager.go:98] Migration [MIGRATION_ID_RESET_MAGIC_WORKSPACE_VCS] is enabled
+I1201 21:17:46.081818     285 manager.go:107] Migration [MIGRATION_ID_RESET_MAGIC_WORKSPACE_VCS] already has status MIGRATION_STATUS_COMPLETED, skipping
+I1201 21:17:4I1201 21:17:46.088941       1 server.go:2370] Backend project ID updated dynamically to: default-cli-project
+I1I1201 21:17:46.091497       1 server.go:2370] Backend project ID updated dynamically to: default-cli-project
+I1201 21:17:46.091497       1 analytics.go:249] CLI startup completed (took 146.7734ms, phases [main_entered=0ms ls_start=3ms ls_ready=134ms launch_cli=135ms backend_created=146ms project_resolved=146ms])
+I1201 21:17:46.091497       1 printmode.go:209] Print mode: starting (promptLength=29086, model="Gemini 4 Neon (High)", conversationID="")
+I1201 21:17:46.091497       1 manager.go:615] Initializing CLI store manager for workspace C:\Users\user\projectI1I1201 21:17:46.093055       1 cli_setting_manager.go:164] applyUserSettings: no shared config permissions from C:\Users\user\.gemini\config\config.json
+I1201 21:17:46.093055       1 cli_setting_manager.go:98] CLI settings initialized: permissions=&{Allow:[command(git) read_file(*)] Deny:[command(*) unsanI1201 21:17:46.110630      83 store_client.go:764] summary store: reconciliation complete, synced 1298 recordI1I1201 21:17:46.145072       1 hooks_manager.go:54] loaded 0 named hooks from 0 hooks.json file(s)
+I1201 21:17:46.145072       1 manager.go:799] CLI store manager initialized successfully
+I1201 21:17:46.145072       1 session.go:90] Print mode: enabling terminal sandbox for this sessioI1I1201 21:17:46.202879       1 printmode.go:410] Print mode: not authenticated, trying silent auth
+I1201 21:17:46.203925     192 keyring.go:64] keyringAuth: loaded token, expiry=2026-12-02 05:23:58.5947778 +0000 UTC expired=false
+I1201 21:17:46.203925       1 auth.go:157] ChainedAuth: authenticated via keyring (effective: keyring)
+I1201 21:17:46.203925       1 server_oauth.go:221] applyAuthResult: email=user@example.com, authMethod=consumer, quotaProject=
+I1201 21:17:46.203925       1 server_oauth.go:226] OAuth: authenticated successfully as user@example.com
+I1201 21:17:46.203925       1 server_oauth.go:235] b.codeAssistClient.AuthProvider (0x1e8108228c30) is same as b.cliAuth (0x0 21:17:46.215146     279 errorreport.go:282] [Summaries] failed to generate summary for 00000000-0000-4000-8000-000000000001 while reconciling: conversation 00000000-0000-4000-8000-000000000001 not found
+W1201 21:17:46.215146     279 reconcile_summaries.go:78] [Summaries] failed to generate summary for 00000000-0000-4000-8000-000000000001 while reconciling: conversation 00000000-0000-4000-8000-000000000001 not found
+I1201 21:17:46.215146     279 reconcile_summaries.go:94] [Summaries] reconcile checked 796 conversations, restored 4, cached 791, skipped 1, dropped 0, cancelled false in 135ms (resident: 0 -> 0)
+I1I1201 21:17:46.912687     170 http_helpers.go:811] URL: https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist Trace: 0x0I1I1201 21:17:47.188470     297 http_helpers.go:811] URL: https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels Trace: 0x0
+I1201 21:17:47.216881     326 store_client.go:714] summary store: startiI1201 21:17:47.338519     316 http_helpers.go:811] URL: https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels Trace: 0x0
+I1201 21:17:47.385111       1 model_resolver.go:107] Resolving model Gemini 4 Neon (High)
+I1201 21:17:47.385111       1 model_config_manager.go:375] Propagating selected model override to backend: label="Gemini 4 Neon (High)"
+I1201 21:17:47.385625       1 printmode.go:412] Print mode: silent auth succeeded
+I1201 21:17:47.385625     129 quota_manager.go:69] doRefreshQuota: starting reload (force=true)
+I1201 21:17:47.385625     306 experiment_manager.go:66] Starting experiment refresh after login
+I1201 21:17:47.896534     436 http_helpers.go:811] URL: https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist Trace: 0x0
+I1201 21:17:48.105339     435 model_config_manager.go:375] Propagating selected model override to backend: label="Gemini 4 Neon (High)"
+I1201 21:17:48.105862     460 model_config_manager.go:375] Propagating selected model override to backend: label="Gemini 4 Neon (High)"
+I1201 21:17:48.135810       1 model_resolver.go:107] Resolving model Gemini 4 Neon (High)
+I1201 21:17:48.156350     129 quota_manager.go:69] doRefreshQuota: starting reload (force=true)
+W1201 21:17:48.180543     452 aicode_scope.go:104] OAuth token lacks https://www.googleapis.com/auth/aicode; routing AICode traffic to CCPA for 1h0m0s
+W1201 21:17:48.180543     452 aicode_fallback.go:102] AICode request for fetch_config lacked OAuth scope (failed to make AI Code FetchConfig request: PERMISSION_DENIED (code 403): Request had insufficient authentication scopes.); falling back to CCPA
+I1201 21:17:48.182150     306 http_helpers.go:108] UseAICodeMendel routing switch changed: false -> true
+I1201 21:17:48.182150     306 code_assist_client.go:515] ShadowCallAICodeFetchLicenses switch changed: false -> true
+I1201 21:17:48.182150     306 server.go:6098] [RemoteControl] Mendel flags changed (remote-control-setting-enabled=true, remote-control-proxy-server-url="jetski-webchannel.googleapis.com:443", enable-client-remote-control-federation=false, remote-control-webrtc-mesh=false), re-evaluating the connection
+I1201 21:17:48.183232     409 server.go:6614] [RemoteControl] Session toggle is off, staying disconnected
+I1201 21:17:48.183232     409 server.go:6257] [RemoteControl] Resolved proxyServerURL: ""
+I1201 21:17:48.183232     306 server.go:6614] [RemoteControl] Session toggle is off, staying disconnected
+I1201 21:17:48.183232     306 server.go:6257] [RemoteControl] Resolved proxyServerURL: ""
+I1201 21:17:48.183232     306 experiment_manager.go:70] Experiments refreshed after login
+I1201 21:17:48.183232       1 conversation_manager.go:837] Starting new conversation (agent=false)
+W1201 21:17:48.183232     306 permissions.go:216] Invalid "unsandboxed" permission rules found; they are ignored and grant nothing:
+  ~/.gemini/antigravity-cli/settings.json:
+    • unsandboxed(*)
+
+Fix: replace "unsandboxed" with "command" (e.g. command(git status)), or remove the rule. Edit the file directly or use /permissions.
+I1201 21:17:48.183232       1 server.go:1211] Creating new cascade trajectory (agentScript=false)
+I1201 21:17:48.183232       1 server.go:1238] Conversation using project ID: default-cli-project
+I1201 21:17:48.183232     309 manager.go:1801] SetCycleMode called: auto
+I1201 21:17:48.183232     306 experiment_manager.go:66] Starting experiment refresh after login
+I1201 21:17:48.183232     427 manager.go:1706] Reloading system slash commands
+I1201 21:17:48.229344       1 server.go:1255] Created conversation 00000000-0000-4000-8000-000000000002 (backend=BACKEND_TYPE_UNSPECIFIED)
+I1201 21:17:48.229344       1 server.go:3630] GetConversationDetail: found conversation 00000000-0000-4000-8000-000000000002 (active=true)
+I1201 21:17:48.230422       1 server.go:3630] GetConversationDetail: found conversation 00000000-0000-4000-8000-000000000002 (active=true)
+I1201 21:17:48.230422       1 conversation_manager.go:901] project: switching to conversation belonging to project ID: default-cli-project
+I1201 21:17:48.230422       1 server.go:2370] Backend project ID updated dynamically to: default-cli-project
+I1201 21:17:48.230422       1 cli_setting_manager.go:228] ApplyProjectPermissionGrants: no grants for project "CLI Project", cleared project permissions
+I1201 21:17:48.230422       1 conversation_manager.go:917] project: synced active project to "CLI Project" (id=default-cli-project) from conversation switch
+I1201 21:17:48.230422       1 conversation_manager.go:1283] Streaming conversation 00000000-0000-4000-8000-000000000002
+I1201 21:17:48.230422     360 manager.go:1750] Reloading system slash commands and skills
+I1201 21:17:48.230422     360 manager.go:1706] Reloading system slash commands
+I1201 21:17:48.231486       1 server.go:3630] GetConversationDetail: found conversation 00000000-0000-4000-8000-000000000002 (active=true)
+I1201 21:17:48.232101       1 server.go:1273] Starting conversation update stream for 00000000-0000-4000-8000-000000000002
+I1201 21:17:48.232101       1 session.go:204] Print mode: conversation=00000000-0000-4000-8000-000000000002, sending message
+I1201 21:17:48.232630       1 printmode.go:942] Print mode: slash command expansion disabled
+I1201 21:17:48.232630       1 conversation_manager.go:1081] Forwarding user message to conversation 00000000-0000-4000-8000-000000000002 (items=1, media=0)
+I1201 21:17:48.232630       1 server.go:1887] Sending user message to conversation 00000000-0000-4000-8000-000000000002 (items=1, media=0)
+I1201 21:17:48.233156     362 manager.go:721] Ignoring IDLE update at 0 steps; it predates the sent message (0 steps at send)
+I1201 21:17:48.236417       1 latency_breakdown.go:168] SEND_USER_CASCADE_MESSAGE_LATENCY latency breakdown: map[active_user_state_latency_ms:0 blocking:false cascade_id:00000000-0000-4000-8000-000000000002 cascade_send_latency_ms:1 hydrate_slash_commands_latency_ms:0 load_trajectory_latency_ms:0 media_count:0 media_summaries_latency_ms:0 message_origin:AGENT_MESSAGE_ORIGIN_UNSPECIFIED resolve_agent_config_latency_ms:0 save_media_latency_ms:0 saved_media_count:0 status:OK total_latency_ms:2 trajectory_id:00000000-0000-4000-8000-000000000003 user_prompt_submit_hooks_latency_ms:0]
+I1201 21:17:48.304431     360 manager.go:1715] Slash commands unchanged, skipping update
+I1201 21:17:48.321131     415 monitor_config_manager_external.go:53] externalMonitorConfigManager: initialized with embedded config (3 monitors)
+I1201 21:17:48.321131     415 monitoring.go:532] [Sonar] Resolved active tags: [jetski_mode_auto policy_guardian sonar_skip_tags] (detected surface: "")
+I1201 21:17:48.321131     415 monitoring.go:532] [Sonar] Resolved active tags: [jetski_mode_auto policy_guardian sonar_skip_tags] (detected surface: "")
+I1201I1201 21:17:48.324917     249 quota_manager.go:69] doRefreshQuota: starting reload (force=true)
+I1201 21:17:48.342591     250 server.go:6614] [RemoteControl] Session toggle is off, staying disconnected
+I1201 21:17:48.342591     250 server.go:6257] [RemoteControl] Resolved proxyServerURL: ""
+I1201 21:17:48.342591     250 experiment_manager.go:70] Experiments I1201 21:17:48.371203    1116 manager.go:1715] Slash commands unchanged, skipping update
+I1201 21:17:48.624740     459 http_helpers.go:811] URL: https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist Trace: 0x0
+II1201 21:17:54.913539     141 http_helpers.go:811] URL: https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse Trace: 0x0 ResponseID: <id> 21:18:01.737309     498 repo.go:478] failed to create patch for untracked file worktree-1/: read C:/Users/user/project/worktree-1: Incorrect function.
+E1201 21:18:01.738351     498 repo.go:478] failed to create patch for untracked file worktree-2/: read C:/Users/user/project/worktree-2: Incorrect function.
+E1201 21:18:01.739396     498 repo.go:478] failed to create patch for untracked file worktree-3/: read C:/Users/user/project/worktree-3: Incorrect function.
+E1201 21:18:01.740458     498 repo.go:478] failed to create patch for untracked file worktree-4/: read C:/Users/user/project/worktree-4: Incorrect function.
+E1201 21:18:01.740985     498 repo.go:478] failed to create patch for untracked file worktree-5/: read C:/Users/user/project/worktree-5: Incorrect function.
+E1201 21:18:01.742037     498 repo.go:478] failed to create patch for untracked file worktree-6/: read C:/Users/user/project/worktree-6: Incorrect function.
+E1201 21:18:01.742560     498 repo.go:478] failed to create patch for untracked file worktree-7/: read C:/Users/user/project/worktree-7: Incorrect function.
+E1201 21:18:01.743608     498 repo.go:478] failed to create patch for untracked file worktree-8/: read C:/Users/user/project/worktree-8: Incorrect function.
+E1201 21:18:01.744126     498 repo.go:478] failed to create patch for untracked file worktree-9/: read C:/Users/user/project/worktree-9: Incorrect function.
+E1201 21:18:01.745162     498 repo.go:478] failed to create patch for untracked file worktree-10/: read C:/Users/user/project/worktree-10: Incorrect function.
+E1201 21:18:01.745686     498 repo.go:478] failed to create patch for untracked file worktree-11/: read C:/Users/user/project/worktree-11: Incorrect function.
+E1201 21:18:01.746726     498 repo.go:478] failed to create patch for untracked file worktree-12/: read C:/Users/user/project/worktree-12: Incorrect function.
+E1201 21:18:01.747239     498 repo.go:478] failed to create patch for untracked file worktree-13/: read C:/Users/user/project/worktree-13: Incorrect function.
+E1201 21:18:01.748307     498 repo.go:478] failed to create patch for untracked file worktree-14/: read C:/Users/user/project/worktree-14: Incorrect function.
+E1201 21:18:01.750034     498 repo.go:478] failed to create patch for untracked file worktree-15/: read C:/Users/user/project/worktree-15: Incorrect function.
+E1201 21:18:01.751104     498 repo.go:478] failed to create patch for untracked file worktree-16/: read C:/Users/user/project/worktree-16: Incorrect function.
+E1201 21:18:01.752161     498 repo.go:478] failed to create patch for untracked file worktree-17/: read C:/Users/user/project/worktree-17: Incorrect function.
+E1201 21:18:01.752689     498 repo.go:478] failed to create patch for untracked file worktree-18/: read C:/Users/user/project/worktree-18: Incorrect function.
+E1201 21:18:01.753744     498 repo.go:478] failed to create patch for untracked file worktree-19/: read C:/Users/user/project/worktree-19: Incorrect function.
+E1201 21:18:01.754273     498 repo.go:478] failed to create patch for untracked file worktree-20/: read C:/Users/user/project/worktree-20: Incorrect function.
+E1201 21:18:01.755310     498 repo.go:478] failed to create patch for untracked file worktree-21/: read C:/Users/user/project/worktree-21: Incorrect function.
+E1201 21:18:01.755837     498 repo.go:478] failed to create patch for untracked file worktree-22/: read C:/Users/user/project/worktree-22: Incorrect function.
+E1201 21:18:01.756892     498 repo.go:478] failed to create patch for untracked file worktree-23/: read C:/Users/user/project/worktree-23: Incorrect function.
+E1201 21:18:01.757413     498 repo.go:478] failed to create patch for untracked file worktree-24/: read C:/Users/user/project/worktree-24: Incorrect function.
+E1201 21:18:01.758456     498 repo.go:478] failed to create patch for untracked file worktree-25/: read C:/Users/user/project/worktree-25: Incorrect function.
+E1201 21:18:01.758982     498 repo.go:478] failed to create patch for untracked file worktree-26/: read C:/Users/user/project/worktree-26: Incorrect function.
+E1201 21:18:01.760035     498 repo.go:478] failed to create patch for untracked file worktree-27/: read C:/Users/user/project/worktree-27: Incorrect function.
+E1201 21:18:01.760035     498 repo.go:478] failed to create patch for untracked file worktree-28/: read C:/Users/user/project/worktree-28: Incorrect function.
+E1201 21:18:01.761580     498 repo.go:478] failed to create patch for untracked file worktree-29/: read C:/Users/user/project/worktree-29: Incorrect function.
+E1201 21:18:01.762586     498 repo.go:478] failed to create patch for untracked file worktree-30/: read C:/Users/user/project/worktree-30: Incorrect function.
+E1201 21:18:01.763091     498 repo.go:478] failed to create patch for untracked file worktree-31/: read C:/Users/user/project/worktree-31: Incorrect function.
+E1201 21:18:01.764119     498 repo.go:478] failed to create patch for untracked file worktree-32/: read C:/Users/user/project/worktree-32: Incorrect function.
+E1201 21:18:01.765298     498 repo.go:478] failed to create patch for untracked file worktree-33/: read C:/Users/user/project/worktree-33: Incorrect function.
+E1201 21:18:01.765837     498 repo.go:478] failed to create patch for untracked file worktree-34/: read C:/Users/user/project/worktree-34: Incorrect function.
+E1201 21:18:01.766844     498 repo.go:478] failed to create patch for untracked file worktree-35/: read C:/Users/user/project/worktree-35: Incorrect function.
+E1201 21:18:01.767844     498 repo.go:478] failed to create patch for untracked file worktree-36/: read C:/Users/user/project/worktree-36: Incorrect function.
+E1201 21:18:01.767844     498 repo.go:478] failed to create patch for untracked file worktree-37/: read C:/Users/user/project/worktree-37: Incorrect function.
+E1201 21:18:01.768844     498 repo.go:478] failed to create patch for untracked file worktree-38/: read C:/Users/user/project/worktree-38: Incorrect function.
+E1201 21:18:01.769845     498 repo.go:478] failed to create patch for untracked file worktree-39/: read C:/Users/user/project/worktree-39: Incorrect function.
+E1201 21:18:01.771350     498 repo.go:478] failed to create patch for untracked file worktree-40/: read C:/Users/user/project/worktree-40: Incorrect function.
+E1201 21:18:01.771879     498 repo.go:478] failed to create patch for untracked file worktree-41/: read C:/Users/user/project/worktree-41: Incorrect function.
+E1201 21:18:01.772927     498 repo.go:478] failed to create patch for untracked file worktree-42/: read C:/Users/user/project/worktree-42: Incorrect function.
+E1201 21:18:01.773453     498 repo.go:478] failed to create patch for untracked file worktree-43/: read C:/Users/user/project/worktree-43: Incorrect function.
+E1201 21:18:01.774518     498 repo.go:478] failed to create patch for untracked file worktree-44/: read C:/Users/user/project/worktree-44: Incorrect function.
+E1201 21:18:01.775033     498 repo.go:478] failed to create patch for untracked file worktree-45/: read C:/Users/user/project/worktree-45: Incorrect function.
+E1201 21:18:01.776092     498 repo.go:478] failed to create patch for untracked file worktree-46/: read C:/Users/user/project/worktree-46: Incorrect function.
+E1201 21:18:01.776624     498 repo.go:478] failed to create patch for untracked file worktree-47/: read C:/Users/user/project/worktree-47: Incorrect function.
+E1201 21:18:01.777683     498 repo.go:478] failed to create patch for untracked file worktree-48/: read C:/Users/user/project/worktree-48: Incorrect function.
+E1201 21:18:01.778210     498 repo.go:478] failed to create patch for untracked file worktree-49/: read C:/Users/user/project/worktree-49: Incorrect function.
+E1201 21:18:01.779252     498 repo.go:478] failed to create patch for untracked file worktree-50/: read C:/Users/user/project/worktree-50: Incorrect function.
+E1201 21:18:01.779778     498 repo.go:478] failed to create patch for untracked file worktree-51/: read C:/Users/user/project/worktree-51: Incorrect function.
+E1201 21:18:01.780950     498 repo.go:478] failed to create patch for untracked file worktree-52/: read C:/Users/user/project/worktree-52: Incorrect function.
+E1201 21:18:01.782003     498 repo.go:478] failed to create patch for untracked file worktree-53/: read C:/Users/user/project/worktree-53: Incorrect function.
+E1201 21:18:01.782534     498 repo.go:478] failed to create patch for untracked file worktree-54/: read C:/Users/user/project/worktree-54: Incorrect function.
+E1201 21:18:01.783592     498 repo.go:478] failed to create patch for untracked file worktree-55/: read C:/Users/user/project/worktree-55: Incorrect function.
+E1201 21:18:01.784117     498 repo.go:478] failed to create patch for untracked file worktree-56/: read C:/Users/user/project/worktree-56: Incorrect function.
+E1201 21:18:01.785171     498 repo.go:478] failed to create patch for untracked file worktree-57/: read C:/Users/user/project/worktree-57: Incorrect function.
+E1201 21:18:01.786222     498 repo.go:478] failed to create patch for untracked file worktree-58/: read C:/Users/user/project/worktree-58: Incorrect function.
+E1201 21:18:01.786734     498 repo.go:478] failed to create patch for untracked file worktree-59/: read C:/Users/user/project/worktree-59: Incorrect function.
+E1201 21:18:01.787788     498 repo.go:478] failed to create patch for untracked file worktree-60/: read C:/Users/user/project/worktree-60: Incorrect function.
+E1201 21:18:01.788311     498 repo.go:478] failed to create patch for untracked file worktree-61/: read C:/Users/user/project/worktree-61: Incorrect function.
+E1201 21:18:01.789355     498 repo.go:478] failed to create patch for untracked file worktree-62/: read C:/Users/user/project/worktree-62: Incorrect function.
+E1201 21:18:01.790394     498 repo.go:478] failed to create patch for untracked file worktree-63/: read C:/Users/user/project/worktree-63: Incorrect function.
+E1201 21:18:01.790961     498 repo.go:478] failed to create patch for untracked file worktree-64/: read C:/Users/user/project/worktree-64: Incorrect function.
+E1201 21:18:01.791490     498 repo.go:478] failed to create patch for untracked file worktree-65/: read C:/Users/user/project/worktree-65: Incorrect function.
+E1201 21:18:01.792537     498 repo.go:478] failed to create patch for untracked file worktree-66/: read C:/Users/user/project/worktree-66: Incorrect function.
+E1201 21:18:01.793062     498 repo.go:478] failed to create patch for untracked file worktree-67/: read C:/Users/user/project/worktree-67: Incorrect function.
+E1201 21:18:01.794111     498 repo.go:478] failed to create patch for untracked file worktree-68/: read C:/Users/user/project/worktree-68: Incorrect function.
+E1201 21:18:01.794624     498 repo.go:478] failed to create patch for untracked file worktree-69/: read C:/Users/user/project/worktree-69: Incorrect function.
+E1201 21:18:01.795782     498 repo.go:478] failed to create patch for untracked file worktree-70/: read C:/Users/user/project/worktree-70: Incorrect function.
+E1201 21:18:01.796306     498 repo.go:478] failed to create patch for untracked file worktree-71/: read C:/Users/user/project/worktree-71: Incorrect function.
+E1201 21:18:01.797358     498 repo.go:478] failed to create patch for untracked file worktree-72/: read C:/Users/user/project/worktree-72: Incorrect function.
+E1201 21:18:01.797871     498 repo.go:478] failed to create patch for untracked file worktree-73/: read C:/Users/user/project/worktree-73: Incorrect function.
+E1201 21:18:01.798922     498 repo.go:478] failed to create patch for untracked file worktree-74/: read C:/Users/user/project/worktree-74: Incorrect function.
+E1201 21:18:01.799449     498 repo.go:478] failed to create patch for untracked file worktree-75/: read C:/Users/user/project/worktree-75: Incorrect function.
+E1201 21:18:01.800502     498 repo.go:478] failed to create patch for untracked file worktree-76/: read C:/Users/user/project/worktree-76: Incorrect function.
+E1201 21:18:01.801033     498 repo.go:478] failed to create patch for untracked file worktree-77/: read C:/Users/user/project/worktree-77: Incorrect function.
+E1201 21:18:01.802091     498 repo.go:478] failed to create patch for untracked file worktree-78/: read C:/Users/user/project/worktree-78: Incorrect function.
+E1201 21:18:01.803137     498 repo.go:478] failed to create patch for untracked file worktree-79/: read C:/Users/user/project/worktree-79: Incorrect function.
+E1201 21:18:01.803666     498 repo.go:478] failed to create patch for untracked file worktree-80/: read C:/Users/user/project/worktree-80: Incorrect function.
+E1201 21:18:01.804722     498 repo.go:478] failed to create patch for untracked file worktree-81/: read C:/Users/user/project/worktree-81: Incorrect function.
+E1201 21:18:01.805768     498 repo.go:478] failed to create patch for untracked file worktree-82/: read C:/Users/user/project/worktree-82: Incorrect function.
+E1201 21:18:01.806296     498 repo.go:478] failed to create patch for untracked file worktree-83/: read C:/Users/user/project/worktree-83: Incorrect function.
+E1201 21:18:01.807341     498 repo.go:478] failed to create patch for untracked file worktree-84/: read C:/Users/user/project/worktree-84: Incorrect function.
+E1201 21:18:01.807861     498 repo.go:478] failed to create patch for untracked file worktree-85/: read C:/Users/user/project/worktree-85: Incorrect function.
+E1201 21:18:01.808914     498 repo.go:478] failed to create patch for untracked file worktree-86/: read C:/Users/user/project/worktree-86: Incorrect function.
+E1201 21:18:01.809962     498 repo.go:478] failed to create patch for untracked file worktree-87/: read C:/Users/user/project/worktree-87: Incorrect function.
+E1201 21:18:01.810476     498 repo.go:478] failed to create patch for untracked file worktree-88/: read C:/Users/user/project/worktree-88: Incorrect function.
+E1201 21:18:01.811125     498 repo.go:478] failed to create patch for untracked file worktree-89/: read C:/Users/user/project/worktree-89: Incorrect function.
+E1201 21:18:01.812176     498 repo.go:478] failed to create patch for untracked file worktree-90/: read C:/Users/user/project/worktree-90: Incorrect function.
+E1201 21:18:01.813237     498 repo.go:478] failed to create patch for untracked file worktree-91/: read C:/Users/user/project/worktree-91: Incorrect function.
+E1201 21:18:01.813764     498 repo.go:478] failed to create patch for untracked file worktree-92/: read C:/Users/user/project/worktree-92: Incorrect function.
+E1201 21:18:01.814812     498 repo.go:478] failed to create patch for untracked file worktree-93/: read C:/Users/user/project/worktree-93: Incorrect function.
+E1201 21:18:01.815338     498 repo.go:478] failed to create patch for untracked file worktree-94/: read C:/Users/user/project/worktree-94: Incorrect function.
+E1201 21:18:01.816381     498 repo.go:478] failed to create patch for untracked file worktree-95/: read C:/Users/user/project/worktree-95: Incorrect function.
+E1201 21:18:01.817428     498 repo.go:478] failed to create patch for untracked file worktree-96/: read C:/Users/user/project/worktree-96: Incorrect function.
+E1201 21:18:01.817948     498 repo.go:478] failed to create patch for untracked file worktree-97/: read C:/Users/user/project/worktree-97: Incorrect function.
+E1201 21:18:01.818472     498 repo.go:478] failed to create patch for untracked file worktree-98/: read C:/Users/user/project/worktree-98: Incorrect function.
+E1201 21:18:01.819176     498 repo.go:478] failed to create patch for untracked file worktree-99/: read C:/Users/user/project/worktree-99: Incorrect function.
+E1201 21:18:01.820183     498 repo.go:478] failed to create patch for untracked file worktree-100/: read C:/Users/user/project/worktree-100: Incorrect function.
+E1201 21:18:01.820183     498 repo.go:478] failed to create patch for untracked file worktree-101/: read C:/Users/user/project/worktree-101: Incorrect function.
+E1201 21:18:01.821749     498 repo.go:478] failed to create patch for untracked file worktree-102/: read C:/Users/user/project/worktree-102: Incorrect function.
+E1201 21:18:01.821749     498 repo.go:478] failed to create patch for untracked file worktree-103/: read C:/Users/user/project/worktree-103: Incorrect function.
+E1201 21:18:01.823273     498 repo.go:478] failed to create patch for untracked file worktree-104/: read C:/Users/user/project/worktree-104: Incorrect function.
+E1201 21:18:01.823273     498 repo.go:478] failed to create patch for untracked file worktree-105/: read C:/Users/user/project/worktree-105: Incorrect function.
+E1201 21:18:01.824789     498 repo.go:478] failed to create patch for untracked file worktree-106/: read C:/Users/user/project/worktree-106: Incorrect function.
+E1201 21:18:01.825796     498 repo.go:478] failed to create patch for untracked file worktree-107/: read C:/Users/user/project/worktree-107: Incorrect function.
+E1201 21:18:01.826796     498 repo.go:478] failed to create patch for untracked file worktree-108/: read C:/Users/user/project/worktree-108: Incorrect function.
+E1201 21:18:01.827302     498 repo.go:478] failed to create patch for untracked file worktree-109/: read C:/Users/user/project/worktree-109: Incorrect function.
+E1201 21:18:01.828813     498 repo.go:478] failed to create patch for untracked file worktree-110/: read C:/Users/user/project/worktree-110: Incorrect function.
+E1201 21:18:01.828813     498 repo.go:478] failed to create patch for untracked file worktree-111/: read C:/Users/user/project/worktree-111: Incorrect function.
+E1201 21:18:01.830318     498 repo.go:478] failed to create patch for untracked file worktree-112/: read C:/Users/user/project/worktree-112: Incorrect function.
+E1201 21:18:01.831382     498 repo.go:478] failed to create patch for untracked file worktree-113/: read C:/Users/user/project/worktree-113: Incorrect function.
+E1201 21:18:01.831913     498 repo.go:478] failed to create patch for untracked file worktree-114/: read C:/Users/user/project/worktree-114: Incorrect function.
+E1201 21:18:01.832966     498 repo.go:478] failed to create patch for untracked file worktree-115/: read C:/Users/user/project/worktree-115: Incorrect function.
+E1201 21:18:01.833492     498 repo.go:478] failed to create patch for untracked file worktree-116/: read C:/Users/user/project/worktree-116: Incorrect function.
+E1201 21:18:01.834542     498 repo.go:478] failed to create patch for untracked file worktree-117/: read C:/Users/user/project/worktree-117: Incorrect function.
+E1201 21:18:01.835071     498 repo.go:478] failed to create patch for untracked file worktree-118/: read C:/Users/user/project/worktree-118: Incorrect function.
+E1201 21:18:01.835584     498 repo.go:478] failed to create patch for untracked file worktree-119/: read C:/Users/user/project/worktree-119: Incorrect function.
+E1201 21:18:01.836637     498 repo.go:478] failed to create patch for untracked file worktree-120/: read C:/Users/user/project/worktree-120: Incorrect function.
+E1201 21:18:01.837163     498 repo.go:478] failed to create patch for untracked file worktree-121/: read C:/Users/user/project/worktree-121: Incorrect function.
+E1201 21:18:01.838211     498 repo.go:478] failed to create patch for untracked file worktree-122/: read C:/Users/user/project/worktree-122: Incorrect function.
+E1201 21:18:01.839435     498 repo.go:478] failed to create patch for untracked file worktree-123/: read C:/Users/user/project/worktree-123: Incorrect function.
+I1201 21:19:46.208492    1481 browser.go:268] token refreshed, new expiry=2026-12-02 06:19:45.2084922 +0000 UTC m=+3719.413823501
+I1201 21:21:10.240643       1 manager.go:1013] CLI store manager shutting down
+I1201 21:21:10.242290       1 conversation_manager.go:1220] Stopping conversation stream
+I1201 21:21:10.242290     363 server.go:1337] Stream goroutine exited for 00000000-0000-4000-8000-000000000002, sending completion signal
+E1201 21:21:10.242811    1747 telemetry.go:142] error rI1201 21:21:38.799518       1 manager.go:1013] CLI store manager shutting down
+I1201 21:21:38.800664       1 conversation_manager.go:1220] Stopping conversation stream
+I1201 21:21:38.800664     262 server.go:1337] Stream goroutine exited for 00000000-0000-4000-8000-000000000004, sending completion signal
+E1201 21:21:38.801191    1797 telemetry.go:142] error recording trajectory segment analytics: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:recordTrajectoryAnalytics": context canceled
+I1201 21:21:38.804850    1803 server.go:4935] Language server shutting down
+I1201 21:21:38.805380    1803 server.go:4982] Waiting for migrations to complete to prevent partial migration state...
+E1201 21:21:38.864130     102 file_watcher.go:194] skipping empty or temp file: 
+20:59.670821    1831 server.go:4982] Waiting for migrations to complete to prevent partial migration state...
+E1201 21:20:59.734869     182 file_watcher.go:194] skipping empty or temp file: 

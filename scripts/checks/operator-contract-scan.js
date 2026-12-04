@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { spawnSync } = require("child_process");
+const { hookEntryText } = require("../hooks/lib/hook-entry");
 
 const ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
 const NAME = "operator-contract";
@@ -153,6 +154,11 @@ function telemetrySummary(eventsFile) {
   return summary;
 }
 
+function stopRegistersLint(settings) {
+  const blocks = settings && settings.hooks && Array.isArray(settings.hooks.Stop) ? settings.hooks.Stop : [];
+  return blocks.some((block) => ((block && block.hooks) || []).some((h) => hookEntryText(h).includes("operator-contract-lint.js")));
+}
+
 function main() {
   const asJson = process.argv.includes("--json");
 
@@ -171,12 +177,7 @@ function main() {
 
   const registryEntry = (registry.hooks || []).find((h) => h.id === "operator-contract-lint") || null;
 
-  let settingsHasHook = false;
-  for (const block of settings.hooks && settings.hooks.Stop ? settings.hooks.Stop : []) {
-    for (const h of block.hooks || []) {
-      if (String(h.command || "").includes("operator-contract-lint.js")) settingsHasHook = true;
-    }
-  }
+  const settingsHasHook = stopRegistersLint(settings);
 
   const fixtureRun = spawnSync(process.execPath, ["--test", LINT_TEST], {
     cwd: ROOT,
@@ -209,4 +210,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { evaluate, extractHeaderTableRows, headerTypesFromRows, hashRows, telemetrySummary };
+module.exports = { stopRegistersLint, evaluate, extractHeaderTableRows, headerTypesFromRows, hashRows, telemetrySummary };

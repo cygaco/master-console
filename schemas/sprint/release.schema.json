@@ -56,6 +56,9 @@
       }
     },
     "approval_ref": { "type": ["string", "null"] },
+    "last_check_at": { "type": ["string", "null"] },
+    "last_check_result": { "enum": ["passed", "refused", null] },
+    "last_check_reason": { "type": ["string", "null"] },
     "changelog_path": { "type": ["string", "null"] },
     "release_report_path": { "type": ["string", "null"] },
     "linked_tickets": { "type": "array", "items": { "type": "string" } },

@@ -13,7 +13,7 @@ Non-destructive. Reads only. Never mutates the run dir, the worktree, the branch
 ## Phase 0 — Resolve paths
 
 ```bash
-KARPATHY_BASE=$(node -e "console.log(JSON.parse(require('fs').readFileSync('.claude/paths.json','utf8')).karpathyRuns)")
+KARPATHY_BASE=$(node scripts/paths/get.js karpathyRuns)
 RUN_ID="${ARGUMENTS:-$(ls -t $KARPATHY_BASE | grep -v '^_' | grep -v README | head -1)}"
 RUN_DIR="$KARPATHY_BASE/$RUN_ID"
 ```

@@ -52,7 +52,7 @@ Spawn an Explore agent. Focus: **can agents build from these docs without contra
 - **I2 Foundation files exist** — every path in `fileOwnership.foundation` exists on disk
 - **I3 Agent store schema** — if `store.json` exists, required fields present: `features`, `tasks`, `bugDataset`, `heartbeat`, `circuitBreaker`, `compliance`
 - **I4 Agent file references** — every file path named inside an agent's `.md` exists (critical for Beta reading judgement-model, lexicon, etc.)
-- **I5 Hook registrations** — every hook in `settings.json` has a matching script in `paths.hooks`
+- **I5 Hook registrations** — every hook in `settings.json` has a matching script in `paths.hooks`. A hook's script path is in the entry's `args` (exec form: `command` is `node`) or, in older entries, inside `command`.
 - **I6 Orphan hooks** — every script in `paths.hooks` is referenced in `settings.json` OR is a lib/helper
 - **I7 Mode protocols present** — adhoc and oneshot protocols reference agents that exist in their respective dirs
 - **I8 Compliance CLI** — `store.compliance.command` and `store.compliance.fallback` both resolvable (or missing, with fallback documented)

@@ -5,7 +5,7 @@ description: Initiate a oneshot build — launch Delta as standalone orchestrato
 
 # /mode:oneshot — Oneshot Mode
 
-Initiate a oneshot build. Delta (δ) takes over as the standalone orchestrator. This is NOT a team mode — Delta IS the session and manages the entire build autonomously.
+Oneshot mode is for rebuilding a product that already has written specs; it is not for a new project (try sprint mode for that). Initiate a oneshot build. Delta (δ) takes over as the standalone orchestrator. This is NOT a team mode — Delta IS the session and manages the entire build autonomously.
 
 ## When to use
 
@@ -36,11 +36,21 @@ never auto-start a skeleton run from memory or a handoff alone. (The
 
 ## Procedure
 
+### Step 0: Is there something to rebuild?
+
+Before anything else, and before taking the build lock, run:
+
+```bash
+node scripts/hooks/lib/oneshot-store.js --check
+```
+
+If it exits 2 it prints "Oneshot rebuilds a product from its written specs, and this project has no oneshot build set up yet. To start a new project, use /mode:sprint." Say that line to the person and stop: do not run `mode-set`, do not enter the mode (nothing is locked, so there is nothing to leave).
+
 ### Step 1: Pre-flight checks
 
 Before launching, verify:
 
-1. **Store exists:** `.claude/agents/president/_system/oneshot/store.json` — if not, warn that a fresh store is needed
+1. **Store exists:** `.claude/agents/president/_system/oneshot/store.json` — Step 0 already checked it; the build store (`store.json`) is created by `/oneshot:preflight --setup-only`
 2. **Protocol exists:** `.claude/agents/president/_system/oneshot/protocol.md`
 3. **Phase graph exists:** `.claude/manifest.json` has `build.phases` and `build.features` populated (this is the canonical phase graph; there is no separate task-manifest file)
 4. **Skeleton stubs exist:** for each feature in `store.features`, confirm the files listed in `features[<name>].files` exist and are skeleton stubs (check against `store.knownStubs`)
@@ -92,18 +102,15 @@ When complete or halted, output the DELTA_RESULT as defined in delta.md.
 
 ### Step 5 (only when `--turbo` is passed, before handing off to Delta): Apply turbo authorization
 
-If the operator passed `--turbo` on `/mode:oneshot`, invoke `scripts/turbo/apply.js` BEFORE handing off to Delta. The longer TTL (4h) is intentional — it matches a typical Delta run. Operator-supplied `--scope` / `--ttl` / `--reason` override the defaults below on every overlapping field.
+If the operator passed `--turbo` on `/mode:oneshot`, do not run `scripts/turbo/apply.js` yourself: the speed profile is the person's own line. Before handing off to Delta, give the person this line to type. The longer TTL (4h) is intentional — it matches a typical Delta run. Operator-supplied `--scope` / `--ttl` / `--reason` override the defaults below on every overlapping field.
 
-```bash
-node scripts/turbo/apply.js \
-  --scope manifest-edit,write-jsonl,node-e-fs,worktree-ops \
-  --ttl 4h \
-  --reason "entered via /mode:oneshot --turbo (Delta run authorization)"
+```
+/session:turbo --scope manifest-edit,write-jsonl,node-e-fs,worktree-ops --ttl 4h --reason "entered via /mode:oneshot --turbo (Delta run authorization)"
 ```
 
 If the operator passed their own `--scope`/`--ttl`/`--reason`, use those values instead. The authorization is independent of Delta's lifecycle — Delta does NOT auto-extend or auto-clear it.
 
 ## Recovery
 
-- If `mode-set` succeeded but `turbo apply` failed: mode is active without turbo. Re-run `/turbo` manually with the same args (or different ones) BEFORE Delta hands off, or accept the keyboard cadence for Delta's run.
-- If turbo was already active when you ran `/mode:oneshot --turbo`: `scripts/turbo/apply.js` overwrites the prior scope/TTL with the new one (no merge). Run `/turbo --status` first if you need to preserve what's already there.
+- If the person's `/session:turbo` line failed: the mode is active without turbo; they type that line again (same or different arguments) before Delta hands off, or accept the keyboard cadence for Delta's run.
+- If turbo was already active when `/mode:oneshot --turbo` was given: the person's new `/session:turbo` line replaces the earlier scope and time; they type it again to change them.

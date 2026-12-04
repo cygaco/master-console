@@ -1,5 +1,5 @@
 ---
-description: Update or refresh the model table: find the latest models each lab serves, swap one in, undo. For "are we on the latest models", "any new models out", "refresh the model list", "swap us to the newest Gemini", "check for newer models and switch"; a question only runs find, swaps nothing.
+description: Update or refresh the model table: find the latest models each lab serves, swap one in, undo. For "are we on the latest models", "any new models out", "refresh the model list", "swap us to the newest Gemini", "check for newer models and switch"; a question only runs find, swaps nothing. Also adds or retires a catalog model.
 user-invocable: true
 namespace: models
 reads: [scripts/dispatch/catalog.js, scripts/dispatch/catalog-models.json, .claude/agents/_org/presets, .claude/agents/_org/role-registry.json, .claude/agents/_org/panel-lane-manifest.json]
@@ -8,7 +8,7 @@ writes: [scripts/dispatch/catalog-models.json, .claude/agents/_org/presets, .cla
 
 # /models:swap — find, swap, undo
 
-One command, `scripts/models/models.js`, three verbs.
+One command, `scripts/models/models.js`: find, swap, undo, and catalog for editing the model list.
 
 **When to use it:** a lab serves a newer model, or retires one, and you want every place that
 names the old model to move to the new one without hand-editing JSON.
@@ -55,7 +55,35 @@ node scripts/models/models.js swap gemini-4-argon-high gemini-4-carbon-high
 - Flags: `--dry-run` (print the plan, write nothing), `--no-ping` (skip the live check),
   `--no-regen` (skip manifest regeneration). Any other flag is refused (exit 2) before anything runs.
 
-## undo — put the last swap back
+## catalog — add, retire, or move a lab's default
+
+```
+node scripts/models/models.js catalog add <provider> <model-id> [--display <name>] [--api-id <id>]
+     [--context <tokens>] [--max-output <tokens>] [--input-price <usd/Mtok>]
+     [--output-price <usd/Mtok>] [--effort <a,b,c>] [--apply]
+node scripts/models/models.js catalog retire <provider> <model-id> [--apply]
+node scripts/models/models.js catalog default <provider> <model-id> [--apply]
+```
+
+- Each one only prints its plan until you add `--apply`. Never edit the catalog source by hand: the
+  command writes `scripts/dispatch/catalog-models.json` and changes only the entry it edits.
+- `add`: take prices, context size and effort levels from the lab's own pages or the saved copies in
+  `runtime/models-research`; leave out what you do not know. Antigravity needs `--display`, the exact
+  name `agy --model` accepts. `--api-id` is the lab's API id when it differs from the model id.
+- `retire` (a shut-down model): it refuses while a preset, a role pin, a role spec's frontmatter, the
+  project manifest, the fallback or sprint routing policy, or the lab's default still names the model,
+  and prints where. Run `swap <old> <new>` first, then change by hand the places it marks as ones swap
+  does not edit. It does not search script source, so search the scripts for the id too.
+- `default`: the model must already be in the catalog. Changing a default is a judgment call, so get a
+  judge ruling first (step 2 above). Only the catalog's default moves; role pins and the other
+  `default_model` settings stay where they are.
+- To clear a shut-down model that the deep audit (`/models:check`) reports: add the replacement if the
+  catalog lacks it, `swap`, move the default if it was the default, then `retire`. Run
+  `node scripts/models/check.js` again to confirm.
+- `undo` puts a catalog edit back too. Use the id the edit prints, with `--no-regen` (a catalog edit
+  regenerates nothing).
+
+## undo — put the last swap or catalog edit back
 
 ```
 node scripts/models/models.js undo [<backup-id>] [--no-regen]
@@ -63,4 +91,4 @@ node scripts/models/models.js undo [<backup-id>] [--no-regen]
 
 `--no-regen` skips manifest regeneration after the restore.
 
-Restores the files from the latest swap that took effect (or `undo <backup-id>`) and re-syncs the role specs. A swap that rolled itself back is skipped. Before restoring, it saves what is there now and prints that snapshot id, so edits made after the swap are not lost.
+Restores the files from the latest swap or catalog edit that took effect (or `undo <backup-id>`) and re-syncs the role specs. A swap that rolled itself back is skipped. Before restoring, it saves what is there now and prints that snapshot id, so edits made after the swap are not lost.

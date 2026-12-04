@@ -173,6 +173,26 @@ function getEventContractPrefix() {
   return EVENT_CONTRACT_PREFIX_DEFAULT;
 }
 
+function getJournalSetting() {
+  let value = null;
+  try {
+    value = loadConfig().mc && loadConfig().mc.journal;
+  } catch {
+    value = null;
+  }
+  return typeof value === "string" && value.trim().toLowerCase() === "off" ? "off" : "on";
+}
+
+function getSessionClipboard() {
+  let value = null;
+  try {
+    value = loadConfig().mc && loadConfig().mc.sessionClipboard;
+  } catch {
+    value = null;
+  }
+  return value !== false;
+}
+
 function clearCache() {
   _cache = null;
 }
@@ -200,5 +220,7 @@ module.exports = {
   OPERATOR_CONTRACT_STRICTNESS,
   getEventContractPrefix,
   EVENT_CONTRACT_PREFIX_DEFAULT,
+  getJournalSetting,
+  getSessionClipboard,
   clearCache,
 };

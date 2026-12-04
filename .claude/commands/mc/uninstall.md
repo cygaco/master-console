@@ -16,11 +16,11 @@ Clean, full, reversible removal. Use when you want to start fresh, when MC is mi
 - `AGENTS.md` (if MC created it)
 - The `# >>> MC runtime >>>` managed block in `.gitignore`
 - MC-specific entries in `.claude/settings.json` (permissions, hooks, env vars)
-- Optionally: the `../MC/` clone (with `--remove-clone`)
+- Optionally: the `../master-console/` clone (or an older `../MC/` or `../mc/` clone, whichever exists) (with `--remove-clone`)
 
 ## What it restores
 
-From `.mc-backup/<latest-timestamp>/`:
+From `.mc-backup/`, each file from the OLDEST backup folder that holds it (the first install's, marked `"pre_install": true` in its `BACKUP_MANIFEST.json`), never from a later re-run's backup:
 - `CLAUDE.md` → restored to pre-install content
 - `.gitignore` → restored (without the managed block)
 - `scripts/hooks/` → restored if the user had one before install
@@ -65,14 +65,14 @@ This will:
   ✗ Strip the managed block from .gitignore
   ✗ Remove MC entries from .claude/settings.json
 
-This will restore from .mc-backup/<timestamp>/:
+This will restore from the oldest .mc-backup/<timestamp>/ that holds each file:
   ✓ CLAUDE.md  → original content
   ✓ .gitignore → original content
   ✓ <other backed-up files>
 
 Your source code, package.json, and git history are untouched.
 
-With --remove-clone, ../MC/ will also be deleted (git history stays on GitHub).
+With --remove-clone, ../master-console/ will also be deleted (git history stays on GitHub).
 
 Type "yes" to proceed, anything else to cancel.
 ```
@@ -102,14 +102,14 @@ If yes, copy `paths.learningsFile`, `paths.tracesFile`, `paths.eventsFile`, and 
 
 In this exact order (least-destructive first):
 
-1. Restore `CLAUDE.md` from backup (overwrite the current one)
-2. Restore `.gitignore` from backup (or strip managed block if no backup)
+1. Restore `CLAUDE.md` from the oldest backup that holds it (overwrite the current one)
+2. Restore `.gitignore` from the oldest backup that holds it (or strip managed block if no backup)
 3. **If `.claude/framework-installed.json` exists** — walk `installed_files` and `generated_files`, delete each one. This is the exhaustive path; it removes exactly what the installer placed, no more, no less.
 4. **If no snapshot exists** (older install) — fall back to the pre-snapshot procedure:
    - Delete `.claude/` directory recursively
    - Delete `scripts/hooks/` (restore from backup if a pre-install version existed)
    - Delete MC-owned top-level scripts: `dispatch-agent.js`, `mc-setup.js`, `path-lint.js`, `generate-maps.js`, `generate-framework-manifest.js`, `tools/`
-   - Delete `AGENTS.md` (restore from backup if user had their own)
+   - Delete `AGENTS.md` (restore from the oldest backup that holds it, if the user had their own)
 5. After file deletion, clean up empty parent dirs left behind (e.g. if `.claude/project/` only contained MC assets, `rmdir` it).
 
 ### Step 5 — Strip settings.json
@@ -126,12 +126,13 @@ Since `.claude/` is deleted in Step 4, settings.json usually goes with it. This 
 If `--remove-clone` flag set OR `--interactive` and user confirms:
 ```bash
 # Move first (safer than rm), user can recover if they change their mind
-mv ../MC ../MC.uninstalled-<timestamp>
+# Whichever of ../master-console, ../MC or ../mc exists (first match):
+mv ../<clone-folder> ../<clone-folder>.uninstalled-<timestamp>
 ```
 
-Then: "Moved `../MC` to `../MC.uninstalled-<timestamp>`. Delete it manually when ready: `rm -rf ../MC.uninstalled-*`."
+Then: "Moved `../<clone-folder>` to `../<clone-folder>.uninstalled-<timestamp>`. Delete it manually when ready: `rm -rf ../<clone-folder>.uninstalled-*`."
 
-If no flag: leave `../MC/` alone. Explain: "Your `../MC/` clone is untouched. You can reuse it for `/mc:setup` in another project, or delete it manually."
+If no flag: leave the clone folder alone. Explain: "Your `../<clone-folder>/` clone is untouched. You can reuse it to install in another project, or delete it manually."
 
 ### Step 7 — Confirm completion
 
@@ -154,8 +155,8 @@ Removed:
 Backup preserved at: .mc-backup/<timestamp>/
   Safe to delete once you're confident you don't want to reinstall.
 
-If you want to REINSTALL: run `/mc:setup` again.
-If you want to reinstall in ANOTHER project: your ../MC/ clone <is still here | has been moved to ../MC.uninstalled-*>.
+If you want to REINSTALL: run the installer again (`node ../master-console/scripts/mc-setup.js .`).
+If you want to reinstall in ANOTHER project: your ../master-console/ clone <is still here | has been moved to ../master-console.uninstalled-*>.
 
 Your project is back to its pre-MC state.
 ```
@@ -174,7 +175,7 @@ If yes, stage all changed files and commit with that message.
 
 ## Flags
 
-- `--remove-clone` — also delete `../MC/` (moves to `../MC.uninstalled-<ts>`)
+- `--remove-clone` — also delete `../master-console/` (moves to `../master-console.uninstalled-<ts>`)
 - `--keep-backup` — don't delete `.mc-backup/` (default behavior anyway; this is explicit)
 - `--export-memory` — copy learnings/traces/events to backup before deleting
 - `--yes` — skip interactive confirmations (dangerous — use only in scripts)

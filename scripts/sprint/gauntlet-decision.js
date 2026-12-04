@@ -58,7 +58,7 @@ function resolveGauntletDecision(sprintId, composition, opts = {}) {
     const defaultBranch = opts.defaultBranch || "main";
     composition = composition || {};
 
-    const fail = (halt_reason, error) => ({ decision: null, halt_reason, error });
+    const fail = (halt_reason, error, next_step) => ({ decision: null, halt_reason, error, ...(next_step ? { next_step } : {}) });
 
     let headMsg;
     try {
@@ -79,6 +79,7 @@ function resolveGauntletDecision(sprintId, composition, opts = {}) {
         return fail(
           "change_trailer_invalid",
           `change_trailer_invalid: HEAD commit carries an invalid change-classification trailer (cannot reconcile against the ticket's ${JSON.stringify(ticketTrailer)}): ${hv.errors.join("; ")}`,
+          changeTrailer.invalidTrailerNextStep(hv.errors, ticketTrailer),
         );
       }
       if (!headTrailerPresent) {
@@ -95,11 +96,18 @@ function resolveGauntletDecision(sprintId, composition, opts = {}) {
           headForSprintCheck = null;
         }
         const sprint = changeTrailer.activeSprintAtRef(root, { base: baseForSprintCheck, head: headForSprintCheck });
-        if (!sprint.ok) return fail("sprint_registry_unreadable", `sprint_registry_unreadable: ${sprint.reason}`);
+        if (!sprint.ok) {
+          return fail(
+            "change_trailer_missing",
+            `change_trailer_missing: HEAD commit carries no change-classification trailer, and the active-sprint registry could not be read to excuse it (${sprint.reason})`,
+            changeTrailer.missingTrailerNextStep(ticketTrailer),
+          );
+        }
         if (sprint.active) {
           return fail(
             "change_trailer_missing",
             `change_trailer_missing: HEAD commit carries no change-classification trailer while sprint ${sprint.id} is active — the ticket's own classification (${JSON.stringify(ticketTrailer)}) may only widen an existing HEAD trailer, never substitute for a missing one`,
+            changeTrailer.missingTrailerNextStep(ticketTrailer),
           );
         }
       }
@@ -109,6 +117,7 @@ function resolveGauntletDecision(sprintId, composition, opts = {}) {
           return fail(
             "change_trailer_downgraded",
             `change-trailer downgrade blocked: ticket declared ${JSON.stringify(ticketTrailer)}, HEAD commit trailer is lower (${cmp.downgrades.join(", ")})`,
+            changeTrailer.downgradedTrailerNextStep(cmp.downgrades, ticketTrailer),
           );
         }
         Object.assign(ticketTrailer, changeTrailer.widenClassification(ticketTrailer, hv.value));
@@ -117,7 +126,11 @@ function resolveGauntletDecision(sprintId, composition, opts = {}) {
     } else {
       const v = changeTrailer.validate(headMsg);
       if (!v.ok) {
-        return fail(headTrailerPresent ? "change_trailer_invalid" : "change_trailer_missing", `no ticket classification and HEAD trailer invalid: ${v.errors.join("; ")}`);
+        return fail(
+          headTrailerPresent ? "change_trailer_invalid" : "change_trailer_missing",
+          `no ticket classification and HEAD trailer invalid: ${v.errors.join("; ")}`,
+          headTrailerPresent ? changeTrailer.invalidTrailerNextStep(v.errors) : changeTrailer.missingTrailerNextStep(),
+        );
       }
       trailer = { ...v.value, source: "commit" };
     }

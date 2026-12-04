@@ -921,6 +921,8 @@ Builders get: PRD, STORIES.md, FLOW_SPEC.md, COPY.md, INPUTS.md (if exists), DAT
 | Auditor       | Everything (full picture)                                            | Nothing excluded                                     |
 | Fix Agent  | Unified fix brief, feature spec, file scope                          | Golden fixtures, other features' code                |
 
+Every reviewer also receives the `REVIEW INPUTS` block: a diff file, a test result file (the conductor's own runs: command, exit code, tail of output) and a repo facts file. The reviewer specs list no shell; the conductor (the agent or script that dispatches them) runs the commands first. A command-line lab route gets the files' contents inline.
+
 ### Holdout Set
 
 Golden fixtures in `_requirements/_shared/canonical-fixtures/` are **invisible to builders during development**. The reviewer loads them at eval time. This prevents builders from optimizing for tests instead of specs. Builders should implement features based on the spec, not reverse-engineer expected outputs from fixture files.

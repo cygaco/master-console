@@ -3,6 +3,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { hookEntryText } = require("../hooks/lib/hook-entry");
 
 const ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
 const NAME = "hook-registration-parity";
@@ -20,7 +21,7 @@ function evaluate({ registryHooks, defaultsHooks }) {
       const event = reg.event;
       const blocks = (defaultsHooks && defaultsHooks[event]) || [];
       const present = blocks.some((b) =>
-        (b.hooks || []).some((x) => String(x.command || "").includes(basename)),
+        (b.hooks || []).some((x) => hookEntryText(x).includes(basename)),
       );
       if (!present) {
         findings.push({

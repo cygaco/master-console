@@ -1,6 +1,20 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
+const { spawnSync } = require("child_process");
+const { refuseArg } = require("../hooks/lib/project-path");
+
+for (let i = 2; i < process.argv.length; i++) {
+  const flag = process.argv[i];
+  const value = process.argv[i + 1];
+  if (flag !== "--id" || value === undefined) continue;
+  const refusal = refuseArg(value, { kind: "name", flag });
+  if (refusal) {
+    process.stderr.write(refusal + "\n");
+    process.exit(2);
+  }
+}
+
 const SPRINT = require("./paths");
 const { readYamlMaybe, writeYaml, readText, render } = require("./fs");
 
@@ -16,14 +30,8 @@ if (!id || !title) {
   process.exit(2);
 }
 
-const repo = path.resolve(__dirname, "..", "..");
-const regPath = path.join(
-  repo,
-  ".claude",
-  "project",
-  "sprint",
-  "active-sprints.yaml",
-);
+const repo = SPRINT.PROJECT;
+const regPath = SPRINT.activeRegistry;
 const now = new Date().toISOString();
 const reg = readYamlMaybe(regPath) || {
   schema: "mc/sprint/active-sprints/v1",
@@ -53,6 +61,13 @@ reg.sprints.push({
 reg.primary = id;
 reg.updated_at = now;
 
+const head = spawnSync("git", ["-C", repo, "rev-parse", "--verify", "HEAD"], {
+  encoding: "utf8",
+  stdio: ["ignore", "pipe", "ignore"],
+  windowsHide: true,
+});
+const baseCommit = head.status === 0 ? head.stdout.trim() || null : null;
+
 writeYaml(regPath, reg);
 fs.mkdirSync(path.join(repo, pointer), { recursive: true });
 
@@ -73,10 +88,15 @@ for (const t of [
   const outPath = path.join(sprintDir, t.out);
   if (fs.existsSync(outPath)) continue;
   const tmplText = readText(path.join(tmplDir, t.tmpl));
+  const extra = t.out === "current.yaml" ? { base_commit: baseCommit } : {};
   if (tmplText !== null) {
-    fs.writeFileSync(outPath, render(tmplText, renderData), "utf8");
+    const tail = Object.entries(extra)
+      .map(([k, v]) => `${k}: ${JSON.stringify(v)}\n`)
+      .join("");
+    const body = render(tmplText, renderData);
+    fs.writeFileSync(outPath, tail ? `${body.replace(/\n*$/, "\n")}${tail}` : body, "utf8");
   } else {
-    writeYaml(outPath, t.fallback(id, title, now));
+    writeYaml(outPath, { ...t.fallback(id, title, now), ...extra });
   }
 }
 process.stdout.write(`tracker: current.yaml + progress.yaml ready for ${id}\n`);

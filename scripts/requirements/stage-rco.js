@@ -2,7 +2,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { execSync } = require("child_process");
+const { execTool } = require("../hooks/lib/tool-path");
 const { STAGED_FILE } = require("./config");
 const {
   resolveImpactFromFiles,
@@ -12,7 +12,7 @@ const { classify, recommend } = require("./classify-drift");
 
 function gitHead() {
   try {
-    return execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
+    return execTool("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   } catch {
     return null;
   }

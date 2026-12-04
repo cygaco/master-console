@@ -268,20 +268,21 @@ test("review-fallback: claude-pinned reviewer ('backend-reviewer') via --review-
   assert(comps.length === 0, `no completion record should be written for a refused lane, got ${comps.length}`);
 });
 
-test("review-fallback: gauntlet-verify sees the record → status 'fell-back' (not 'no-record')", () => {
+test("review-fallback: gauntlet-verify sees the record (never 'no-record'); a security role does not count it on its own", () => {
   const ledger = path.join(scratch, "l11");
   const comps = completionsOnly(readLedger(ledger, "dispatch-completions.jsonl"));
   const rec = comps[0];
-  const v = verifyGauntlet({
-    roles: [XP_REVIEWER],
-    completionsFile: path.join(ledger, "dispatch-completions.jsonl"),
-    since: rec.started_at,
-  });
-  assert(v.ok === true, `gauntlet-verify should pass (fell-back counts as ran): ${JSON.stringify(v.roles)}`);
-  assert(
-    v.roles[0].status === "fell-back",
-    `expected status 'fell-back', got '${v.roles[0].status}' (the record has fallback:true so gauntlet recognises it as a fallback run, not a silent gap)`,
-  );
+  const args = { roles: [XP_REVIEWER], completionsFile: path.join(ledger, "dispatch-completions.jsonl"), since: rec.started_at };
+  const failsClosed = _loadRegistry().roles[XP_REVIEWER].fails_closed_on_diversity_loss === true;
+  const v = verifyGauntlet(args);
+  if (failsClosed) {
+    assert(v.ok === false, `a fell-back record of ${XP_REVIEWER} must not pass on its own: ${JSON.stringify(v.roles)}`);
+    assert(v.roles[0].status === "fell-back-refused", `expected 'fell-back-refused', got '${v.roles[0].status}'`);
+    assert(/labelled Claude-only result/.test(v.roles[0].reason), v.roles[0].reason);
+  }
+  const plain = verifyGauntlet({ ...args, diversityFailClosedRoles: [] });
+  assert(plain.ok === true, `fell-back counts as ran for such a role: ${JSON.stringify(plain.roles)}`);
+  assert(plain.roles[0].status === "fell-back", `expected status 'fell-back', got '${plain.roles[0].status}'`);
 });
 
 test("review-fallback: coverage-gate FLAGS claude record as cross_provider_required debt (no silent green)", () => {
@@ -350,6 +351,33 @@ test("dispatching a President ALIAS ('alex_alpha') via dispatch-claude is refuse
   assert(/REFUSED|President-identity/i.test(res.stderr || ""), "expected a CORE-1 President-identity refusal");
   assert(readLedger(ledger, "dispatch-completions.jsonl").length === 0, "no record for a refused alias dispatch");
 });
+
+for (const [role, word] of [["backend-reviewer", "pass"], ["qa-reviewer", "fail"], ["frontend-reviewer", "pass"]]) {
+  test(`review-fallback: ${role} whose final block says ${word} records ${word}`, () => {
+    const mcEnv = require("../hooks/lib/mc-env");
+    const run = "g-" + "c".repeat(32);
+    const ledger = path.join(scratch, `l18-${role}`);
+    const snap = mcEnv.snapshotEnv("ATTEST_SECRET_FILE", "GAUNTLET_RUN_ID", "DISPATCH_CONTRACT_ENFORCE");
+    try {
+      mcEnv.setEnv("ATTEST_SECRET_FILE", path.join(scratch, "attest-secret"));
+      mcEnv.setEnv("GAUNTLET_RUN_ID", run);
+      mcEnv.setEnv("DISPATCH_CONTRACT_ENFORCE", "report");
+      const rvPath = JSON.stringify(path.join(__dirname, "reader-verdict.js"));
+      const fake = path.join(scratch, `fake-${role}.js`);
+      fs.writeFileSync(fake, `const rv = require(${rvPath});`
+        + `const block = JSON.stringify({ verdict: "${word}", nonce: rv.readerNonce("${run}", "${role}") });`
+        + "const fence = String.fromCharCode(96).repeat(3);"
+        + "process.stdout.write([fence + 'json', block, fence].join(String.fromCharCode(10)));");
+      const res = runWrapper({ fake, ledgerDir: ledger, role, iso: "none", extraArgs: ["--review-fallback"] });
+      assert(res.status === 0, `expected exit 0, got ${res.status}: ${(res.stderr || "").slice(0, 400)}`);
+      const comps = completionsOnly(readLedger(ledger, "dispatch-completions.jsonl"));
+      assert(comps.length === 1, `expected one record, got ${comps.length}`);
+      assert(comps[0].verdict === word, `expected verdict ${word}, got ${JSON.stringify(comps[0].verdict)} (${comps[0].verdict_reason})`);
+    } finally {
+      mcEnv.restoreEnv(snap);
+    }
+  });
+}
 
 console.log(`\ndispatch-claude.test.js — ${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

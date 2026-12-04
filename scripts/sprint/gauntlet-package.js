@@ -381,8 +381,11 @@ function stageRecordGaps(decision, records = {}, opts = {}) {
       }
       const missing = roles.filter((r) => !(statusOf(r) && statusOf(r).satisfied === true));
       if (missing.length) {
-        gaps.push({ ...label, why: `no completion record for ${missing.map((r) => `${r} (${(statusOf(r) && statusOf(r).status) || "no-record"})`).join(", ")}` });
-      } else satisfied.push({ ...label, by: `completion records: ${roles.join(", ")}` });
+        gaps.push({ ...label, why: `no completion record for ${missing.map((r) => `${r} (${(statusOf(r) && statusOf(r).status) || "no-record"})${statusOf(r) && statusOf(r).reason ? ` — ${statusOf(r).reason}` : ""}`).join(", ")}` });
+      } else {
+        const labelled = roles.map((r) => [r, statusOf(r) && statusOf(r).label]).filter(([, l]) => typeof l === "string" && l);
+        satisfied.push({ ...label, by: `completion records: ${roles.join(", ")}${labelled.map(([r, l]) => ` — ${r}: ${l}`).join("")}` });
+      }
       continue;
     }
     if (s.kind === "tests" || s.kind === "mechanical") {
@@ -412,6 +415,20 @@ function fileEvidence(stage, rec, baseDir) {
   return { ok: true, by: `evidence ${p} (exit 0, ${buf.length} bytes, sha256 ${sha})` };
 }
 
+function resolveCloseHead(head, root) {
+  const h = typeof head === "string" ? head.trim() : "";
+  if (!h) return null;
+  if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(h)) return h.toLowerCase();
+  if (h.startsWith("-") || /[\s\0]/.test(h)) return null;
+  try {
+    const r = require("child_process").spawnSync("git", ["rev-parse", "--verify", "--quiet", `${h}^{commit}`], { cwd: root || DEFAULT_ROOT, encoding: "utf8", timeout: 15000 });
+    const out = r && r.status === 0 ? String(r.stdout || "").trim().toLowerCase() : "";
+    return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(out) ? out : null;
+  } catch {
+    return null;
+  }
+}
+
 function closeStageRecords(prior, opts = {}, deps = {}) {
   let fileRecs = {};
   let baseDir = process.cwd();
@@ -430,8 +447,9 @@ function closeStageRecords(prior, opts = {}, deps = {}) {
   let verify = null;
   if (roles.length) {
     const verifyFn = deps.verifyGauntlet || require("../dispatch/gauntlet-verify").verifyGauntlet;
-    verify = verifyFn({ runId: opts.sprint, sprintId: opts.sprint, roles, since: prior.ts, until: new Date().toISOString(), requireSignature: true });
-    for (const r of (verify && Array.isArray(verify.roles) ? verify.roles : [])) if (r && r.role) roleStatus[r.role] = { satisfied: r.satisfied === true, status: r.status };
+    const securityHead = (deps.resolveHead || resolveCloseHead)(opts.reviewHead || (prior.data && prior.data.head) || null, opts.root);
+    verify = verifyFn({ runId: opts.sprint, sprintId: opts.sprint, roles, since: prior.ts, until: new Date().toISOString(), requireSignature: true, securityHead });
+    for (const r of (verify && Array.isArray(verify.roles) ? verify.roles : [])) if (r && r.role) roleStatus[r.role] = { satisfied: r.satisfied === true, status: r.status, ...(typeof r.label === "string" && r.label ? { label: r.label } : {}), ...(typeof r.reason === "string" && r.reason ? { reason: r.reason } : {}) };
   }
   return { ...stageRecordGaps(decision, { stages: fileRecs, roles: roleStatus }, { baseDir }), verify };
 }
@@ -541,7 +559,16 @@ function assembleInput(opts) {
   const goldenPaths = loadGoldenPaths(root);
   const composition = opts.composition || { unit_types: [], max_risk: "", domains: [] };
 
-  const focused = touchpoint.focusedSet({ base: opts.base, head: opts.head, cwd: root, linkedTests: opts.linkedTests });
+  let focused = touchpoint.focusedSet({ base: opts.base, head: opts.head, cwd: root, linkedTests: opts.linkedTests });
+  const installScope = require("../checks/run-tests").installScope(root, opts.base);
+  const keepTest = (t) => !require("../checks/run-tests").isLeftOut(installScope, t);
+  if (installScope) {
+    const rt = require("../checks/run-tests");
+    const required = rt.installRequiredTests(installScope, rt.discoverTestFiles(root));
+    const declared = [...new Set([...(focused.tests || []).filter(keepTest), ...required])].sort();
+    if (!declared.some((t) => !installScope.set.has(t))) declared.push("test/no-product-tests.test.js");
+    focused = { ...focused, tests: declared };
+  }
 
   const closureDepth = opts.depth === undefined ? 1 : opts.depth;
   let mapStale = false;
@@ -558,6 +585,7 @@ function assembleInput(opts) {
     : touchpoint.touchpointClosure(focused.files, { depth: 2, root });
   graph = touchpoint.widenForDynamicHints(graph, { root });
   graph.map_stale = mapStale;
+  if (installScope && Array.isArray(graph.tests)) graph.tests = graph.tests.filter(keepTest);
 
   const graphIntegrity = checkGraphIntegrity({ focusedFiles: focused.files, loaded, built, head: opts.head });
   graph.graph_integrity = graphIntegrity;
@@ -762,7 +790,7 @@ function headBinding(priorHead, reviewHead) {
   return { head: reviewHead || null, mismatch, bound: Boolean(a) && Boolean(b) && !mismatch };
 }
 
-function runClose(opts) {
+function runClose(opts, deps = {}) {
   if (!opts.sprint) usage("--sprint is required");
   for (const [flag, v] of [["--actual-ms", opts.actualMs], ["--actual-dispatches", opts.actualDispatches]]) {
     if (!Number.isInteger(v) || v < 0) usage(`${flag} is required and must be a non-negative integer (got ${JSON.stringify(v === undefined ? null : v)})`);
@@ -791,7 +819,7 @@ function runClose(opts) {
   }
   let stageCheck;
   try {
-    stageCheck = closeStageRecords(prior, opts);
+    stageCheck = closeStageRecords(prior, opts, deps);
   } catch (e) {
     process.stderr.write(`gauntlet-package: close REFUSED for sprint ${opts.sprint} — stage records unreadable: ${e.message}\n`);
     return 1;
@@ -847,6 +875,7 @@ function runClose(opts) {
     actual,
     exceeded,
     stage_records: stageCheck.satisfied,
+    labels: stageCheck.verify && Array.isArray(stageCheck.verify.labels) ? stageCheck.verify.labels : [],
     skipped_stages: stageCheck.satisfied.filter((s) => s.skipped).map((s) => ({ stage: s.stage, name: s.name, kind: s.kind, reason: s.by, ...(s.operator_ack ? { operator_ack: s.operator_ack } : {}) })),
     exceeded_by: exceeded
       ? { wall_ms: Math.max(0, actual.wall_ms - (budget.wall_ms || 0)), dispatches: Math.max(0, actual.dispatches - (budget.dispatches || 0)) }

@@ -1,5 +1,5 @@
 ---
-description: Wrap up this session and tee up the next one — by default the fast wrap (TRACKER.md must validate → write a fresh handoff → land the work to main → start a fresh branch → tear down teams), a recoverable, zero-loss state in the fewest steps. The learning chain (learn/mine/sleep → integrate learnings and Beta recommendations, then the debt sweep) runs only when asked for with --full.
+description: Wrap up this session and tee up the next one (--fast, the quick wrap, is the default; --full adds the learning steps) — by default the fast wrap (TRACKER.md must validate → write a fresh handoff → land the work to main → start a fresh branch → tear down teams), a recoverable, zero-loss state in the fewest steps. The learning chain (learn/mine/sleep → integrate learnings and Beta recommendations, then the debt sweep) runs only when asked for with --full.
 ---
 
 # /session:end — Session Wrap-Up
@@ -10,9 +10,10 @@ This is an **orchestration skill** — it chains existing skills in dependency o
 
 ## Input
 
-`/session:end [--full] [--quick] [--no-push] [--keep-teams] [--branch <name>]`
+`/session:end [--fast] [--full] [--quick] [--no-push] [--keep-teams] [--branch <name>]`
 
-- **Default (no flag): the fast wrap** — a recoverable, zero-progress-loss state in the fewest steps. Runs only the recoverability core: Phase 5 (TRACKER green — light reconcile, full re-narration may defer to the DUMP), Phase 6 (DUMP handoff — the load-bearing artifact), Phase 7 (commit all working state so nothing is lost — run records under `runtime/` stay local; land/merge only if clean — see Fast mode below), Phase 8–10 (branch/teardown/report, best-effort). See **## Fast mode** for the exact contract. `--fast` is accepted and means the same.
+- `--fast` — the quick wrap, and the default when no flag is given (see below).
+- **Default (no flag): the fast wrap** — a recoverable, zero-progress-loss state in the fewest steps. Runs only the recoverability core: Phase 5 (TRACKER green — light reconcile, full re-narration may defer to the DUMP), Phase 6 (DUMP handoff — the load-bearing artifact), Phase 7 (commit all working state so nothing is lost — run records under `runtime/` stay local; land/merge only if clean — see Fast mode below), Phase 8–10 (branch/teardown/report, best-effort). See **## Fast mode** for the exact contract.
 - `--full` — also run the cognitive-maintenance chain first (Phases 1–4.5: `/learn:deep`, `/beta:mine`, `/sleep:*`, the integrators, `/enforcement:sweep`). Only on request: this flag, or a plain request for a full wrap or the learning pass.
 - `--quick` — under `--full`, use `/sleep:quick` (NREM + cleanup, ~5 min) instead of `/sleep:deep` (~15-30 min). Ignored without `--full` (the default wrap skips sleep).
 - `--no-push` — stop at a LOCAL commit+merge; do not push.
@@ -71,7 +72,7 @@ failure, note it and continue — but capture the triage report path in the DUMP
 
 ### Phase 6 — Handoff (`/session:dump`)
 1. **Scorecard (fast and full wrap, when `scripts/watch/scorecard.js` exists).** Run `node scripts/watch/scorecard.js --session latest --write --lines` (no model call; it writes this session's scorecard so the next session start can show it, prints its two summary lines, and on any error prints one line on stderr and exits 0). Paste its stdout lines verbatim into the DUMP under a `## Scorecard` heading. If it prints nothing or the script is absent, write "Scorecard: not available" there and continue — never block the wrap on it.
-2. **Proposals (fast and full wrap, when `scripts/watch/propose.js` exists).** Then run `node scripts/watch/propose.js run --session latest`. Only when the scorecard trips a threshold does it make ONE analyst call (numbers only) and store at most 3 step-removing proposals locally; the next session start shows the top one. It always exits 0 with one summary line (plus one line per proposal); paste that output under the same `## Scorecard` heading. Never block the wrap on it.
+2. **Proposals (fast and full wrap, when `scripts/watch/propose.js` exists).** Then run `node scripts/watch/propose.js run --session latest`. Only when the scorecard trips a threshold does it make ONE analyst call (numbers only) and store at most 3 step-removing proposals locally; the next session start shows the top one. It always exits 0 with one summary line (plus one line per kept proposal, labelled as another model's suggestion, and one per rejection reason; a rejected proposal's text is never printed); paste that output under the same `## Scorecard` heading. Never block the wrap on it.
 3. Run `/session:dump` to write a fresh prescriptive `DUMP.md` at project root. MUST include: (a) what shipped in the ending session (commits + ISO date, verified), (b) the **next-session pickup** (ranked, role-aware — consult `director-of-product`/`product-lead` for the top pick), (c) **immediate issues found** during the ending session, (d) anti-instructions / coordination lessons, (e) state + spend notes. `DUMP.md` is gitignored/local — it does not get committed; it's read once by the next session.
 
 > **Anti-deixis writing discipline (applies to the DUMP content):** the reader's "this session" is NOT the writer's — a bare deictic written today reads as a present-tense instruction tomorrow. In the DUMP: anchor every status to an ISO date and (where one exists) a commit hash; give every imperative an explicit actor and scope ("the next session must X", "do NOT merge SP-X to main until <condition>"), never a bare "in this session, do not execute" / "don't do this now"; write negatives past-tense + dated ("push authorization was NOT given in the YYYY-MM-DD session"), not "no push this session". Same convention as the tracker's `session-relative-language` advisory.

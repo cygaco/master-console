@@ -4,7 +4,11 @@
 
 const fs = require("fs");
 const path = require("path");
+const {
+  execHookEntry, hookEntryIdentity, hookEntryText, isLegacyFrameworkEntry,
+} = require("../hooks/lib/hook-entry");
 
+if (require.main === module && !process.argv.includes("--dry")) require("../sprint/project-root").requireProjectRoot("turbo-install");
 const PROJECT = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd());
 const SETTINGS = path.join(PROJECT, ".claude", "settings.json");
 const SNAPSHOT = path.join(
@@ -13,7 +17,10 @@ const SNAPSHOT = path.join(
   "runtime",
   "settings-pre-turbo-install.json",
 );
-const HOOK_CMD =
+const HOOK_SCRIPT = "scripts/hooks/authorization-gate.js";
+const HOOK_ENTRY = execHookEntry(HOOK_SCRIPT);
+const HOOK_ID = hookEntryIdentity(HOOK_ENTRY);
+const OLD_HOOK_CMD =
   'node "$CLAUDE_PROJECT_DIR/scripts/hooks/authorization-gate.js"';
 const TARGET_MATCHERS = ["Bash", "Edit|Write"];
 
@@ -40,6 +47,12 @@ function writeSettings(obj) {
   fs.renameSync(tmp, SETTINGS);
 }
 
+function isGateEntry(h) {
+  if (!h || typeof h !== "object" || Array.isArray(h) || !h.command) return false;
+  if (hookEntryIdentity(h) === HOOK_ID) return true;
+  return isLegacyFrameworkEntry(h) && h.command === OLD_HOOK_CMD;
+}
+
 function findMatcherChain(settings, matcher) {
   const chains = (settings.hooks && settings.hooks.PreToolUse) || [];
   return chains.find((c) => c.matcher === matcher);
@@ -50,24 +63,24 @@ function alreadyFirst(chain) {
     return false;
   }
   const first = chain.hooks[0];
-  return first && first.command === HOOK_CMD;
+  return !!first && hookEntryIdentity(first) === HOOK_ID && !chain.hooks.slice(1).some(isGateEntry);
 }
 
 function chainHasHook(chain) {
   if (!chain || !Array.isArray(chain.hooks)) return false;
-  return chain.hooks.some((h) => h && h.command === HOOK_CMD);
+  return chain.hooks.some(isGateEntry);
 }
 
 function registerFirst(chain) {
   if (alreadyFirst(chain)) return false;
-  chain.hooks = chain.hooks.filter((h) => h && h.command !== HOOK_CMD);
-  chain.hooks.unshift({ type: "command", command: HOOK_CMD });
+  chain.hooks = chain.hooks.filter((h) => !isGateEntry(h));
+  chain.hooks.unshift({ ...HOOK_ENTRY });
   return true;
 }
 
 function unregister(chain) {
   if (!chainHasHook(chain)) return false;
-  chain.hooks = chain.hooks.filter((h) => h && h.command !== HOOK_CMD);
+  chain.hooks = chain.hooks.filter((h) => !isGateEntry(h));
   return true;
 }
 
@@ -109,7 +122,7 @@ function main() {
     }
   }
 
-  process.stdout.write(`[turbo-install] hook: ${HOOK_CMD}\n`);
+  process.stdout.write(`[turbo-install] hook: ${hookEntryText(HOOK_ENTRY)}\n`);
   for (const c of changes) process.stdout.write(`[turbo-install]   - ${c}\n`);
 
   if (args.dry) {
@@ -138,4 +151,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { main, alreadyFirst, registerFirst, unregister };
+module.exports = { main, isGateEntry, alreadyFirst, registerFirst, unregister };

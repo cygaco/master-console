@@ -8,9 +8,9 @@ Run the Red Team Orchestrator in **quick mode** — deterministic scanning only 
 
 ## What it does
 
-Dispatches the `redteam` agent with `scan_type: "quick"`, which runs RT-Scan sub-agent only:
+Dispatches the `redteam` agent with `scan_type: "quick"`, which runs the RT-Scan pass only:
 
-1. **Dependency Auditor** — `npm audit`, known CVEs, supply chain risks
+1. **Dependency Auditor** — the `npm audit` output you supply, known CVEs, supply chain risks
 2. **Route Scanner** — OWASP Top 10 on all API routes (auth, validation, injection, CSRF)
 3. **Next.js CVE Checker** — CVE-2025-29927, React2Shell, middleware bypass
 4. **Extension Analyzer** — manifest permissions, content script injection, CSP
@@ -35,6 +35,11 @@ echo "Extension files: $EXTENSION_FILES"
    - `{{SCAN_TYPE}}` = `quick`
    - `{{TARGET_SCOPE}}` = `full-stack`
    - `{{FILE_LIST}}` = discovered files from step 1
+3b. The security reviewer's spec lists no shell, so before dispatching run `git diff base...head`,
+    `git worktree list`, `git ls-files` and (with a lockfile) `npm audit --json` yourself, plus the tests
+    that cover the scanned files. Write the diff file, test result file and repo facts file under
+    `.claude/runtime/` and add the `REVIEW INPUTS` block naming them (shape: the reviewer's spec). A
+    command-line lab route gets the contents inline.
 4. Dispatch the `redteam` agent (if in adhoc mode via Gamma, or directly if in solo mode)
 5. Parse the `RedTeamResult` JSON
 6. Report findings grouped by severity:

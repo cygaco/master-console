@@ -13,6 +13,8 @@ function fixture({ git = true } = {}) {
   fs.mkdirSync(path.join(dir, "scripts", "paths"), { recursive: true });
   fs.mkdirSync(path.join(dir, "framework"), { recursive: true });
   fs.copyFileSync(path.join(__dirname, "gate.js"), path.join(dir, "scripts", "paths", "gate.js"));
+  fs.mkdirSync(path.join(dir, "scripts", "hooks", "lib"), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, "scripts", "hooks", "lib", "tool-path.js"), path.join(dir, "scripts", "hooks", "lib", "tool-path.js"));
   fs.copyFileSync(path.join(ROOT, "framework", "paths.registry.json"), path.join(dir, "framework", "paths.registry.json"));
   fs.writeFileSync(path.join(dir, "good.md"), "Events go to paths.eventsFile.\n");
   if (git) {
@@ -59,6 +61,35 @@ test("a tracked file with a bad token still fails --tracked", () => {
   const r = gate(dir, "--tracked");
   assert.strictEqual(r.status, 1, r.out);
   assert.ok(r.report.findings.some((f) => f.file === "bad.md"), r.out);
+});
+
+function caseRenamedFixture() {
+  const dir = fixture();
+  fs.writeFileSync(path.join(dir, "bad.md"), "See paths.notARealKey.\n");
+  spawnSync("git", ["add", "bad.md"], { cwd: dir });
+  fs.renameSync(path.join(dir, "bad.md"), path.join(dir, "Bad.md"));
+  return dir;
+}
+const flagsBad = (r) => r.status === 1 && r.report.findings.some((f) => f.file === "Bad.md");
+
+test("--tracked folds case when asked: a file renamed by case only still fails", () => {
+  const r = gate(caseRenamedFixture(), "--tracked", "--path-case=fold");
+  assert.ok(flagsBad(r), r.out);
+});
+
+test("--tracked compares exactly when asked: another spelling is not the tracked file", () => {
+  const r = gate(caseRenamedFixture(), "--tracked", "--path-case=exact");
+  assert.strictEqual(r.status, 0, r.out);
+});
+
+test("--tracked takes the case rule from core.ignorecase", () => {
+  const dir = caseRenamedFixture();
+  spawnSync("git", ["config", "core.ignorecase", "true"], { cwd: dir });
+  const folded = gate(dir, "--tracked");
+  assert.ok(flagsBad(folded), folded.out);
+  spawnSync("git", ["config", "core.ignorecase", "false"], { cwd: dir });
+  const exact = gate(dir, "--tracked");
+  assert.strictEqual(exact.status, 0, exact.out);
 });
 
 test("--tracked outside a git repo fails closed", () => {

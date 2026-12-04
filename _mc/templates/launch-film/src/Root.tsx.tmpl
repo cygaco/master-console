@@ -1,0 +1,29 @@
+import { Composition, Still, getStaticFiles } from "remotion";
+import filmJson from "../film.json";
+import { Film } from "./Film";
+import { checkFilm } from "./inputs";
+import { Sheet, sheetLayout } from "./Sheet";
+import { totalFrames } from "./timing";
+
+export const RemotionRoot = () => {
+  const film = checkFilm(
+    filmJson,
+    getStaticFiles().map((file) => file.name),
+  );
+  const sheet = sheetLayout(film.scenes.length);
+
+  return (
+    <>
+      <Composition
+        id="Film"
+        component={Film}
+        defaultProps={{ film }}
+        durationInFrames={totalFrames(film)}
+        fps={film.format.fps}
+        width={film.format.width}
+        height={film.format.height}
+      />
+      <Still id="Sheet" component={Sheet} defaultProps={{ film }} width={sheet.width} height={sheet.height} />
+    </>
+  );
+};

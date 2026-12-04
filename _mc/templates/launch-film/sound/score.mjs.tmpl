@@ -1,0 +1,185 @@
+// Makes a plain, calm music bed in code: pad, bass, soft drums on the beat grid.
+//   node sound/score.mjs                  same length as out/picture.mp4
+//   node sound/score.mjs --seconds 20     a length you give
+// Writes out/audio/score.wav (48 kHz, 16-bit stereo). No packages, no clock, no random
+// source other than the seeded one below, so the same inputs give the same file.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
+const RATE = 48000;
+const PEAK = 0.7; // about -3 dBFS
+const MAX_SECONDS = 1800;
+
+function fail(message) {
+  console.error(`error: ${message}`);
+  process.exit(1);
+}
+
+function pictureSeconds() {
+  const picture = path.join(ROOT, "out", "picture.mp4");
+  if (!fs.existsSync(picture)) {
+    fail("there is no out/picture.mp4 yet. Run `npm run render` first, or give a length: node sound/score.mjs --seconds 20");
+  }
+  const r = spawnSync(
+    "ffprobe",
+    ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "default=nw=1:nk=1", picture],
+    { encoding: "utf8" },
+  );
+  if (r.error || r.status !== 0) fail("ffprobe could not read out/picture.mp4. Is ffmpeg installed and on your PATH?");
+  return Number(r.stdout.trim());
+}
+
+function readLength(args) {
+  if (args.length === 0) return pictureSeconds();
+  if (args.length === 2 && args[0] === "--seconds") return Number(args[1]);
+  return fail("usage: node sound/score.mjs [--seconds <number>]");
+}
+
+function readBpm() {
+  let film;
+  try {
+    film = JSON.parse(fs.readFileSync(path.join(ROOT, "film.json"), "utf8"));
+  } catch (err) {
+    fail(`could not read film.json: ${err.message}`);
+  }
+  const bpm = film?.format?.bpm ?? 120;
+  if (typeof bpm !== "number" || !(bpm >= 40 && bpm <= 240)) fail("film.json format.bpm must be a number from 40 to 240");
+  return bpm;
+}
+
+// Small seeded generator for the noise in the hats.
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
+const TAU = Math.PI * 2;
+
+// One chord per bar of four beats: C, G, A minor, F.
+const CHORDS = [
+  { bass: 36, pad: [60, 64, 67] },
+  { bass: 43, pad: [59, 62, 67] },
+  { bass: 45, pad: [60, 64, 69] },
+  { bass: 41, pad: [60, 65, 69] },
+];
+
+function compose(seconds, bpm) {
+  const total = Math.round(seconds * RATE);
+  const left = new Float64Array(total);
+  const right = new Float64Array(total);
+  const beat = 60 / bpm;
+  const noise = seeded(1234);
+
+  // Adds one sound starting at `at` seconds; `wave(t)` gives the sample at t seconds into it.
+  const add = (at, length, wave, pan = 0) => {
+    const first = Math.round(at * RATE);
+    const count = Math.round(length * RATE);
+    for (let i = 0; i < count && first + i < total; i++) {
+      const v = wave(i / RATE);
+      left[first + i] += v * (1 - pan);
+      right[first + i] += v * (1 + pan);
+    }
+  };
+  const envelope = (t, length, attack, release) => Math.min(1, t / attack, Math.max(0, length - t) / release);
+
+  const beats = Math.ceil(seconds / beat);
+  for (let n = 0; n < beats; n++) {
+    const at = n * beat;
+    const bar = Math.floor(n / 4);
+    const step = n % 4;
+    const chord = CHORDS[bar % CHORDS.length];
+
+    if (step === 0) {
+      const length = beat * 4;
+      chord.pad.forEach((note, i) => {
+        const f = hz(note);
+        add(at, length, (t) => 0.05 * envelope(t, length, 0.4, 0.4) * (Math.sin(TAU * f * t) + 0.3 * Math.sin(TAU * f * 2.003 * t)), (i - 1) * 0.3);
+      });
+    }
+    if (bar === 0) continue; // the first bar is the pad alone
+
+    if (step === 0 || step === 2) {
+      const f = hz(chord.bass);
+      const length = beat * 1.8;
+      add(at, length, (t) => 0.16 * envelope(t, length, 0.01, 0.2) * Math.exp(-t * 1.5) * Math.sin(TAU * f * t));
+    }
+    // Kick: a sine whose pitch falls quickly from about 140 Hz to 48 Hz.
+    add(at, 0.25, (t) => 0.22 * envelope(t, 0.25, 0.002, 0.05) * Math.exp(-t * 14) * Math.sin(TAU * (48 * t + (92 / 30) * (1 - Math.exp(-30 * t)))));
+    // Hat on the off-beat: noise with the low part taken out.
+    let previous = 0;
+    add(at + beat / 2, 0.06, (t) => {
+      const white = noise() * 2 - 1;
+      const high = white - previous;
+      previous = white;
+      return 0.025 * Math.exp(-t * 70) * high;
+    }, 0.25);
+    // A quiet plucked note that walks up the chord.
+    const pluck = hz(chord.pad[step % chord.pad.length] + 12);
+    add(at + beat / 2, beat * 0.5, (t) => 0.04 * envelope(t, beat * 0.5, 0.005, 0.05) * Math.exp(-t * 7) * Math.sin(TAU * pluck * t), -0.25);
+  }
+
+  // Fade in at the start, fade out at the end, then set the peak.
+  const fadeIn = Math.min(1, seconds / 4);
+  const fadeOut = Math.min(2, seconds / 4);
+  let peak = 0;
+  for (let i = 0; i < total; i++) {
+    const t = i / RATE;
+    const gain = Math.min(1, t / fadeIn, (total - 1 - i) / RATE / fadeOut);
+    left[i] *= gain;
+    right[i] *= gain;
+    peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
+  }
+  const scale = peak > 0 ? PEAK / peak : 0;
+  return { left, right, scale, total };
+}
+
+function wav({ left, right, scale, total }) {
+  const data = total * 4;
+  const buffer = Buffer.alloc(44 + data);
+  buffer.write("RIFF", 0);
+  buffer.writeUInt32LE(36 + data, 4);
+  buffer.write("WAVEfmt ", 8);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20); // plain PCM
+  buffer.writeUInt16LE(2, 22); // stereo
+  buffer.writeUInt32LE(RATE, 24);
+  buffer.writeUInt32LE(RATE * 4, 28);
+  buffer.writeUInt16LE(4, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36);
+  buffer.writeUInt32LE(data, 40);
+  for (let i = 0; i < total; i++) {
+    buffer.writeInt16LE(Math.round(left[i] * scale * 32767), 44 + i * 4);
+    buffer.writeInt16LE(Math.round(right[i] * scale * 32767), 46 + i * 4);
+  }
+  return buffer;
+}
+
+// Refuses to write through a link that leads out of this folder.
+function outputFile() {
+  let dir = ROOT;
+  for (const name of ["out", "audio"]) {
+    dir = path.join(dir, name);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir);
+    if (fs.lstatSync(dir).isSymbolicLink()) fail(`${dir} is a link or junction; refusing to write there`);
+  }
+  const file = path.join(dir, "score.wav");
+  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) fail(`${file} is a link; refusing to write through it`);
+  return file;
+}
+
+const seconds = readLength(process.argv.slice(2));
+if (!(seconds >= 0.5 && seconds <= MAX_SECONDS)) fail(`the length must be from 0.5 to ${MAX_SECONDS} seconds`);
+const bpm = readBpm();
+const file = outputFile();
+fs.writeFileSync(file, wav(compose(seconds, bpm)));
+console.log(`wrote out/audio/score.wav (${seconds.toFixed(3)} s, ${bpm} beats per minute)`);

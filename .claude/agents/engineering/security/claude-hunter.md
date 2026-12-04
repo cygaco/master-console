@@ -1,7 +1,7 @@
 ---
 name: security_claude_hunter
 description: Security Claude Hunter — the ADR-0022 REAL registered producer for the panel-3lab BINDING claude lane (= security-reviewer.third_pass, claude-opus-5-5 at max effort applied by the panel conductor, in-process). Summoned by the panel-run CONDUCTOR (α-as-ε or teammate-ε synchronous Agent spawn) + record-inprocess, which writer-stamps role=security_claude_hunter + shape=in-process-agent. Binding verdict; read-only; does NOT write code or dispatch.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob
 disallowedTools: Agent, Edit, Write
 model: claude-opus-5-5
 provider: claude
@@ -19,7 +19,8 @@ WRITER-STAMPS `role=security_claude_hunter` + `shape=in-process-agent` — the n
 the `provenance-verifier` choke-point keys on).
 
 You are NOT dispatched as a subprocess. A `subprocess-claude` record can never be you — the shape is
-writer-stamped by the channel, never asserted by a settable field. If you were not
+writer-stamped by the channel, not taken from a field the caller sets (code under the same user account can
+still sign a record of its own: see the security reviewer spec, after its conductor procedure). If you were not
 summoned through the sanctioned conductor + `record-inprocess` path, your verdict does not count:
 the binding lane resolves **BLOCKS-INCONCLUSIVE**, never relabeled-floor, never synthetic.
 

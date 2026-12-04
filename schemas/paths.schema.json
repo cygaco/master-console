@@ -227,6 +227,11 @@
       "const": "_mc/templates/app-scaffold",
       "description": "dir (framework) — paths.appScaffoldTemplates"
     },
+    "launchFilmTemplates": {
+      "type": "string",
+      "const": "_mc/templates/launch-film",
+      "description": "dir (framework) — paths.launchFilmTemplates"
+    },
     "manifest": {
       "type": "string",
       "const": ".claude/manifest.json",
@@ -716,6 +721,106 @@
       "type": "string",
       "const": ".claude/runtime/plain",
       "description": "dir (runtime) — paths.plainState"
+    },
+    "planArchive": {
+      "type": "string",
+      "const": ".claude/plans",
+      "description": "dir (runtime) — paths.planArchive"
+    },
+    "compactSummary": {
+      "type": "string",
+      "const": ".claude/.compact-summary.md",
+      "description": "md (runtime) — paths.compactSummary"
+    },
+    "agentResultHashes": {
+      "type": "string",
+      "const": ".claude/.agent-result-hashes.json",
+      "description": "json (runtime) — paths.agentResultHashes"
+    },
+    "lastCheckpoint": {
+      "type": "string",
+      "const": ".claude/.last-checkpoint",
+      "description": "file (runtime) — paths.lastCheckpoint"
+    },
+    "sessionStartCommit": {
+      "type": "string",
+      "const": ".claude/.session-start-commit",
+      "description": "file (runtime) — paths.sessionStartCommit"
+    },
+    "storeLock": {
+      "type": "string",
+      "const": ".claude/.store-lock",
+      "description": "file (runtime) — paths.storeLock"
+    },
+    "buildsDir": {
+      "type": "string",
+      "const": ".claude/project/builds",
+      "description": "dir (runtime) — paths.buildsDir"
+    },
+    "mcState": {
+      "type": "string",
+      "const": ".mc",
+      "description": "dir (runtime) — paths.mcState"
+    },
+    "mcBackup": {
+      "type": "string",
+      "const": ".mc-backup",
+      "description": "dir (runtime) — paths.mcBackup"
+    },
+    "betaConsultDir": {
+      "type": "string",
+      "const": "runtime/beta-consult",
+      "description": "dir (runtime) — paths.betaConsultDir"
+    },
+    "settingsLocal": {
+      "type": "string",
+      "const": ".claude/settings.local.json",
+      "description": "json (runtime) — paths.settingsLocal"
+    },
+    "reviewsDir": {
+      "type": "string",
+      "const": "runtime/reviews",
+      "description": "dir (runtime) — paths.reviewsDir"
+    },
+    "skillRunsDir": {
+      "type": "string",
+      "const": "runtime/skill-runs",
+      "description": "dir (runtime) — paths.skillRunsDir"
+    },
+    "arbitrationDir": {
+      "type": "string",
+      "const": "runtime/arbitration",
+      "description": "dir (runtime) — paths.arbitrationDir"
+    },
+    "notesDir": {
+      "type": "string",
+      "const": "runtime/notes",
+      "description": "dir (runtime) — paths.notesDir"
+    },
+    "modelsResearchDir": {
+      "type": "string",
+      "const": "runtime/models-research",
+      "description": "dir (runtime) — paths.modelsResearchDir"
+    },
+    "epsilonPromptsDir": {
+      "type": "string",
+      "const": "runtime/epsilon-prompts",
+      "description": "dir (runtime) — paths.epsilonPromptsDir"
+    },
+    "growthRuntimeDir": {
+      "type": "string",
+      "const": "runtime/growth",
+      "description": "dir (runtime) — paths.growthRuntimeDir"
+    },
+    "certAttestDir": {
+      "type": "string",
+      "const": "runtime/cert-attest",
+      "description": "dir (runtime) — paths.certAttestDir"
+    },
+    "adminPreviewDir": {
+      "type": "string",
+      "const": "runtime/admin-preview",
+      "description": "dir (runtime) — paths.adminPreviewDir"
     }
   }
 }

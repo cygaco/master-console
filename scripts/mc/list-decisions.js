@@ -2,10 +2,16 @@
 
 const fs = require("fs");
 const path = require("path");
+const { isNetworkPath, REFUSAL_MESSAGE } = require("../hooks/lib/network-path");
 
 function get(flag) {
   const i = process.argv.indexOf(flag);
   return i === -1 ? null : process.argv[i + 1];
+}
+
+if (isNetworkPath(get("--source"))) {
+  console.error(REFUSAL_MESSAGE("--source"));
+  process.exit(2);
 }
 
 const target = path.resolve(get("--target"));

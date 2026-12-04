@@ -51,6 +51,10 @@ if (fs.existsSync(DEFAULTS_FILE)) {
     ok("defaults.json has env key", typeof defaults.env === "object");
     ok("defaults.json has permissions key", typeof defaults.permissions === "object");
     ok(
+      "defaults.json env switches on agent teams (CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS)",
+      defaults.env && defaults.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === "1",
+    );
+    ok(
       "defaults.json hooks has SessionStart",
       defaults.hooks && Array.isArray(defaults.hooks.SessionStart) && defaults.hooks.SessionStart.length > 0,
     );
@@ -144,9 +148,10 @@ if (fs.existsSync(DEFAULTS_FILE) && fs.existsSync(LOCAL_FILE)) {
       const compiled = JSON.parse(fs.readFileSync(out, "utf8"));
       const compiledAllow = (compiled.permissions && compiled.permissions.allow) || [];
       for (const item of localAllowList) {
+        const shipped = (JSON.parse(fs.readFileSync(DEFAULTS_FILE, "utf8")).permissions || {}).allow || [];
         ok(
-          `operator override "${item}" present in compiled permissions.allow`,
-          compiledAllow.includes(item),
+          `local allow "${item}" is in compiled permissions.allow only when the defaults hold it`,
+          compiledAllow.includes(item) === shipped.includes(item),
         );
       }
     }

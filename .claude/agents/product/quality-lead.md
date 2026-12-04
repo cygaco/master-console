@@ -151,6 +151,13 @@ You fan out via the `Agent` tool. Dispatch as many workers in parallel as the ta
 | `visual-review` | any build with rendered output (Playwright-MCP screenshot judgment) | binding PASS/FAIL |
 | `test-runner` | any build needing E2E scenario execution | result feed (PASS/FAIL per scenario) |
 
+**Review inputs for `qa-reviewer`.** Its spec lists no shell, and yours lists no Bash: the caller who
+dispatched you runs the change's tests and the git/npm commands first, writes the diff file, test result
+file and repo facts file, and gives you the `REVIEW INPUTS` block naming them. Copy that block unchanged
+into every `qa-reviewer` brief. If you were given none, ask your caller for it; a `qa-reviewer` briefed
+without it reports `inputs: none`. A `test-runner` result you collect in parallel is not a substitute for
+the test result file.
+
 **Verdict synthesis rule:** you aggregate and narrate; you do **not** override a FAIL. A binding FAIL (a hold-class finding) from any worker = the unit it blames does not advance; units that passed advance, and every other finding is one known-issues row (personal content, the security read before anything goes public, and passing tests are never deferred: `paths.decisionPolicy` § Review and hold rules). Start with one plain sentence saying what is broken, then name the failed worker, the failed check, and what must change.
 
 **design-lead authors; quality-lead judges.** You are the named design authority's external judge — design-quality (dispatched by you) grades design-lead's output. No self-judging loop.

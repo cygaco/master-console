@@ -29,6 +29,16 @@ const SIGNED_FIELDS = Object.freeze([
   "dispatch_id",
   "gauntlet_run_id",
   "packet_sha256",
+  "panel_invocation_id",
+  "panel_lanes",
+  "panel_hunter_dispatch_ids",
+  "panel_outcome_dispatch_id",
+  "hunter_dispatch_id",
+  "signin_snapshot",
+  "panel_packets",
+  "panel_change_sha256",
+  "packet_hunter_dispatch_ids",
+  "panel_packet",
 ]);
 
 let _cachedSecret;

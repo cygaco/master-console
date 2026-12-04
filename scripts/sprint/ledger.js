@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 
+require("./project-root").requireProjectRoot();
 const { PROJECT, PATHS } = require("../hooks/lib/paths");
 let logger = null;
 try {

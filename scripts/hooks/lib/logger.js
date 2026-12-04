@@ -13,7 +13,7 @@ const RUNTIME_DIR = PATHS.runtime || path.join(PROJECT, ".claude", "runtime");
 const LOG_FILE = path.join(EVENTS_DIR, "events.jsonl");
 const LEARNINGS_FILE =
   PATHS.learningsFile || path.join(MEMORY_DIR, "learnings.jsonl");
-const LOCK_FILE = path.join(PROJECT, ".claude", ".store-lock");
+const LOCK_FILE = PATHS.storeLock || path.join(PROJECT, ".claude", ".store-lock");
 const SESSION_ID_FILE = path.join(RUNTIME_DIR, ".session-id");
 
 const EVENTS_FILE = LOG_FILE;
@@ -112,6 +112,11 @@ function resolveSprintId(opts) {
 
 function log(cat, data, opts) {
   try {
+    try {
+      const sw = require("./journal-switch");
+      if (sw.JOURNAL_KINDS.includes(cat) && sw.journalOff()) return;
+    } catch {
+    }
     ensureDir();
     const event = {
       id: (opts && opts.id) || nextId(),

@@ -4,7 +4,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { spawnSync } = require("child_process");
+const { spawnTool } = require("./lib/tool-path");
 
 const PROJECT = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd());
 
@@ -167,7 +167,7 @@ function isGitTracked(p, projectDir = PROJECT) {
     const abs = path.isAbsolute(p) ? p : path.join(projectDir, p);
     const rel = path.relative(projectDir, abs).replace(/\\/g, "/");
     if (rel.startsWith("..")) return false;
-    const r = spawnSync(
+    const r = spawnTool(
       "git",
       ["ls-files", "--error-unmatch", "--", rel],
       { cwd: projectDir, encoding: "utf8", timeout: 5000 },

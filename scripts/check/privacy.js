@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
+const os = require("os");
 const { execSync } = require("child_process");
 
 const PATTERNS = [
@@ -112,10 +113,33 @@ function loadKnownNames() {
   }
 }
 
+function machineHomeMatchers(homes) {
+  const list = homes || [os.homedir(), process.env.USERPROFILE, process.env.HOME];
+  const seen = new Set();
+  const out = [];
+  for (const h of list) {
+    if (typeof h !== "string") continue;
+    const norm = h.split("\\").join("/").replace(/\/+$/, "");
+    if (norm === "" || /^[A-Za-z]:$/.test(norm) || seen.has(norm.toLowerCase())) continue;
+    seen.add(norm.toLowerCase());
+    const single = norm.startsWith("/") && !norm.slice(1).includes("/");
+    const forms = new Set([norm, norm.split("/").join("\\/")]);
+    if (!single) for (const f of [norm.split("/").join("\\"), norm.split("/").join("\\\\")]) forms.add(f);
+    const drive = /^([A-Za-z]):\//.exec(norm);
+    if (drive) forms.add("/" + drive[1].toLowerCase() + "/" + norm.slice(3));
+    const source = [...forms].map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const start = single ? "(?:(?<![A-Za-z0-9._-])|(?<=\\\\[nrt]))" : "";
+    out.push(new RegExp(start + "(?:" + source + ")(?![A-Za-z0-9._-])", process.platform === "win32" || drive ? "gi" : "g"));
+  }
+  return out;
+}
+
+const MACHINE_HOME_FIX = "make the path relative to the project folder (or drop it) so the file no longer names this machine's home folder";
+
 function loadRuntimeRoots() {
   try {
-    const PATHS = require("../hooks/lib/paths").PATHS;
-    return [PATHS.runtime, PATHS.events, PATHS.memory].filter(Boolean);
+    const { PATHS, toRepoRelative } = require("../hooks/lib/paths");
+    return [PATHS.runtime, PATHS.events, PATHS.memory].filter(Boolean).map((r) => toRepoRelative(r));
   } catch {
     return [
       ".claude/runtime",
@@ -129,6 +153,7 @@ function scanFile(file, ctx) {
   const knownNames = (ctx && ctx.knownNames) || [];
   const allow = (ctx && ctx.allow) || loadAllowlist();
   const stats = ctx && ctx.stats;
+  const homeRes = (ctx && ctx.homeRes) || machineHomeMatchers(ctx && ctx.homes);
   const findings = [];
   let text;
   try {
@@ -160,6 +185,21 @@ function scanFile(file, ctx) {
           match: m[0].slice(0, 80),
         });
         if (m.index === globalRe.lastIndex) globalRe.lastIndex++;
+      }
+    }
+    for (const hre of homeRes) {
+      hre.lastIndex = 0;
+      const hm = hre.exec(line);
+      if (hm) {
+        findings.push({
+          file,
+          line: i + 1,
+          pattern: "homedir-this-machine",
+          severity: "MED",
+          match: hm[0].slice(0, 80),
+          fix: MACHINE_HOME_FIX,
+        });
+        break;
       }
     }
     for (const name of knownNames) {
@@ -286,7 +326,7 @@ function main() {
       .sort((a, b) => rank(a.severity) - rank(b.severity));
     for (const f of ordered.slice(0, 200)) {
       process.stdout.write(
-        `  ${f.severity}  ${f.file}:${f.line}  ${f.pattern}  ${f.match}\n`,
+        `  ${f.severity}  ${f.file}:${f.line}  ${f.pattern}  ${f.match}${f.fix ? `  -- fix: ${f.fix}` : ""}\n`,
       );
     }
     if (ordered.length > 200) {
@@ -311,4 +351,5 @@ module.exports = {
   loadAllowlist,
   loadKnownNames,
   loadRuntimeRoots,
+  machineHomeMatchers,
 };

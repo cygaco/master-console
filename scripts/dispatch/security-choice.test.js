@@ -5,6 +5,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const sc = require("./security-choice");
+const mcEnv = require("../hooks/lib/mc-env");
 
 let passed = 0;
 const failures = [];
@@ -165,13 +166,20 @@ test("claudeOnlyOptIn FALSIFIER: an opts field or a record-shaped argument canno
   assert.strictEqual(sc.claudeOnlyOptIn({ manifestPath: m.file, optIn: true, securityClaudeOnlyFallback: true, mc: { securityClaudeOnlyFallback: true } }), false);
 });
 test("the shipped manifest and the shipped role registry carry no opt-in", () => {
-  const shipped = path.resolve(__dirname, "..", "..", ".claude", "manifest.json");
-  assert.strictEqual(sc.claudeOnlyOptIn({ manifestPath: shipped }), false);
-  assert.ok(!fs.readFileSync(shipped, "utf8").includes("securityClaudeOnlyFallback"));
+  if (fs.existsSync(path.resolve(__dirname, "..", "..", "scripts", "public-repo"))) {
+    const shipped = path.resolve(__dirname, "..", "..", ".claude", "manifest.json");
+    assert.strictEqual(sc.claudeOnlyOptIn({ manifestPath: shipped }), false);
+    assert.ok(!fs.readFileSync(shipped, "utf8").includes("securityClaudeOnlyFallback"));
+  } else {
+    process.stdout.write("SKIP [security-choice.test] shipped-manifest check: no scripts/public-repo/ here, so this is an installed project and .claude/manifest.json holds its own opt-in\n");
+  }
   assert.ok(!fs.readFileSync(path.resolve(__dirname, "..", "..", ".claude", "agents", "_org", "role-registry.json"), "utf8").includes("securityClaudeOnlyFallback"));
 });
 
-const HUNTER = (verdict = "pass") => ({ verdict, record: verdict === "pass" || verdict === "warn" ? { dispatch_id: "d-hunter", completed_at: "2000-01-01T00:00:00.000Z" } : null });
+const HUNTER = (verdict = "pass") => {
+  const h = { verdict, record: verdict === "pass" || verdict === "warn" ? { dispatch_id: "d-hunter", completed_at: "2000-01-01T00:00:00.000Z" } : null };
+  return { ...h, panelSelection: { ok: true, invocationId: "pi-" + "e".repeat(32), lanes: ["antigravity", "openai"].map((provider) => ({ provider, record: null })), hunter: h } };
+};
 {
   const dead = (provider) => ({ pass: provider, provider, ok: false, verdict: "error" });
   const live = (provider, verdict) => ({ pass: provider, provider, ok: true, verdict });
@@ -187,6 +195,30 @@ const HUNTER = (verdict = "pass") => ({ verdict, record: verdict === "pass" || v
       assert.strictEqual(r.accept, false);
       assert.strictEqual(r.reason, "another lab reviewed this run; a Claude-only result cannot replace it");
     }
+  });
+  test("evaluateClaudeOnly: a dead lane whose result named another dispatch than the runner gave it holds the review", () => {
+    const mismatched = { ...dead("openai"), dispatch_id: null, dispatch_id_mismatch: true };
+    const r = sc.evaluateClaudeOnly([dead("antigravity"), mismatched], ctx());
+    assert.strictEqual(r.accept, false);
+    assert.match(r.reason, /openai lane's result names another dispatch than the one the runner gave it/);
+    const viaJudge = sc.judgeClaudeOnly(HUNTER().panelSelection, { optIn: true, signedIn: ctx().signedIn, firedLanes: [dead("antigravity"), mismatched] });
+    assert.strictEqual(viaJudge.accept, false, "the one acceptance rule refuses it too");
+  });
+  test("judgeClaudeOnly: a fired lane never counts as a started review of another lab", () => {
+    const opts = { optIn: true, signedIn: ctx().signedIn, firedLanes: [dead("openai")] };
+    const claudeOnlyStart = HUNTER().panelSelection;
+    const one = sc.judgeClaudeOnly({ ...claudeOnlyStart, lanes: [] }, opts);
+    assert.strictEqual(one.accept, false);
+    assert.match(one.reason, /no other lab's review was started/);
+    const h = HUNTER();
+    const pk = (index, lanes) => ({ index, lanes, hunter: { verdict: h.verdict, record: h.record } });
+    const named = [{ provider: "openai", record: null }];
+    const several = sc.judgeClaudeOnly(
+      { ...claudeOnlyStart, lanes: [], packets: [pk(1, named), pk(2, [])] },
+      { ...opts, firedLanes: [{ ...dead("openai"), packet: 2 }] },
+    );
+    assert.strictEqual(several.accept, false);
+    assert.match(several.reason, /no other lab's review was started/);
   });
   test("evaluateClaudeOnly: hunter warn → accept as warn", () => assert.strictEqual(sc.evaluateClaudeOnly(lanes(), ctx({ hunter: HUNTER("warn") })).verdict, "warn"));
   test("evaluateClaudeOnly: each condition missing alone → refused with a reason", () => {
@@ -282,12 +314,28 @@ const HUNTER = (verdict = "pass") => ({ verdict, record: verdict === "pass" || v
     const calls = [];
     return { calls, deps: { optIn: () => false, checkSignedIn: async () => { calls.push("signin"); return {}; }, hunterEvidence: () => { calls.push("ledger"); return HUNTER(); } } };
   };
-  await atest("glue: opt-in off → the merged result is returned untouched and no sign-in check or ledger read happens", async () => {
+  await atest("glue: opt-in off → the merged result keeps its verdict and no sign-in check or ledger read happens", async () => {
     const { calls, deps } = noCalls();
     const m = plain(collapsed());
+    const before = JSON.stringify({ ...m, claude_only_declined: undefined });
     const out = await dr.applyClaudeOnlyFallback("security-reviewer", collapsed(), m, {}, deps);
     assert.strictEqual(out, m);
+    assert.deepStrictEqual([out.ok, out.verdict, out.mergedVerdict, out.parsed.verdict], [false, "error", "error", "error"]);
+    assert.equal(JSON.stringify({ ...out, claude_only_declined: undefined, claude_only_next_step: undefined }), before, "only the reason is added");
     assert.deepStrictEqual(calls, []);
+  });
+  await atest("glue: opt-in off and every lab lane gave no result → the result says the setting is why", async () => {
+    const out = await dr.applyClaudeOnlyFallback("security-reviewer", collapsed(), plain(collapsed()), {}, noCalls().deps);
+    assert.equal(out.claude_only_declined, sc.OPT_IN_OFF_REASON);
+    assert.match(out.claude_only_declined, /mc\.securityClaudeOnlyFallback in \.claude\/manifest\.json/);
+  });
+  await atest("glue: opt-in off but a lab lane finished or reported fail → no word about the setting", async () => {
+    for (const lanes of [[L("antigravity", "pass"), dead("openai")], [dead("antigravity"), { ...dead("openai"), verdict: "fail" }]]) {
+      const m = dr.mergeLanes("security-reviewer", lanes, { declaredPasses: 3 });
+      assert.equal(m.below_bar, true, "control: below the bar");
+      const out = await dr.applyClaudeOnlyFallback("security-reviewer", lanes, m, {}, noCalls().deps);
+      assert.equal("claude_only_declined" in out, false, JSON.stringify(lanes));
+    }
   });
   await atest("glue: opt-in value other than exactly true → untouched", async () => {
     for (const v of ["true", 1, undefined, null, {}]) {
@@ -337,8 +385,8 @@ const HUNTER = (verdict = "pass") => ({ verdict, record: verdict === "pass" || v
     }
   });
   await atest("glue FALSIFIER: the real opt-in reader with an env var only (no manifest key) → untouched", async () => {
-    const saved = process.env.MC_SECURITY_CLAUDE_ONLY_FALLBACK;
-    process.env.MC_SECURITY_CLAUDE_ONLY_FALLBACK = "1";
+    const saved = mcEnv.readEnv("SECURITY_CLAUDE_ONLY_FALLBACK");
+    mcEnv.setEnv("SECURITY_CLAUDE_ONLY_FALLBACK", "1");
     const dirBefore = process.env.CLAUDE_PROJECT_DIR;
     const m0 = tmpManifest({ mc: {} });
     process.env.CLAUDE_PROJECT_DIR = path.dirname(m0.file);
@@ -351,8 +399,8 @@ const HUNTER = (verdict = "pass") => ({ verdict, record: verdict === "pass" || v
       });
       assert.strictEqual(out, m);
     } finally {
-      if (saved === undefined) delete process.env.MC_SECURITY_CLAUDE_ONLY_FALLBACK;
-      else process.env.MC_SECURITY_CLAUDE_ONLY_FALLBACK = saved;
+      if (saved === undefined) mcEnv.unsetEnv("SECURITY_CLAUDE_ONLY_FALLBACK");
+      else mcEnv.setEnv("SECURITY_CLAUDE_ONLY_FALLBACK", saved);
       if (dirBefore === undefined) delete process.env.CLAUDE_PROJECT_DIR;
       else process.env.CLAUDE_PROJECT_DIR = dirBefore;
     }

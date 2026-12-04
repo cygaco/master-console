@@ -8,7 +8,7 @@ const { PATHS } = require("../hooks/lib/paths");
 
 const AGENT = "epsilon";
 const STALL_MINUTES = 30;
-const TERMINAL_STATUSES = new Set(["done", "complete", "halted"]);
+const TERMINAL_STATUSES = new Set(["done", "complete", "halted", "closed_with_gaps"]);
 
 function mergeHeartbeat(prev, patch, nowIso) {
   return { ...(prev || {}), ...(patch || {}), agent: AGENT, ts: nowIso };

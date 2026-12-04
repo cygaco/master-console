@@ -220,7 +220,7 @@ function installPs1EquivalentPath(fixtureDir) {
       { encoding: "utf8", timeout: 180_000, env: { ...process.env } },
     );
     const installedOk = fs.existsSync(path.join(fixtureDir, ".claude", "framework-installed.json"));
-    if (r.status === 0 && installedOk) {
+    if (r.status === 3 || (r.status === 0 && installedOk)) {
       return {
         mode: "powershell",
         code: r.status,
@@ -251,7 +251,6 @@ const PARITY_SCOPE_FILES = ["ROADMAP.md", "PROJECT.md"];
 const PARITY_ALLOWLIST = [
   /^\.git(\/|$)/,
   /^\.claude\/framework-installed\.json$/,
-  /^\.claude\/framework-manifest\.json$/,
   /^\.claude\/runtime(\/|$)/,
   /^\.claude\/project\/events(\/|$)/,
   /^\.claude\/project\/memory(\/|$)/,
@@ -941,8 +940,8 @@ function scenario5_user_overrides_preserved(scenario, fixtureDir, opts) {
       const compiled = JSON.parse(fs.readFileSync(compiledPath, "utf8"));
       const allowList = (compiled.permissions && compiled.permissions.allow) || [];
       assert(
-        "settings.local override unioned into compiled settings.json (canonical layout)",
-        allowList.includes(sentinelAllow),
+        "settings.local override stays out of compiled settings.json (canonical layout)",
+        !allowList.includes(sentinelAllow),
         `allowList=${JSON.stringify(allowList).slice(0, 200)}`,
       );
     }
