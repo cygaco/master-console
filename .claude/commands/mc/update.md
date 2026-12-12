@@ -17,6 +17,17 @@ The actual engine lives at `scripts/mc/update.js`. This skill is a thin wrapper 
 | `/mc:update --apply --confirm-deletes` | Same as above, plus removes the `DELETE_SAFE` files. Use it only after the user has read that list (Step 2). |
 | `/mc:update --json` | Machine-readable output. |
 
+## Updating from the public copy
+
+An install made from the public copy of 2.4.0 or later can update with this command to a public release that carries its own release capsule (built from the files it ships); public releases carry one from the release after 2.4.0 on. An install made from the public 2.3.1 updates the same way, except that if it tracks run logs in git the update stops first and prints the files and what to do about each; see the README.
+
+After `git pull` in the engine folder, preview first, then apply, both from your project folder:
+
+```
+node ../master-console/scripts/mc/update.js --to <version> --target . --dry-run
+node ../master-console/scripts/mc/update.js --to <version> --target . --apply
+```
+
 ## Procedure
 
 ### Step 1 — pre-flight
@@ -189,6 +200,7 @@ The tri-pillar above is wired into the engine's `run()` itself. Applying a capsu
 | `--skip-preflight` | Bypass preflight composer entirely (NOT recommended; emergency hatch) |
 | `--no-transaction` | Skip the transaction wrapper — legacy compatibility; writes a minimal txDir without snapshot/lock/rollback |
 | `--skip-postflight` | Skip the postflight composer (suppresses the 5 diagnostic checks + evidence) |
+| `--refresh-entry-files` | Off by default: the separate refresh of the framework text between the managed markers in CLAUDE.md, AGENTS.md and the other entry files, and of the managed block in `.gitignore`, runs only with this flag. Without it the update's ordinary file step can still write or merge an entry file, and the report names each one. With this flag the refresh replaces the framework text between the markers only where it can tell that text is unchanged since the install; if that write fails partway or you save the file while the update runs, your own text in it can be lost: commit or back up your entry files first. |
 | `--strict-postflight` | Treat any postflight red as a non-zero exit (still no rollback — postflight is diagnostic) |
 
 Dry-run (`--dry-run` or omitting `--apply`) does **not** run preflight, transaction, or postflight — the classify step alone produces the plan, and no file touches occur. Operators who want a standalone preflight read against the install run `node scripts/mc/preflight.js --target <root> --to <v>` directly.

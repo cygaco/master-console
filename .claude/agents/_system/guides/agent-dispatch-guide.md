@@ -390,6 +390,15 @@ Always `wc -c <prompt-file>` before dispatch. A 0-byte or near-0-byte prompt
 means a compose script failed silently — dispatch it and you get a 1-byte or
 empty output (the auth-failure / maxTurns-at-zero signature).
 
+### Regexes and Windows paths never go through a shell heredoc
+
+A shell heredoc, `sed` or `printf` can hand on one backslash where two were typed: a regex class
+such as `\s` lands in the file as the bare letter, and a Windows path loses its separators. Write
+any text that carries a regex, a Windows path or another escape sequence (a brief, a fix, a test, a
+config value) with the Write or Edit tool, or put it in a script file and run that. After a unit
+that touched a regex, grep its changed lines for a class that lost its backslash. Nothing detects
+this when the file is written.
+
 ### Brief content contract — a brief is a claim surface
 
 Size and inlining are §6's *shape* rules. These are its *truth* rules. An
@@ -657,6 +666,16 @@ yourself**.
 **APPEND, DO NOT REWRITE**, and the integration check must assert the **suite count
 never shrinks** — a suite that shrinks while staying green is the quietest
 regression available, because dropped tests read as passing.
+
+### Removing worktrees — save the evidence first
+
+Ignored files are not disposable. Before a worktree is removed, archive its ignored files (run
+ledgers, review outputs, lane records): git keeps none of them, and they can be the only proof of
+which reviewer read which file. Keep review ledgers outside worktrees in the first place, and do
+not run a cleanup while a release lane is still counting its reads. Write each removal as a
+literal absolute path, one per folder: the harness's own safety check refuses a removal whose
+target it cannot resolve (a loop variable), and a refused command is reported, never reworded.
+Nothing detects a worktree removed without an archive.
 
 ---
 

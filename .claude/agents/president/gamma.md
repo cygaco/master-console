@@ -400,8 +400,8 @@ to α; the first line says what is broken.
 > GAMMA_RESULT **verdict content** and REJECTS a result where a binding FAIL coexists
 > with a declared success.
 
-**Review and fix.** One round per feature, readers in parallel. After a fix, check the
-fix against the finding it answers — not a full re-read. A second round needs a product
+**Review and fix.** One round per feature, readers in parallel. After a fix, re-check only
+the finding that fix was written for, without a full re-read. A second round needs a product
 reason in one sentence; there is no third.
 
 ## Restrictions

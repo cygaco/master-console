@@ -107,6 +107,11 @@
       "line_sha256": "e93927f4e878d8a83c42dce9b4b41d32af003d49fe70ea0767dab81319a7166a",
       "count": 1,
       "history_only": true,
+      "line": 140,
+      "commits": [
+        "d9d05bd836d5bb6eacd726dde6c4234793370344",
+        "5ec416d6314002b8b495aa39ed898b30af45857e"
+      ],
       "reason": "Example dictated phrase for the old skill routing, in the published 2.1.0 history only (the 2.3.0 text removed it); operator is the product user role."
     }
   ]

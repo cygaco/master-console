@@ -108,8 +108,8 @@ higher-priority (lower-numbered) one.
   live), each phase with its own package (sanity/regression first, then focused, then
   touchpoint/network/acceptance). A build that catastrophically fails a test does not
   advance to the next.
-- **A blocker holds only the unit it blames.** After its fix, check the fix against the
-  finding it answers — not a full re-run (`paths.decisionPolicy` § Review and hold rules).
+- **A blocker holds only the unit it blames.** After its fix, check the fix against only the finding it was written for,
+  not a full re-run (`paths.decisionPolicy` § Review and hold rules).
 - Name the **promotion gate** for each phase: what must be true, and who/what authorizes
   the move (in AI-only terms: which gauntlet/check must be green, what the operator signs).
 

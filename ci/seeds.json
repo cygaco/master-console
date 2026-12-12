@@ -3,9 +3,9 @@
   "seeds": {
     ".claude/agents/president/_system/beta/judgement-model-recommendations.md": "f7a67ddca9e10e350b5a16f29e308f50b5c78c76a5f096daa80413776f039c55",
     ".claude/agents/president/_system/beta/judgement-model.md": "cf61ddc36059550bf724ff52d1b18d36fbdd612e0aeb238aa33a859ff6bd6d0e",
-    ".claude/agents/president/_system/policy/adr/INDEX.md": "c30a3d7fac6dd5a64d4c2485ca5a9d7de15430ea348597e4dfe186d4dcd8c68b",
+    ".claude/agents/president/_system/policy/adr/INDEX.md": "f0ec7b4d1437ae179798e793317f953036dee712ff29d598aea25c882d1d4083",
     ".claude/project/reference/playbook.md": "1e78dc49babdc7a2cc7bd0ab5e5c9aac80b0d1d054dc9d1200ebf816c6399f24",
-    ".claude/settings.json": "ffa734d721242e9389383b2bf4b8dd4336ccfc9dd67dd3e6cd0e8a1b2c984267",
+    ".claude/settings.json": "524d54acd4248f2598276a40547cfc4fe7d20c3d14b987352619510cc717533d",
     ".gitignore": "b1fb6951ff39333c4077dc904cd2f57b6bd37f585ab8e00799cbc1f6830c644c",
     "ROADMAP.md": "1a28cab793ab62f99507bf768ebf2c0ef6f00a51420f83c7a75638fb8b1ab470"
   }

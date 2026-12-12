@@ -82,7 +82,7 @@ Only these three go to the operator, plus the one stated exception below (a habi
 2. Publishing a release the operator already approved by name does not ask again; it goes through the project's release or publish command after its content checks. An exact command the person named at the walk-away switch-on (`/session:turbo`) is an approval by name, only as written and while what it reaches is unchanged, until that list ends (switched off, a new session, or 24 hours, whichever comes first); a step not named is not allowed, and the guard refuses the forms it recognises; nothing on that skill's "never taken, named or not" list is ever covered by it (any forced push or history rewrite, a delete on a remote, a step that starts or raises a charge, or whose cost cannot be told, a secret or a person's data sent off the machine, any new public surface). An approval to publish lasts until the session ends. A new session confirms it with the operator once before publishing anything.
 3. Asked once: a release not yet approved by name, a new public repo, a visibility change, a new registry, pricing, positioning or compliance claims. These are what "a new public surface" means.
 
-**A habit command is asked alone.** A change to what a command the operator types by habit does is put to the operator on its own line, never inside a bundle. A yes to a bundle does not cover it. For the speed profile, questions about how the mode behaves are decided against the standing criterion of the person who runs the project, and reported in one line; the three red lines are unchanged.
+**A command the operator types out of habit is raised alone.** If a change alters what such a command does, it goes to the operator as its own question, never as part of a bundle; a yes to a bundle does not cover it. For the speed profile, a question about how the mode behaves is settled against the standing criterion of whoever runs the project, and reported in one line; the three red lines are unchanged.
 
 **Unratified views are advice.** A pending item in `paths.judgmentModel` is cited and labelled as unratified, never as the reason a call goes to the operator.
 
@@ -143,7 +143,7 @@ The one home of these rules; ε, γ, δ, the leads, reviewers and fixers point h
 1. One review round per unit, readers in parallel, depth sized to the change's risk.
 2. Only three things hold a unit: a security hole an outsider could use, data loss, or a false claim about a user's data. Every other finding, at any severity, becomes one known-issues row (in the lane's status file and the result's `risks_remaining`) and is fixed afterwards.
 3. A finding that needs an attacker who can already edit the project (its files, PATH or settings) is a known issue, not a hold.
-4. After a fix, check the fix against the finding it answers. Do not re-read the whole unit.
+4. After a fix, check the fix against only the finding it was written for; do not read the whole unit again.
 5. Two rounds is the ceiling, and the second needs a product reason stated in one sentence.
 6. A finding holds only the unit it blames. Units that passed land.
 7. No rule stops a whole lane, and a lane writes no stop rule for itself in advance.

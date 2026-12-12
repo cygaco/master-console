@@ -79,7 +79,7 @@ Ground your fix in the MC **application-security knowledge library** (`_knowledg
 - Run `npm run build` after your fix. If it fails, fix only YOUR code
 - Two rounds at most. If you cannot fix it, revert and report why
 - Commit your fix before returning — uncommitted work is lost
-- **After every fix, the Security Reviewer checks the fix against the finding it answers.** Your job ends at commit; the Security Reviewer owns re-verification
+- **After every fix, the Security Reviewer re-checks only the finding that fix was written for.** Your job ends at commit; the Security Reviewer owns re-verification
 
 ## Critical
 

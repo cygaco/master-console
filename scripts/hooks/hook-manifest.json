@@ -1,7 +1,7 @@
 {
   "$schema": "mc/hook-manifest/v1",
   "generatedFrom": "framework/hooks.registry.json",
-  "updatedAt": "sha256:7e7f8c68a43482d4",
+  "updatedAt": "sha256:c6ac61800e0b491c",
   "hooks": {
     "session-start.js": {
       "script": "scripts/hooks/session-start.js",
@@ -80,8 +80,16 @@
           "matcher": "Bash"
         },
         {
+          "hookEvent": "PreToolUse",
+          "matcher": "PowerShell"
+        },
+        {
           "hookEvent": "PostToolUse",
           "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PostToolUse",
+          "matcher": "PowerShell"
         }
       ],
       "failMode": "fail-closed",
@@ -99,6 +107,10 @@
         {
           "hookEvent": "PreToolUse",
           "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "PowerShell"
         },
         {
           "hookEvent": "PreToolUse",
@@ -120,6 +132,10 @@
         {
           "hookEvent": "PreToolUse",
           "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "PowerShell"
         }
       ],
       "failMode": "fail-closed",
@@ -137,6 +153,10 @@
         {
           "hookEvent": "PreToolUse",
           "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "PowerShell"
         }
       ],
       "failMode": "fail-closed",
@@ -154,6 +174,10 @@
         {
           "hookEvent": "PreToolUse",
           "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "PowerShell"
         }
       ],
       "failMode": "fail-open",
@@ -188,6 +212,10 @@
         {
           "hookEvent": "PreToolUse",
           "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "PowerShell"
         }
       ],
       "failMode": "fail-closed",
@@ -328,6 +356,10 @@
         {
           "hookEvent": "PostToolUse",
           "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PostToolUse",
+          "matcher": "PowerShell"
         }
       ],
       "failMode": "fail-open",
@@ -957,6 +989,10 @@
         {
           "hookEvent": "PreToolUse",
           "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "PowerShell"
         }
       ],
       "failMode": "fail-closed",
@@ -996,6 +1032,10 @@
         {
           "hookEvent": "PreToolUse",
           "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "PowerShell"
         }
       ],
       "failMode": "fail-closed",
@@ -1074,6 +1114,10 @@
         {
           "hookEvent": "PreToolUse",
           "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "PowerShell"
         }
       ],
       "failMode": "fail-open",

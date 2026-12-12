@@ -1152,6 +1152,46 @@ function scanNarrative(rel, text, ctx, opts) {
   return { hits: uniq, lines, evaluated: { 'narrative-speech': true, 'narrative-clock': true, 'narrative-provenance': true, 'narrative-closure': !isData && !noClosure } };
 }
 
+const HIST_NARR_KEYS = ['path', 'member', 'line_sha256', 'count', 'history_only', 'reason', 'line', 'commits'];
+const PLACE_KEYS = ['path', 'member', 'line', 'line_sha256', 'commits', 'reason'];
+function checkCommitList(list, what) {
+  if (!Array.isArray(list) || list.length < 1) throw new CannotRun(what + ' needs a non-empty commits list');
+  for (const c of list) if (typeof c !== 'string' || !/^[0-9a-f]{40}$/.test(c)) throw new CannotRun(what + ' has a commit id that is not a full lowercase id');
+  if (new Set(list).size !== list.length) throw new CannotRun(what + ' lists a commit twice');
+  return list.slice();
+}
+
+function loadHistoryPlaces(opts, env) {
+  opts = opts || {};
+  env = env || process.env;
+  let raw;
+  if (opts.historyPlaces) raw = readText(opts.historyPlaces, 'history places file');
+  else if (env.MC_NPC_HISTORY_PLACES_FILE) raw = readText(env.MC_NPC_HISTORY_PLACES_FILE, 'history places file');
+  else if (env.MC_NPC_HISTORY_PLACES) raw = env.MC_NPC_HISTORY_PLACES;
+  else return { given: false, places: [] };
+  let doc;
+  try { doc = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch (_) { throw new CannotRun('history places are not valid JSON'); }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || doc.schema !== 'mc/npc-history-places/v1' || !Array.isArray(doc.places)) throw new CannotRun('history places invalid');
+  for (const k of Object.keys(doc)) if (k !== 'schema' && k !== 'places') throw new CannotRun('history places has an unknown key');
+  const places = [];
+  const seen = new Set();
+  for (const p of doc.places) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) throw new CannotRun('history places invalid entry');
+    for (const k of Object.keys(p)) if (!PLACE_KEYS.includes(k)) throw new CannotRun('history places entry has an unknown key');
+    if (typeof p.path !== 'string' || !p.path || p.path.startsWith('/') || p.path.includes('\\') || path.posix.normalize(p.path) !== p.path || p.path.split('/').includes('..')) throw new CannotRun('history places entry has a bad path');
+    if (p.member !== 'quote') throw new CannotRun('history places carry the quote member only');
+    if (!Number.isInteger(p.line) || p.line < 1) throw new CannotRun('history places entry needs a line');
+    if (typeof p.line_sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(p.line_sha256)) throw new CannotRun('history places entry has a bad line hash');
+    if (typeof p.reason !== 'string' || !p.reason.trim()) throw new CannotRun('history places entry has no reason');
+    const commits = checkCommitList(p.commits, 'history places entry');
+    const key = p.member + '\0' + p.path + '\0' + p.line;
+    if (seen.has(key)) throw new CannotRun('history places lists a place twice');
+    seen.add(key);
+    places.push({ kind: 'quote', path: p.path, member: p.member, line: p.line, sha: p.line_sha256.toLowerCase(), commits });
+  }
+  return { given: true, places };
+}
+
 function loadNarrativeAllowlist(file) {
   if (!fs.existsSync(file)) return { entries: [], present: false };
   const doc = (() => { try { return JSON.parse(readText(file, 'narrative allowlist').replace(/^﻿/, '')); } catch (e) { if (e instanceof CannotRun) throw e; throw new CannotRun('narrative allowlist is not valid JSON'); } })();
@@ -1169,6 +1209,18 @@ function loadNarrativeAllowlist(file) {
     }
     if (e.history_only !== undefined && e.history_only !== true) throw new CannotRun('narrative allowlist entry has an invalid history_only');
     const historyOnly = e.history_only === true;
+    let hline = null;
+    let hcommits = null;
+    if (historyOnly) {
+      if (e.kind !== undefined) throw new CannotRun('narrative allowlist history_only entry has an unknown key');
+      for (const k of Object.keys(e)) if (!HIST_NARR_KEYS.includes(k)) throw new CannotRun('narrative allowlist history_only entry has an unknown key');
+      if (e.count !== undefined && e.count !== 1) throw new CannotRun('narrative allowlist history_only entry must have count 1');
+      if (!Number.isInteger(e.line) || e.line < 1) throw new CannotRun('narrative allowlist history_only entry needs a line');
+      hline = e.line;
+      hcommits = checkCommitList(e.commits, 'narrative allowlist history_only entry');
+    } else if (e.line !== undefined || e.commits !== undefined) {
+      throw new CannotRun('narrative allowlist entry has line or commits without history_only');
+    }
     let members;
     if (e.kind === 'citation') {
       if (typeof e.name !== 'string' || !e.name.trim() || typeof e.work !== 'string' || !e.work.trim()) throw new CannotRun('narrative allowlist citation needs name and work');
@@ -1178,7 +1230,7 @@ function loadNarrativeAllowlist(file) {
       if (!NARR_CHECKS.includes(mem)) throw new CannotRun('narrative allowlist entry has an unknown member');
       members = [mem];
     }
-    for (const m of members) entries.push({ path: e.path, member: m, sha: e.line_sha256.toLowerCase(), count, citation: e.kind === 'citation' ? e.name.trim() : null, historyOnly });
+    for (const m of members) entries.push({ path: e.path, member: m, sha: e.line_sha256.toLowerCase(), count, citation: e.kind === 'citation' ? e.name.trim() : null, historyOnly, line: hline, commits: hcommits });
   }
   return { entries, present: true };
 }
@@ -1223,12 +1275,16 @@ function runInner(opts) {
   const counts = {};
   const narrAllow = loadNarrativeAllowlist(opts.narrativeAllowlist ? path.resolve(opts.narrativeAllowlist) : path.join(root, 'ci', 'narrative-allowlist.json'));
   const narrAllowed = new Set(narrAllow.entries.filter((e) => !e.historyOnly).map((e) => e.member + '\0' + e.path + '\0' + e.sha));
-  const histAllowed = new Set(narrAllow.entries.map((e) => e.member + '\0' + e.path + '\0' + e.sha));
-  const histOnlyUsed = new Set();
+  const histAllowed = new Set(narrAllow.entries.filter((e) => !e.historyOnly).map((e) => e.member + '\0' + e.path + '\0' + e.sha));
+  const hp = loadHistoryPlaces(opts, opts.env);
+  if (hp.given && !opts.history) throw new CannotRun('--history-places needs --history');
+  const places = hp.places.concat(narrAllow.entries.filter((e) => e.historyOnly).map((e) => ({ kind: 'narrative', path: e.path, member: e.member, line: e.line, sha: e.sha, commits: e.commits })));
+  for (const pl of places) { pl.matched = false; pl.excused = false; }
 
   if (!selfTest(fp)) throw new CannotRun('control self-test failed (matchers did not hit the controls)');
 
   let history = null;
+  let histPlaces = null;
   let tags = [];
   if (opts.history) {
     if (!fs.existsSync(path.join(root, '.git'))) throw new CannotRun('--history needs a git repository');
@@ -1395,12 +1451,21 @@ function runInner(opts) {
       return { lines, body: utf8OrLatin1(body), headText: utf8OrLatin1(head) };
     };
 
-    const histNarr = (rel, text, rels) => {
+    const placeExcuses = (check, lineNo, sh, refs) => {
+      let ok = false;
+      for (const pl of places) {
+        if (pl.member !== check || pl.line !== lineNo || pl.sha !== sh) continue;
+        pl.matched = true;
+        if (refs && refs.length && refs.every((r) => r.commit && r.path === pl.path && pl.commits.includes(r.commit))) { pl.excused = true; ok = true; }
+      }
+      return ok;
+    };
+    const histNarr = (rel, text, rels, refs) => {
       const nr = scanNarrative(rel, text, nctx, { noClosure: true });
       for (const h of nr.hits) {
         const sh = lineSha(nr.lines[h.line - 1] || '');
-        const k = rels.map((r) => h.check + '\0' + r + '\0' + sh).find((x) => histAllowed.has(x));
-        if (k) { histOnlyUsed.add(k); continue; }
+        if (rels.some((r) => histAllowed.has(h.check + '\0' + r + '\0' + sh))) continue;
+        if (refs && placeExcuses(h.check, h.line, sh, refs)) continue;
         add(h.check, rel, h.line);
       }
     };
@@ -1449,8 +1514,13 @@ function runInner(opts) {
     }
 
     const blobPaths = new Map();
+    const blobRefs = new Map();
     const allPaths = new Set();
-    const listTree = (id) => {
+    const addRef = (blob, commit, p) => {
+      if (!blobRefs.has(blob)) blobRefs.set(blob, new Map());
+      blobRefs.get(blob).set((commit || '') + '\0' + p, { commit, path: p });
+    };
+    const listTree = (id, commit) => {
       const out = git(root, ['ls-tree', '-r', '-z', '--full-tree', id]).toString('latin1');
       for (const ent of out.split('\0')) {
         const m = /^(\d+) (\w+) ([0-9a-f]{40,64})\t([\s\S]*)$/.exec(ent);
@@ -1459,16 +1529,18 @@ function runInner(opts) {
         allPaths.add(p);
         if (!blobPaths.has(m[3])) blobPaths.set(m[3], new Set());
         blobPaths.get(m[3]).add(p);
+        addRef(m[3], commit, p);
       }
     };
     const listed = new Set();
-    for (const id of history) if (!listed.has(id)) { listed.add(id); listTree(id); }
+    for (const id of history) if (!listed.has(id)) { listed.add(id); listTree(id, id); }
     for (const x of extraTreeish) {
-      if (x.type === 'tree' || x.type === 'commit') { if (!listed.has(x.id)) { listed.add(x.id); listTree(x.id); } }
+      if (x.type === 'tree' || x.type === 'commit') { if (!listed.has(x.id)) { listed.add(x.id); listTree(x.id, x.type === 'commit' ? x.id : null); } }
       else {
         const p = 'blob:' + x.id.slice(0, 12);
         if (!blobPaths.has(x.id)) blobPaths.set(x.id, new Set());
         blobPaths.get(x.id).add(p);
+        addRef(x.id, null, p);
       }
     }
     for (const p of allPaths) {
@@ -1482,12 +1554,39 @@ function runInner(opts) {
         const an = analyzeBlob(o.data, rels, fp);
         if (an.filetype) add('filetype', rel, 0);
         if (an.pngName) add('name', rel, 0);
-        for (const text of an.texts) for (const h of scanText(text, fp, counts)) add(h.check, rel, h.line);
-        if (!an.binary && !an.filetype && an.texts.length === 1) histNarr(rel, an.texts[0], rels);
+        const refs = Array.from(blobRefs.get(o.id).values());
+        const one = !an.binary && !an.filetype && an.texts.length === 1;
+        for (const text of an.texts) {
+          const tl = one ? text.split(/\r\n|\r|\n/) : null;
+          for (const h of scanText(text, fp, counts)) {
+            if (one && placeExcuses(h.check, h.line, lineSha(tl[h.line - 1] || ''), refs)) continue;
+            add(h.check, rel, h.line);
+          }
+        }
+        if (one) histNarr(rel, an.texts[0], rels, refs);
       }
     }
-    for (const e of narrAllow.entries) {
-      if (e.historyOnly && !histOnlyUsed.has(e.member + '\0' + e.path + '\0' + e.sha)) throw new CannotRun('history_only narrative allowlist entry matches no history line (stale)');
+    const inHist = new Set(history);
+    for (const pl of places) {
+      pl.present = pl.commits.filter((c) => inHist.has(c));
+      pl.absent = pl.commits.filter((c) => !inHist.has(c));
+      for (const c of pl.present) {
+        let buf;
+        try { buf = git(root, ['cat-file', 'blob', c + ':' + pl.path]); } catch (_) { throw new CannotRun('history place is stale: ' + pl.path + ':' + pl.line + ' (file not in a listed commit)'); }
+        const ln = utf8OrLatin1(buf).split(/\r\n|\r|\n/)[pl.line - 1];
+        if (ln === undefined || lineSha(ln) !== pl.sha) throw new CannotRun('history place is stale: ' + pl.path + ':' + pl.line + ' (hash not at that line)');
+      }
+      if (pl.present.length && !pl.matched) throw new CannotRun('history place is stale: ' + pl.path + ':' + pl.line + ' (excused no hit)');
+    }
+    histPlaces = {};
+    for (const kind of ['quote', 'narrative']) {
+      const ps = places.filter((p) => p.kind === kind);
+      histPlaces[kind] = {
+        given: kind === 'quote' ? hp.given : true,
+        excused: ps.filter((p) => p.excused).length,
+        not_applied: ps.filter((p) => !p.present.length).length,
+        places: ps.map((p) => ({ path: p.path, line: p.line, commits_present: p.present, commits_absent: p.absent })),
+      };
     }
   }
 
@@ -1508,6 +1607,7 @@ function runInner(opts) {
   const rep = { ok, exit: ok ? 0 : 1, checks_run: checks, scanned, files_scanned: processed, violations, report_only: reportOnly };
   rep.fingerprints_freshness = hasFreshness(fp) ? 'verified' : 'unchecked';
   if (history) rep.history_narrative = NARR_CHECKS.filter((c) => !REPORT_ONLY.has(c));
+  if (histPlaces) rep.history_places = histPlaces;
   return rep;
 }
 
@@ -1522,6 +1622,7 @@ function parseArgs(argv) {
     if (a === '--root') { o.root = need(i); i++; }
     else if (a === '--fingerprints') { o.fingerprints = need(i); i++; }
     else if (a === '--narrative-allowlist') { o.narrativeAllowlist = need(i); i++; }
+    else if (a === '--history-places') { o.historyPlaces = need(i); i++; }
     else if (a === '--history') o.history = true;
     else if (a === '--json') o.json = true;
     else if (a === '--require-fresh') o.requireFresh = true;
@@ -1545,6 +1646,12 @@ function main(argv) {
     for (const v of report.violations) process.stdout.write('[' + v.check + '] ' + v.path + ':' + v.line + '\n');
     for (const v of report.report_only || []) process.stdout.write('[' + v.check + '] ' + v.path + ':' + v.line + ' REPORT-ONLY\n');
     if (report.exit === 2) process.stdout.write('CANNOT RUN: ' + report.error + '\n');
+    const hpr = report.history_places;
+    if (hpr) {
+      const tail = (k) => (k.not_applied > 0 ? ' (their commits are not in this history)' : '');
+      process.stdout.write(hpr.quote.given ? 'quote places: ' + hpr.quote.excused + ' excused, ' + hpr.quote.not_applied + ' not applied' + tail(hpr.quote) + '\n' : 'quote places: none given\n');
+      process.stdout.write('narrative places: ' + hpr.narrative.excused + ' excused, ' + hpr.narrative.not_applied + ' not applied' + tail(hpr.narrative) + '\n');
+    }
     if (report.fingerprints_freshness === 'unchecked') process.stdout.write('fingerprints freshness: unchecked (the list carries no source record)\n');
     process.stdout.write(
       'no-personal-content: ' + (report.exit === 0 ? 'PASS' : report.exit === 1 ? 'FAIL' : 'CANNOT-RUN') +
@@ -1554,7 +1661,7 @@ function main(argv) {
   return report.exit;
 }
 
-module.exports = { canonText, tokens, globToRegExp, isUtf16Bom, classifySourceFile, sourceEntries, digestSources, loadFingerprints, scanText, run, selfTest, NARR_CHECKS, scanNarrative, buildNarrativeContext, loadNarrativeAllowlist, lineSha };
+module.exports = { canonText, tokens, globToRegExp, isUtf16Bom, classifySourceFile, sourceEntries, digestSources, loadFingerprints, scanText, run, selfTest, NARR_CHECKS, scanNarrative, buildNarrativeContext, loadNarrativeAllowlist, loadHistoryPlaces, lineSha };
 
 if (require.main === module) {
   let code = 2;

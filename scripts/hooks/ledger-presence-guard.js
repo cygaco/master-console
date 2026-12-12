@@ -4,6 +4,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { readShellCommand } = require("./lib/shell-command");
 
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
@@ -16,10 +17,11 @@ process.stdin.on("end", () => {
 });
 
 function run(event) {
-  if (!event || event.tool_name !== "Bash") {
+  const sc = readShellCommand(event);
+  if (!sc) {
     process.exit(0);
   }
-  const command = (event.tool_input && event.tool_input.command) || "";
+  const command = sc.command || "";
   if (!command) process.exit(0);
 
   const exitCode =

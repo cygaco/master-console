@@ -1,5 +1,5 @@
 ---
-disable-model-invocation: true
+ask-first: true
 description: Enter solo mode — just Alpha and the user, no agent team
 ---
 
@@ -77,7 +77,7 @@ Report: "Solo mode active. Working directly — no agents, no gauntlet. What do 
 
 ### Step 4 (only when `--turbo` is passed): Apply turbo authorization
 
-After `scripts/mode-set.js solo` exits 0, if the operator passed `--turbo`, do not run `scripts/turbo/apply.js` yourself: the speed profile is the person's own line. In your report, give the person this line to type, with the per-mode default scope merged with their `--scope` / `--ttl` / `--reason` (theirs win on every overlapping field):
+After `scripts/mode-set.js solo` exits 0, if the operator passed `--turbo`, the person's `--turbo` asks for the speed profile: start `/session:turbo` with this line (the walk-away switch-on screen and the person's typed OK stay as `/session:turbo` defines them), with the per-mode default scope merged with their `--scope` / `--ttl` / `--reason` (theirs win on every overlapping field):
 
 ```
 /session:turbo --scope manifest-edit,write-jsonl --ttl 60m --reason "entered via /mode:solo --turbo"

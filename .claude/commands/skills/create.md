@@ -135,5 +135,5 @@ The plain-language hooks route a plain-words request from the skill file itself:
 `description` (first sentence first), `when_to_use` and `argument-hint`. Write those so a person's
 own words match them; there is no phrase list to maintain. A skill whose name or description
 says it deletes, deploys or spends, or whose frontmatter carries `confirm-first`, `ask-first` or
-`disable-model-invocation`, is marked "~": the model never starts it and gives the person the
-command to type. The word list and the flag keys live in `scripts/hooks/lib/plain/risk.js`.
+`disable-model-invocation`, is marked "~": the model starts it only when the person's own message named or asked for it, never on
+its own idea. The word list and the flag keys live in `scripts/hooks/lib/plain/risk.js`.

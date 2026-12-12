@@ -46,8 +46,8 @@ Three rules that flow from this:
 1. **No self-judging.** The agent that authors a work unit never reviews it. The
    `backend-builder` builds; the `backend-reviewer` reviews. The `backend-fixer` fixes
    after a FAIL; the `backend-reviewer` checks each fix — not you, not the fixer.
-2. **The fix is checked against its finding.** After a fix, the `backend-reviewer` checks
-   the fix against the finding it answers — not a full re-read of the unit. Two rounds at
+2. **The fix is checked against its finding.** After a fix, the `backend-reviewer` re-checks
+   only the finding that fix was written for, without reading the whole unit again. Two rounds at
    most, the second needing a product reason in one sentence; a unit still FAIL after that
    is set aside as an **arbitration-needed** record for the Director of Engineering (first
    sentence: what is broken) — not silently shipped. The other units land.

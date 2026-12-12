@@ -1,0 +1,51 @@
+# Everyday PowerShell commands, written for tests (synthetic: no real path or name). One command per line; \n stands for a newline.
+# Every one of them must pass every guard the PowerShell tool now meets (scripts/hooks/powershell-parity.test.js).
+Get-ChildItem -Recurse -Filter *.json
+Get-ChildItem runtime -Recurse -Filter *.log | Select-Object -First 20
+ls -Recurse -Filter *.md
+dir scripts | Sort-Object Name
+gci . -Recurse -Include *.js | Measure-Object
+Get-Content runtime\notes.txt -Tail 40
+gc .\build.log -Tail 10 -Wait
+Get-Content package.json | Select-String '"version"'
+Select-String -Path scripts\*.js -Pattern 'TODO' -List
+Get-Process | Where-Object { $_.CPU -gt 100 } | Select-Object -First 5 Name, Id
+Get-Process node | Select-Object Id, StartTime
+Stop-Process -Id 4242 -Force
+Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Select-Object ProcessId, CommandLine
+Test-Path runtime\out
+if (Test-Path .\dist) { Write-Output 'dist exists' }
+New-Item -ItemType Directory -Path runtime\scratch -Force
+New-Item -ItemType File -Path runtime\scratch\a.txt
+Set-Location scripts; git status
+Set-Location C:\work\sample; git log --oneline -5
+cd runtime; git diff --stat
+git -C C:\work\sample log --oneline -3
+git status --short
+git diff --stat
+GIT.EXE log --oneline -3
+& 'C:\Program Files\Git\cmd\git.exe' status
+node scripts\build-docs.js --quiet
+node scripts/x.js | Select-Object -Last 3
+npm test
+npm run lint -- --fix
+Get-Content a.txt | Measure-Object -Line -Word
+(Get-Item .\package.json).Length
+$f = 'package.json'; (Get-Item $f).Length
+$count = (Get-ChildItem runtime -Recurse | Measure-Object).Count; Write-Output $count
+Remove-Item $env:TEMP\scratch-1.txt
+Remove-Item -Force runtime\scratch\a.txt
+Remove-Item -Recurse -Force runtime\scratch
+Copy-Item package.json runtime\package.copy.json
+Copy-Item -Path scripts\x.js -Destination runtime\x.copy.js
+Move-Item runtime\a.tmp runtime\b.tmp
+Set-Content -Path runtime\scratch\note.txt -Value 'plain text'
+"hello" | Out-File -FilePath runtime\scratch\hello.txt
+Add-Content runtime\scratch\note.txt 'one more line'
+$x = 5; $y = $x * 2; Write-Output $y
+$items = 1..5 | ForEach-Object { $_ * 2 }; $items -join ','
+Write-Output @'\nA plain here-string with two lines\nand no code in it\n'@
+$text = @"\nplain text only\n"@
+Get-Date -Format 'yyyy-MM-dd'
+Get-Location
+Write-Host 'done'

@@ -32,7 +32,7 @@ Your cwd MUST be inside a `.worktrees/wt-*` path. If it resolves to the main pro
 
 You fix ONE specific frontend issue identified by the frontend-reviewer or the Frontend Lead. You receive a structured Fix Brief and produce a targeted, minimal fix scoped to UI/component code. Nothing more.
 
-After you commit your fix, the **frontend-reviewer checks the fix against the finding it answers** — not a full re-read of the unit.
+After you commit your fix, the **frontend-reviewer re-checks only the finding that fix was written for**, without reading the whole unit again.
 
 ## Fix Brief
 

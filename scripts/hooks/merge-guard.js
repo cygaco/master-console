@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { PROJECT } = require("./lib/paths");
 const { logEvent } = require("./lib/logger");
+const { readShellCommand, unreadableLine } = require("./lib/shell-command");
 
 const STORE_PATH = path.resolve(PROJECT, ".claude", "agents", "store.json");
 
@@ -79,16 +80,33 @@ process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
   try {
     const event = JSON.parse(input);
-    const toolName = event.tool_name || "";
 
-    if (toolName !== "Bash") {
+    const sc = readShellCommand(event);
+    if (!sc) {
       process.exit(0);
     }
 
-    const command = (event.tool_input || {}).command || "";
+    const command = sc.command;
     const cmd = command.trim();
 
     if (!cmd) {
+      if (event.tool_response === undefined && sc.tool === "PowerShell" && (sc.encoded || sc.unreadable)) {
+        if (sc.encoded) {
+          block(unreadableLine(sc.unreadable));
+        }
+        let wa = null;
+        try {
+          wa = require("../turbo/walkaway.js").guardDecision(
+            { ...event, cwd: event.cwd || process.cwd() },
+            PROJECT,
+          );
+        } catch {
+          wa = null;
+        }
+        if (wa && wa.deny) {
+          block(wa.reason);
+        }
+      }
       process.exit(0);
     }
 
@@ -136,6 +154,24 @@ process.stdin.on("end", () => {
     }
 
     {
+      let recordWrite = false;
+      try {
+        recordWrite = require("./lib/plain/asked.js").bashWritesFolder(cmd, PROJECT) === true;
+      } catch {
+        recordWrite = false;
+      }
+      if (recordWrite) {
+        block(
+          "That write is refused: the plain-language record folder is written only by the prompt hook, not by a shell write the guard recognises.",
+        );
+      }
+    }
+
+    if (sc.tool === "PowerShell" && sc.encoded) {
+      block(unreadableLine(sc.unreadable));
+    }
+
+    {
       let wa = null;
       try {
         wa = require("../turbo/walkaway.js").guardDecision(
@@ -157,9 +193,9 @@ process.stdin.on("end", () => {
     }
 
     {
-      const m = cmd.match(
+      const m = sc.tool === "Bash" ? cmd.match(
         /^\s*cd\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s*&&\s*(.+)$/,
-      );
+      ) : null;
       if (m) {
         const target = m[1] || m[2] || m[3];
         const tail = m[4];

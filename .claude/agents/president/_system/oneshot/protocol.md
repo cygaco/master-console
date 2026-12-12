@@ -109,7 +109,7 @@ Read these documents FIRST, in order:
       - QUALITY STANDARDS: specific checks that failed
    b. Spawn fix agent with the unified brief (hold-class findings only; two rounds at most, the second needing a product reason in one sentence)
    c. After fix: snapshot diff — compare file hashes before and after
-   d. Check the fix against the finding it answers: the reviewer that raised it re-checks that finding in the changed files only. Do not re-read the whole feature.
+   d. Check the fix against only the finding it was written for: the reviewer that raised it checks the fix against that finding in the changed files only. Do not re-read the whole feature.
    e. If the check passes: done. If not and a second round is justified: one more fix. Otherwise skip the feature with one plain sentence saying what is broken.
 6. Update store.json with results + snapshots
 7. Skip celebrations (points scoring is not included in this release)

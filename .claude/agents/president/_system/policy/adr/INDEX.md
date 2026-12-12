@@ -60,3 +60,6 @@ Format: `ADR-00NN — title — the rule, in one sentence.` for a record in this
 - ADR-0055 — Not part of the public copy.
 - ADR-0056 — Not part of the public copy.
 - ADR-0057 — A project-move command, and a backup that is not a branch — The move command is a dry run until applied with a matching plan id, the only push goes to a backup area and only for a private repository, and the remote is read without fetching.
+- ADR-0058 — Not part of the public copy.
+- ADR-0059 — Skills run however the person delivers them — A skill the person names or asks for in their own message runs, typed, pasted or dictated; the Skill-tool guard still refuses a deny-class skill the message did not ask for, and only interactive sessions record what was asked.
+- ADR-0060 — The public copy carries a release capsule the generator builds from the files it ships — The generator writes the capsule when it generates the copy, a workshop capsule never ships, and the update checks that capsule only for a source that is a public copy.

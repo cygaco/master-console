@@ -54,6 +54,14 @@ function flagLinesIn(lines) {
   return out;
 }
 
+const DELETE_WORDS = ['delete', 'deletion', 'destroy', 'drop', 'wipe', 'purge', 'erase', 'remove', 'removal', 'uninstall'];
+const DELETE_FORMS = new Set(DELETE_WORDS.flatMap(inflections));
+function deleteWordsIn(text) {
+  const hit = [];
+  for (const t of tokens(text)) if (DELETE_FORMS.has(t) && !hit.includes(t)) hit.push(t);
+  return hit;
+}
+
 function denyClass({ names = [], description = '', whenToUse = '', fm = {}, flagged = [] } = {}) {
   const flags = [...new Set([...(flagged || []), ...flagsIn(fm)])];
   if (flags.length) return { kind: 'flag', flag: flags[0] };
@@ -65,4 +73,5 @@ function denyClass({ names = [], description = '', whenToUse = '', fm = {}, flag
 module.exports = {
   DENY_WORDS, FLAG_KEYS, IRREGULAR, DENY_FORMS,
   inflections, tokens, denyWordsIn, flagValueSet, flagsIn, flagLinesIn, denyClass,
+  DELETE_WORDS, DELETE_FORMS, deleteWordsIn,
 };

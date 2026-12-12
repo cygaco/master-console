@@ -30,7 +30,7 @@ test("a fresh write holds only exec entries and a second run adds nothing", (t) 
   write(dir);
   const first = fs.readFileSync(path.join(dir, SETTINGS), "utf8");
   const all = entries(JSON.parse(first));
-  assert.strictEqual(all.length, 24);
+  assert.strictEqual(all.length, 27);
   for (const h of all) {
     assert.strictEqual(h.command, "node");
     assert.match(h.args[0], /^\$\{CLAUDE_PROJECT_DIR\}\/scripts\/hooks\/[\w-]+\.js$/);

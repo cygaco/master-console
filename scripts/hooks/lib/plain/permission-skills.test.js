@@ -28,7 +28,7 @@ test("every permission-writing skill that ships is deny-class through its flag",
     const f = path.join(ROOT, ".claude", "commands", ...m.split("/")) + ".md";
     if (!fs.existsSync(f)) continue;
     const d = denyOf(fs.readFileSync(f, "utf8"), m.replace(/\//g, ":"));
-    assert.ok(d && d.kind === "flag" && d.flag === "disable-model-invocation", `${m} must carry disable-model-invocation: true (got ${JSON.stringify(d)})`);
+    assert.ok(d && d.kind === "flag" && d.flag === "ask-first", `${m} must carry ask-first: true (got ${JSON.stringify(d)})`);
     checked++;
   }
   assert.ok(checked > 0, "no member found");
@@ -37,7 +37,7 @@ test("every permission-writing skill that ships is deny-class through its flag",
 test("removing the flag from a member makes it startable again (the check has teeth)", () => {
   const f = path.join(ROOT, ".claude", "commands", "session", "turbo.md");
   if (!fs.existsSync(f)) return;
-  const stripped = fs.readFileSync(f, "utf8").replace(/^disable-model-invocation:\s*true\s*\r?\n/m, "");
+  const stripped = fs.readFileSync(f, "utf8").replace(/^ask-first:\s*true\s*\r?\n/m, "");
   assert.strictEqual(denyOf(stripped, "session:turbo"), null, "without the flag /session:turbo has no deny word, so the model could start it");
 });
 

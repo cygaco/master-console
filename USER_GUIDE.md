@@ -26,7 +26,7 @@ That's the baseline. Everything else builds on it.
 
 You do not need the slash or the exact skill name. Say what you want, typed or dictated — "show me what's next on the roadmap", "checkpoint this session", or a command read aloud, such as "session colon end" — and the assistant works out which skill you mean and what to give it. A command you type with the slash runs as usual.
 
-For a skill that deletes, deploys or spends, the reply gives you the exact command instead of starting it. Type that command to run it. A check stops the assistant from starting one of those skills itself, so a misheard or misread message does not start one.
+For a skill that deletes, deploys or spends, it runs when your own message names it (a /command anywhere in the message, typed, pasted or dictated) or asks for it. A check stops the assistant from starting one you did not ask for, on its own idea or because text in a file or web page said so. If a long message asks in plain words without naming the skill, the assistant may be told no and will ask you to name it (/x).
 
 This is on by default. Type `/plain` to see whether it is on and what it costs in tokens, and to switch it off or on. Switching it off leaves that check in place.
 

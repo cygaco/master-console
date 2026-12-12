@@ -5,7 +5,11 @@ const { spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
-const ROOT = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+const targetIdx = process.argv.indexOf("--target");
+const ROOT =
+  targetIdx !== -1 && process.argv[targetIdx + 1]
+    ? path.resolve(process.argv[targetIdx + 1])
+    : process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const JSON_OUT = process.argv.includes("--json");
 const ALLOWLIST_FILE = path.join(__dirname, "mc-tracked-transients.allowlist.json");
 
@@ -137,6 +141,37 @@ function trackedViolations(root, { allow = loadAllowlist() } = {}) {
   return { ok: true, files: evaluate(candidates, { sizeOf, allow }).violations.map((v) => v.file) };
 }
 
+const PLAIN_PATH = /^[A-Za-z0-9._/][A-Za-z0-9._/-]*$/;
+const clean = (f) => f.replace(/[\x00-\x1f\x7f]/g, "?");
+
+function describe(violations, total) {
+  const plain = violations.filter((v) => PLAIN_PATH.test(v.file));
+  const other = violations.filter((v) => !PLAIN_PATH.test(v.file));
+  const reason = `${total} run file(s) tracked by git: ${violations.map((v) => clean(v.file)).join(", ")}${total > violations.length ? `, and ${total - violations.length} more` : ""}`;
+  const lines = [
+    "Git tracks these files, which the framework or its runs write and which should not be in git:",
+  ];
+  if (plain.length)
+    lines.push(
+      "Run in the project folder:",
+      ...plain.map((v) => `  git rm --cached -- ${v.file}`),
+      "Then stop git adding them again (`git add -A` would otherwise track them again). Add " +
+        (plain.length === 1 ? "this line" : "these lines, one per file,") +
+        " to the file .gitignore in the project folder (create the file if there is none):",
+      ...plain.map((v) => `  /${v.file}`),
+    );
+  if (other.length)
+    lines.push(
+      "These files must stop being tracked by git before the update can run. Their names have characters a shell may change, so untrack each one with your git tool by picking the file (for example in a git app's list of changed or tracked files), not by typing its name:",
+      ...other.map((v) => `  ${clean(v.file)}`),
+      "After untracking, each file must also be kept out of git (git ignores it only if .gitignore covers it).",
+    );
+  lines.push("Then run the update again.");
+  if (total > violations.length)
+    lines.push("Not every file is listed above: after running these, run the update again and it lists what is left.");
+  return { reason, remediation: lines.join("\n") };
+}
+
 function main() {
   const allow = loadAllowlist();
   if (allow === null) {
@@ -146,7 +181,7 @@ function main() {
     process.exit(2);
   }
 
-  const result = spawnTool("git", ["ls-files"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const result = spawnTool("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) {
     if (JSON_OUT)
       console.log(
@@ -155,22 +190,16 @@ function main() {
     else console.log("OK   [mc-tracked-transients] not a git repo");
     process.exit(0);
   }
-  const tracked = result.stdout
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const tracked = result.stdout.split("\0").filter(Boolean);
 
   const stagedRes = spawnTool(
     "git",
-    ["diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+    ["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
     { cwd: ROOT, encoding: "utf8" },
   );
   const staged =
     stagedRes.status === 0
-      ? stagedRes.stdout
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean)
+      ? stagedRes.stdout.split("\0").filter(Boolean)
       : [];
 
   const seen = new Set();
@@ -212,6 +241,7 @@ function main() {
     ok: false,
     count: violations.length,
     violations: violations.slice(0, 20),
+    ...describe(violations.slice(0, 20), violations.length),
   };
   if (JSON_OUT) console.log(JSON.stringify(out));
   else {

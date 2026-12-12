@@ -52,6 +52,8 @@
 .claude/agents/president/_system/policy/adr/0000-template.md
 .claude/agents/president/_system/policy/adr/0042-repo-role-explicit-declarations-and-install-record.md
 .claude/agents/president/_system/policy/adr/0057-a-project-move-command.md
+.claude/agents/president/_system/policy/adr/0059-skills-run-however-the-person-delivers-them.md
+.claude/agents/president/_system/policy/adr/0060-the-public-copy-carries-a-release-capsule-the-generator-builds.md
 .claude/agents/president/_system/policy/adr/INDEX.md
 .claude/agents/president/_system/policy/current-stage.md
 .claude/agents/president/_system/policy/decision-policy.md
@@ -765,6 +767,7 @@ fixtures/hooks/plain-session/not-session.json
 fixtures/hooks/plain-session/session-start.json
 fixtures/hooks/response-size-guard/oversized-agent.json
 fixtures/hooks/retro-presence-check/stop.json
+fixtures/hooks/shell-command/everyday-powershell.txt
 fixtures/hooks/worktree-preflight/non-builder-agent.json
 fixtures/install-empty-next-app/README.md
 fixtures/install-empty-next-app/package.json
@@ -777,6 +780,9 @@ framework/admin-panel-registry.json
 framework/hooks.registry.json
 framework/panel-registry.json
 framework/paths.registry.json
+framework/releases/2.5.1/checksums.json
+framework/releases/2.5.1/framework-manifest.json
+framework/releases/2.5.1/release.json
 install.ps1
 package.json
 patterns/ADMISSION.md
@@ -1509,6 +1515,7 @@ scripts/hooks/handoff-live.js
 scripts/hooks/handoff-live.test.js
 scripts/hooks/hook-entry-form.test.js
 scripts/hooks/hook-manifest.json
+scripts/hooks/hooks-registry-powershell.test.js
 scripts/hooks/journal-off.test.js
 scripts/hooks/learning-validator.js
 scripts/hooks/ledger-presence-guard.js
@@ -1538,6 +1545,8 @@ scripts/hooks/lib/operator-contract.js
 scripts/hooks/lib/paths.generated.js
 scripts/hooks/lib/paths.js
 scripts/hooks/lib/paths.repo-relative.test.js
+scripts/hooks/lib/plain/asked.js
+scripts/hooks/lib/plain/asked.test.js
 scripts/hooks/lib/plain/catalog.js
 scripts/hooks/lib/plain/core.js
 scripts/hooks/lib/plain/core.test.js
@@ -1551,6 +1560,7 @@ scripts/hooks/lib/plain/risk.js
 scripts/hooks/lib/plain/safefs.js
 scripts/hooks/lib/plain/text.js
 scripts/hooks/lib/plain/where.js
+scripts/hooks/lib/powershell-aliases.json
 scripts/hooks/lib/project-checks.js
 scripts/hooks/lib/project-config-operator-contract.test.js
 scripts/hooks/lib/project-config-product.test.js
@@ -1569,6 +1579,10 @@ scripts/hooks/lib/retention.test.js
 scripts/hooks/lib/role-aliases.js
 scripts/hooks/lib/rotate.js
 scripts/hooks/lib/rotate.test.js
+scripts/hooks/lib/shell-command-forms.test.js
+scripts/hooks/lib/shell-command-newitem-force.test.js
+scripts/hooks/lib/shell-command.js
+scripts/hooks/lib/shell-command.test.js
 scripts/hooks/lib/split-brain-core.js
 scripts/hooks/lib/tool-path.js
 scripts/hooks/lib/untrusted-content.js
@@ -1586,11 +1600,13 @@ scripts/hooks/operator-contract-lint.test.js
 scripts/hooks/ownership-guard.js
 scripts/hooks/path-guard.js
 scripts/hooks/path-registry-guard.js
+scripts/hooks/plain-asked.test.js
 scripts/hooks/plain-guard.js
 scripts/hooks/plain-hooks.test.js
 scripts/hooks/plain-prompt.js
 scripts/hooks/plain-session.js
 scripts/hooks/policy-guards-shipped-policy.test.js
+scripts/hooks/powershell-parity.test.js
 scripts/hooks/pre-commit-check-lib.js
 scripts/hooks/pre-commit-check-lib.test.js
 scripts/hooks/pre-commit-steps-check.js
@@ -1677,6 +1693,7 @@ scripts/mc/journal.js
 scripts/mc/journal.test.js
 scripts/mc/json-text-edit.js
 scripts/mc/lf-normalize-target.js
+scripts/mc/lib/capsule-commit.js
 scripts/mc/lib/content-hash.js
 scripts/mc/lib/free-sibling.js
 scripts/mc/lib/install-version-guard.js
@@ -1684,6 +1701,8 @@ scripts/mc/lib/merge-local.js
 scripts/mc/lib/provider-autofix.js
 scripts/mc/lib/provider-rca.js
 scripts/mc/lib/provider-tier-config.js
+scripts/mc/lib/public-capsule.js
+scripts/mc/lib/public-capsule.test.js
 scripts/mc/lib/update-events-session.test.js
 scripts/mc/lib/update-events.js
 scripts/mc/lib/write-via-temp.js
@@ -1793,6 +1812,8 @@ scripts/mc/transaction.js
 scripts/mc/update-apply-source-line.test.js
 scripts/mc/update-claude-version.test.js
 scripts/mc/update-closing-report.test.js
+scripts/mc/update-entry-docs.js
+scripts/mc/update-entry-docs.test.js
 scripts/mc/update-full-plan.test.js
 scripts/mc/update-hook-notes.test.js
 scripts/mc/update-keep-local.test.js
@@ -2036,6 +2057,7 @@ scripts/timeline/check.js
 scripts/trackers/init.js
 scripts/trackers/init.test.js
 scripts/trackers/validate.js
+scripts/trackers/validate.test.js
 scripts/truth-compiler.js
 scripts/truth-compiler.test.js
 scripts/turbo/apply-second-day.test.js
@@ -2048,6 +2070,7 @@ scripts/turbo/permission-profile.js
 scripts/turbo/spend-ledger.js
 scripts/turbo/walkaway-echo.test.js
 scripts/turbo/walkaway-falsifiers.test.js
+scripts/turbo/walkaway-powershell.test.js
 scripts/turbo/walkaway-regression.test.js
 scripts/turbo/walkaway-texts.test.js
 scripts/turbo/walkaway.fixture.js

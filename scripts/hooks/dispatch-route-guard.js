@@ -5,6 +5,7 @@ const mcEnv = require("./lib/mc-env");
 
 const path = require("path");
 const { isNetworkPath } = require("./lib/network-path");
+const { readShellCommand } = require("./lib/shell-command");
 
 const PROJECT_DIR = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
@@ -973,9 +974,10 @@ process.stdin.on("end", () => {
       process.exit(0);
     }
 
-    if (event.tool_name !== "Bash") process.exit(0);
+    const sc = readShellCommand(event);
+    if (!sc) process.exit(0);
     if (event.tool_response !== undefined) process.exit(0);
-    const cmd = ((event.tool_input || {}).command || "").trim();
+    const cmd = (sc.command || "").trim();
     if (!cmd) process.exit(0);
 
     if (probeBypass(cmd)) process.exit(0);

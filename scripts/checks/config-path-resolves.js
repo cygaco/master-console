@@ -112,6 +112,10 @@ const OPTIONAL_REQUIRES = {
     reason: "generated rules: scripts/paths/build.js writes them from the paths registry; path-lint.js requires them inside try/catch and uses its embedded rules until they exist",
     from: ["scripts/path-lint.js"],
   },
+  "tests/public-repo/generator-r2.test.js": {
+    reason: "the public-copy generator's test harness (makeEnv), which only the publishing repository carries; update-public-capsule.test.js requires it after an existsSync() check and skips the one case (a2) that needs it, while every update case still runs",
+    from: ["scripts/mc/update-public-capsule.test.js"],
+  },
   "scripts/public-repo/settings-seed.js": {
     reason: "the public copy's settings-seed compiler, which only the publishing repository carries; system/coherence.test.js runs it only when the tree carries _mc/settings/defaults.json (installs and the public copy do not) and otherwise checks the compiled .claude/settings.json",
     from: ["scripts/system/coherence.test.js"],

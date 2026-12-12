@@ -1,5 +1,5 @@
 ---
-disable-model-invocation: true
+ask-first: true
 description: Pick up the previous session and KEEP GOING — load the handoff, re-establish mode + team + turbo, and start executing the next action autonomously. The human shouldn't have to do anything.
 user-invocable: true
 ---
@@ -37,7 +37,7 @@ Read the loaded handoff + `TRACKER.md`. Establish: the active epic/sprint, the n
 ### Step 3 — Re-establish the substrate
 Bring the operating environment back to where the handoff expects it:
 - **Mode + team.** If the handoff indicates sprint/adhoc work in flight, enter the mode without the Skill tool, but only when the mode name matches `^[a-z0-9-]+$`, `.claude/commands/mode/<mode>.md` exists as a plain file (not a link), and it names no delete, deploy or spend action. Then read that file and carry out its steps yourself (the `node scripts/mode-set.js <mode>` call and the named team spawns it lists), and stand up the persistent team per that mode's Step 1.5/1.75 — plain names (`Epsilon`/`Beta`), reconcile any stale members (step 1.75 reconciliation), confirm BOTH readiness pings before proceeding. If the name does not match, the file is missing or is a link, or it names such an action, do not enter the mode yourself: give the person the `/mode:<mode>` line to type. **Honor the operating model the handoff names** — e.g. if it says "ε orchestrates, α is the thin substrate-hand," hand ε the orchestration rather than doing the legwork in α.
-- **Turbo (`--turbo`).** If `--turbo` was passed, do not run `/session:turbo` or `scripts/turbo/apply.js` yourself: the speed profile is the person's own line. Your first report gives the person the one line to type: `/session:turbo` (with the handoff's prior scope, if any). If the handoff notes a still-live grant, just verify it rather than re-granting.
+- **Turbo (`--turbo`).** If `--turbo` was passed, the person's `--turbo` asks for the speed profile: start `/session:turbo` (with the handoff's prior scope, if any); its walk-away switch-on screen and the person's typed OK stay as it defines them. If the handoff notes a still-live grant, just verify it rather than re-granting.
 - **Worktrees / branch.** If the handoff says to resume on a specific branch (e.g. an unmerged mid-fix-cycle sprint branch), `git switch` to it. Preserved worktrees named in the handoff are the build surfaces — don't recreate them.
 
 ### Step 4 — Execute the next action (autonomously, within bounds)

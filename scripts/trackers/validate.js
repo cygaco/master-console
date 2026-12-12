@@ -775,8 +775,39 @@ function evaluate(input) {
     add("definition-drift", details);
   }
 
+  {
+    const details = [];
+    if (!roadmapPresent) {
+      details.push("ROADMAP.md is missing — cannot verify roadmap row ids are unique (fail-closed)");
+    } else {
+      for (const dup of findDuplicateRoadmapIds(roadmapRaw, roadmapArchiveRaw)) {
+        details.push(
+          `roadmap row id ${dup.id} is defined ${dup.where.length} times: ${dup.where.join(" and ")}`
+        );
+      }
+    }
+    add("roadmap-id-unique", details);
+  }
+
   const ok = checks.every((c) => c.status === "PASS");
   return { ok, checks, fatal: false };
+}
+
+const ROADMAP_ROW_DEF_RE = /^\s*(?:\d+\.|[-*])\s+\*\*(RM-\d{8}-\d+)\s+·\s/;
+
+function findDuplicateRoadmapIds(roadmapText, archiveText) {
+  const seen = new Map();
+  const scan = (text, file) => {
+    String(text || "").split(/\r?\n/).forEach((line, i) => {
+      const m = ROADMAP_ROW_DEF_RE.exec(line);
+      if (!m) return;
+      if (!seen.has(m[1])) seen.set(m[1], []);
+      seen.get(m[1]).push(`${file}:${i + 1}`);
+    });
+  };
+  scan(roadmapText, "ROADMAP.md");
+  scan(archiveText, ROADMAP_ARCHIVE);
+  return [...seen.entries()].filter(([, w]) => w.length > 1).map(([id, where]) => ({ id, where }));
 }
 
 function escapeRe(s) {
@@ -1534,6 +1565,32 @@ function selftest() {
     assert(checkOf(res, "definition-drift").details.some((d) => /epic/i.test(d)), "names the drifted term");
   });
 
+  t("(u) coherent → roadmap-id-unique PASS", () => assert(passes(evaluate(coherent()), "roadmap-id-unique")));
+  t("(u) two definitions of one row id → roadmap-id-unique FAIL naming id and both lines", () => {
+    const s = coherent();
+    s.roadmap = s.roadmap + "\n\n1. **RM-20260101-7 · First row**: a\n2. **RM-20260101-7 · Second row**: b\n";
+    const res = evaluate(s);
+    assert(fails(res, "roadmap-id-unique"), "a doubly-defined id must fail");
+    assert(checkOf(res, "roadmap-id-unique").details.some((d) => /RM-20260101-7/.test(d) && /ROADMAP\.md:\d+ and ROADMAP\.md:\d+/.test(d)), "names the id and both lines");
+  });
+  t("(u) one definition + a later mention → roadmap-id-unique PASS", () => {
+    const s = coherent();
+    s.roadmap = s.roadmap + "\n\n1. **RM-20260101-7 · First row**: a\n2. **RM-20260101-8 · Other row**: see RM-20260101-7\n3. **RM-20260101-7** — moved elsewhere\n";
+    assert(passes(evaluate(s), "roadmap-id-unique"), "a mention is not a definition");
+  });
+  t("(u) definition in roadmap + same id in archive → roadmap-id-unique FAIL", () => {
+    const s = coherent();
+    s.roadmap = s.roadmap + "\n\n- **RM-20260101-9 · Row**: a\n";
+    s.roadmapArchive = "- **RM-20260101-9 · Row again**: b\n";
+    assert(fails(evaluate(s), "roadmap-id-unique"), "cross-file duplicate must fail");
+  });
+  t("(u) absent roadmap → roadmap-id-unique FAIL (fail-closed)", () => {
+    const s = coherent();
+    s.roadmap = "";
+    s.roadmapPresent = false;
+    assert(fails(evaluate(s), "roadmap-id-unique"), "absent roadmap must fail closed");
+  });
+
   t("missing tracker → not-ok, fail-closed (no throw)", () => {
     const res = evaluate({ tracker: "", trackerPresent: false, items: [], linkTargets: {}, pathExists: coherentPaths });
     assert(!res.ok, "missing tracker must not be ok");
@@ -1639,9 +1696,9 @@ function selftest() {
   t("(deixis) 'right now' (deictic) → FLAGGED", () =>
     assert(deixisWarns("# Active Epics\n\n- Do this right now.\n").length >= 1, "deictic 'right now' must flag"));
 
-  t("(deixis) advisory is separate from the 19 binding checks (report-only)", () => {
+  t("(deixis) advisory is separate from the 20 binding checks (report-only)", () => {
     const res = evaluate(coherent());
-    assert(res.checks.length === 19, "binding suite must be exactly 19 checks, got " + res.checks.length);
+    assert(res.checks.length === 20, "binding suite must be exactly 20 checks, got " + res.checks.length);
     assert(!res.checks.some((c) => c.check === "session-relative-language"),
       "deixis check must NOT be in the binding checks array");
   });
@@ -1658,7 +1715,7 @@ function selftest() {
     process.stderr.write(`\n${NAME} selftest: ${results.length - failed.length}/${results.length} passed, ${failed.length} FAILED\n`);
     process.exit(1);
   }
-  process.stdout.write(`\n${NAME} selftest: ${results.length}/${results.length} bite cases passed (positive + b–t fire both ways + archive seam + fail-closed + advisory deixis)\n`);
+  process.stdout.write(`\n${NAME} selftest: ${results.length}/${results.length} bite cases passed (positive + b–u fire both ways + archive seam + fail-closed + advisory deixis)\n`);
   process.exit(0);
 }
 
@@ -1707,6 +1764,7 @@ if (require.main === module) main();
 
 module.exports = {
   evaluate,
+  findDuplicateRoadmapIds,
   evaluateDeixis,
   splitClauses,
   clauseHasAnchor,

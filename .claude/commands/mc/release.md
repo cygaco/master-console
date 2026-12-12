@@ -68,6 +68,10 @@ The canonical version (in the MC repo) is the original engine — when you're in
 /mc:release --resume-from <N> --apply
 ```
 
+## Before the real cut — rehearse it
+
+Run the whole command first into a throwaway: a local bare repository standing in for the remote, fed from a clone that carries every tag and the full history (a shallow clone, or one missing tags, gives wrong results in the history-dependent steps), with the real release notes. Where the release changes installed projects, prove the update on full copies of real installs in each starting state. A copy is not isolated: its records still hold the original's absolute paths, so never run an undo or a resume from a copied record, and check afterwards that the real install is unchanged. Nothing enforces the rehearsal; say in the request for the go-ahead that it ran and what it found.
+
 ## Failure modes
 
 - **Stage 0** can't find canonical → pass `--canonical <path>` explicitly.

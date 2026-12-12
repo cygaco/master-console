@@ -71,7 +71,7 @@ Dispatch the readers in parallel (one bounded-wrapper call each, issued together
 Only a hold-class finding (an outsider-usable security hole, data loss, a false claim about a user's data) holds the feature. Every other finding is one known-issues row in `human_report.risks_remaining`, fixed afterwards; personal content, the security read before anything goes public, and passing tests are never deferred (same section). For a hold-class finding:
 1. Put it in a fix brief
 2. Dispatch the pod fixer via the bounded wrapper (fixers are build-chain): `node scripts/dispatch-claude.js <pod>-fixer <fix-brief-file> --model sonnet -w` (e.g. `frontend-fixer`/`backend-fixer`/`security-fixer` — match the pod whose reviewer failed)
-3. Check the fix against the finding it answers — not a full re-read
+3. Check the fix against only the finding it was written for, without a full re-read
 4. Two rounds at most; the second needs a product reason in one sentence
 
 > **Independence invariant (ADR-0007): the dispatcher CANNOT override a binding FAIL.**

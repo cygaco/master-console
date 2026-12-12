@@ -1,8 +1,8 @@
 ---
 description: Shows how much the agent may do in this project without asking you, and lets you keep the default, leave parts out, or take back what was added.
-when_to_use: The person typed /mc:permissions, asks what the agent may do without asking, or asks to change that (they type the command themselves); /mc:setup carries out this procedure once by reading this file.
+when_to_use: The person typed /mc:permissions, asks what the agent may do without asking, or asks to change that (they ask for it in their message); /mc:setup carries out this procedure once by reading this file.
 user-invocable: true
-disable-model-invocation: true
+ask-first: true
 ---
 
 # /mc:permissions — how much the agent may do without asking

@@ -15,8 +15,11 @@ const ADR_DIR = path.join(ROOT, '.claude/agents/president/_system/policy/adr');
 const IN_SOURCE = fs.existsSync(path.join(ROOT, 'scripts', 'public-repo', 'allowlist.txt'));
 const RECORD = { skip: IN_SOURCE ? false : 'the decision record is private and not in the public copy' };
 
-test('skill and alias keep disable-model-invocation', () => {
-  for (const t of [SKILL, ALIAS]) assert.match(t, /^disable-model-invocation: true$/m);
+test('skill and alias keep ask-first and do not carry disable-model-invocation', () => {
+  for (const t of [SKILL, ALIAS]) {
+    assert.match(t, /^ask-first: true$/m);
+    assert.doesNotMatch(t, /^disable-model-invocation:/m);
+  }
 });
 
 test('skill carries the screen sentences and the commands by exact name', () => {
@@ -25,7 +28,7 @@ test('skill carries the screen sentences and the commands by exact name', () => 
     'OK <N>',
     'a run that shows you a different list than the one it recorded, and an answer given without reading it, are not caught',
     'The guard recognises a fixed set of shell commands',
-    'Only commands run through the Bash tool are checked, not the PowerShell tool',
+    'Commands run through the Bash tool and the PowerShell tool are checked',
     'Separate agent sessions the run starts have their own session, and the list does not reach them',
     'A branch push the screen does not name is not allowed while the mode is on; the guard refuses the forms it recognises.',
     'The list is a project file; a shell write the guard does not recognise is not stopped.',
@@ -72,13 +75,14 @@ test('the floor items appear in the skill, and the deploy line is split', () => 
   assert.doesNotMatch(SKILL, /^- Production deploy \/ destructive migration$/m);
 });
 
-test('the sprint step keeps the person typing the line', () => {
-  assert.match(SPRINT, /the speed profile is the person's own line/);
+test('the sprint step starts /session:turbo from the person --turbo and keeps the switch-on screen', () => {
+  assert.match(SPRINT.replace(/\s+/g, ' '), /`--turbo` asks for the speed profile: start `\/session:turbo`/);
+  assert.match(SPRINT.replace(/\s+/g, ' '), /the person's typed OK stay as `\/session:turbo` defines them/);
   assert.match(SPRINT, /walk-away question/);
 });
 
 test('CLAUDE.md carries the one autonomy row', () => {
-  assert.match(CLAUDE, /\| The exact push, publish or deploy commands the person named at the walk-away switch-on \(`\/session:turbo`\) \| Yes, only as written and while what they reach is unchanged, until the list ends \(switched off, a new session, or 24 hours\), after their checks\. A step not named is not allowed\. Among Bash-tool commands, the guard refuses and records the ones it recognises; the closing report lists those and the run's own account of any other step it held\. A branch push the screen does not name is not allowed while the mode is on; the guard refuses the forms it recognises\. Never covered: the "never taken, named or not" list in that skill \|/);
+  assert.match(CLAUDE, /\| The exact push, publish or deploy commands the person named at the walk-away switch-on \(`\/session:turbo`\) \| Yes, only as written and while what they reach is unchanged, until the list ends \(switched off, a new session, or 24 hours\), after their checks\. A step not named is not allowed\. Among Bash-tool and PowerShell-tool commands, the guard refuses and records the ones it recognises; the closing report lists those and the run's own account of any other step it held\. A branch push the screen does not name is not allowed while the mode is on; the guard refuses the forms it recognises\. Never covered: the "never taken, named or not" list in that skill \|/);
 });
 
 test('alias names the real enforcers', () => {
@@ -105,7 +109,7 @@ test('each known limit is said in plain words on the switch-on screen and in the
   const limits = [
     ['the run can end the list itself', 'A switch-off by you or by the run ends the list', 'The agent can end the list itself'],
     ['other agent sessions are not covered', 'other agent sessions this run starts', 'Separate agent sessions the run starts'],
-    ['the PowerShell tool is not checked', 'What it does not see: commands run through PowerShell (the PowerShell tool)', 'The PowerShell tool is not'],
+    ['a named step sent through the PowerShell tool is refused', 'the same step sent through the PowerShell tool is refused', 'sent through the PowerShell tool is refused as not named'],
     ['a message before the answer leaves the mode off', 'a message that reaches the session before your answer leaves the mode off', 'consumes the proposal; the mode then stays off'],
     ['the screen reaches the person through the run', 'You see this screen as the run relays it', 'The screen reaches the person only through the agent'],
     ['unrecognised commands rest on the instructions', "anything else rests on the run's instructions", 'Outward commands the guard does not recognise'],
@@ -186,7 +190,7 @@ test('each item shows its plain line first, and the run never writes the descrip
 });
 
 test('the limits sentence is said in plain words with the term in brackets', RECORD, () => {
-  const limit = 'What it does not see: commands run through PowerShell (the PowerShell tool), other agent sessions this run starts, preview deploys, a deploy started by one of the project\'s own scripts (npm run ...), shell functions and aliases from your profile, and other commands it does not know.';
+  const limit = 'What it does not see: other agent sessions this run starts, preview deploys, a deploy started by one of the project\'s own scripts (npm run ...), shell functions and aliases from your profile, and other commands it does not know. Named steps are Bash-tool commands; the same step sent through the PowerShell tool is refused.';
   assert.ok(flatT(SKILL).includes(limit), 'skill has the limits sentence');
   assert.ok(flatT(adrText()).includes('shell functions and aliases from the person\'s profile'), 'record names profile functions and aliases');
 });
@@ -284,7 +288,7 @@ test('the CLAUDE.md row names the exact commands, keeps the rule, the r2 split a
   assert.ok(row, 'row exists');
   assert.ok(row.includes('exact push, publish or deploy commands the person named at the walk-away switch-on'));
   assert.ok(row.includes('A step not named is not allowed.'));
-  assert.ok(row.includes('Among Bash-tool commands, the guard refuses and records the ones it recognises; the closing report lists those and the run\'s own account of any other step it held.'));
+  assert.ok(row.includes('Among Bash-tool and PowerShell-tool commands, the guard refuses and records the ones it recognises; the closing report lists those and the run\'s own account of any other step it held.'));
   assert.ok(row.includes('Never covered: the "never taken, named or not" list in that skill'));
   assert.doesNotMatch(row, overclaimRe);
 });

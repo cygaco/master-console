@@ -10,6 +10,7 @@ const core = require(path.join(PLAIN_LIB, 'core.js'));
 const guard = require(path.join(PLAIN_LIB, 'guard.js'));
 const { hookEntryText } = require(path.join(PLAIN_LIB, '..', 'hook-entry.js'));
 const risk = require(path.join(PLAIN_LIB, 'risk.js'));
+const asked = require(path.join(PLAIN_LIB, 'asked.js'));
 const misslog = require(path.join(PLAIN_LIB, 'misslog.js'));
 const { readCatalog } = require(path.join(PLAIN_LIB, 'catalog.js'));
 
@@ -195,6 +196,7 @@ function status(root) {
     line: lineStats(root, index, r.cfg),
     skills: { mapped: mapped.length, heldBack, denyClass },
     guard: { alwaysOn: true, ...guardRegistration(root) },
+    asking: asked.askingWhy(process.env),
   };
 }
 
@@ -207,8 +209,10 @@ function render(st, note) {
   if (!g.registered) L.push(`  Guard: NOT REGISTERED in ${g.settings}, so nothing stops the model starting a deny-class skill.`);
   else {
     const fails = g.onFailure === 'block' ? '' : ' Its onFailure "block" is not set, so a guard that cannot run lets the call through.';
-    L.push(`  Guard: ON, always. It refuses the ${n(st.skills.denyClass)} deny-class skills when the model starts one, and stays on when routing is off.${fails}`);
+    L.push(`  Guard: ON, always. It refuses the ${n(st.skills.denyClass)} deny-class skills when the model starts one the person's own message did not ask for, and stays on when routing is off.${fails}`);
   }
+  const k = st.asking;
+  if (k) L.push(k.yes ? '  Your messages: count as you asking (a skill you name or ask for runs).' : `  Your messages: do not count as you asking, because ${k.why}; a skill that deletes, deploys or spends is refused here.`);
   const m = st.map;
   const lists = m.shown < m.total ? `; lists ${n(m.shown)} of ${n(m.total)} skills` : '';
   if (!m.enabled) L.push(`  Skill map: off (mc.plain.map is false); the index still refreshes at session start`);
@@ -219,7 +223,7 @@ function render(st, note) {
   else if (!l.logged) L.push(`  Per-message line: nothing logged yet (each line is at most ${l.ceiling} tokens)`);
   else if (!l.measured) L.push(`  Per-message line: ${n(l.logged)} logged, none re-measurable against the current skills (ceiling ${l.ceiling})`);
   else L.push(`  Per-message line: mean ${l.mean}, max ${l.max} tokens over ${n(l.measured)} logged lines (ceiling ${l.ceiling})${l.measured < l.logged ? `; ${n(l.logged - l.measured)} no longer re-measurable` : ''}`);
-  L.push(`  Skills mapped: ${n(st.skills.mapped)}; the user types ${n(st.skills.heldBack)} themselves, ${n(st.skills.denyClass)} are deny-class`);
+  L.push(`  Skills mapped: ${n(st.skills.mapped)}; ${n(st.skills.heldBack)} start only when the person's own message asks for them, ${n(st.skills.denyClass)} are deny-class`);
   L.push(`  Switch: ${st.switch.key} in ${st.switch.file}. /plain off stops routing; /plain on brings it back. Neither touches the guard.`);
   return `${L.join('\n')}\n`;
 }

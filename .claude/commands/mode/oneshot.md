@@ -1,5 +1,5 @@
 ---
-disable-model-invocation: true
+ask-first: true
 description: Initiate a oneshot build — launch Delta as standalone orchestrator for full skeleton runs
 ---
 
@@ -102,7 +102,7 @@ When complete or halted, output the DELTA_RESULT as defined in delta.md.
 
 ### Step 5 (only when `--turbo` is passed, before handing off to Delta): Apply turbo authorization
 
-If the operator passed `--turbo` on `/mode:oneshot`, do not run `scripts/turbo/apply.js` yourself: the speed profile is the person's own line. Before handing off to Delta, give the person this line to type. The longer TTL (4h) is intentional — it matches a typical Delta run. Operator-supplied `--scope` / `--ttl` / `--reason` override the defaults below on every overlapping field.
+If the operator passed `--turbo` on `/mode:oneshot`, the person's `--turbo` asks for the speed profile: before handing off to Delta, start `/session:turbo` with this line (the walk-away switch-on screen and the person's typed OK stay as `/session:turbo` defines them). The longer TTL (4h) is intentional — it matches a typical Delta run. Operator-supplied `--scope` / `--ttl` / `--reason` override the defaults below on every overlapping field.
 
 ```
 /session:turbo --scope manifest-edit,write-jsonl,node-e-fs,worktree-ops --ttl 4h --reason "entered via /mode:oneshot --turbo (Delta run authorization)"

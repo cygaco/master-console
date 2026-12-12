@@ -3,6 +3,7 @@
 const path = require("path");
 const { PROJECT, relPath, PATHS } = require("./lib/paths");
 const { logEvent } = require("./lib/logger");
+const { readShellCommand } = require("./lib/shell-command");
 
 const PROTECTED_FILES = [
   "events.jsonl",
@@ -100,8 +101,9 @@ process.stdin.on("end", () => {
       process.exit(0);
     }
 
-    if (toolName === "Bash") {
-      const command = (event.tool_input || {}).command || "";
+    const sc = readShellCommand(event);
+    if (sc) {
+      const command = sc.command;
       const cmd = command.trim();
 
       if (!cmd || !isProtectedFile(cmd)) {
@@ -225,6 +227,18 @@ process.stdin.on("end", () => {
         } else {
           throw e2;
         }
+      }
+
+      let recordFolder = false;
+      try {
+        recordFolder = require("./lib/plain/asked.js").pathInFolder(filePath) === true;
+      } catch {
+        recordFolder = false;
+      }
+      if (recordFolder) {
+        block(
+          "The plain-language record folder is written only by the prompt hook, never by an edit.",
+        );
       }
 
       if (filePath.includes("events.jsonl") && isProtectedPath(filePath)) {

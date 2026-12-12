@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { execTool } = require("./lib/tool-path");
+const { readShellCommand } = require("./lib/shell-command");
 
 const PROJECT_DIR = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const REGISTRY_FILE = "framework/paths.registry.json";
@@ -34,10 +35,11 @@ process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
   try {
     const event = JSON.parse(input);
-    if (event.tool_name !== "Bash") process.exit(0);
+    const sc = readShellCommand(event);
+    if (!sc) process.exit(0);
     if (event.tool_response !== undefined) process.exit(0);
 
-    const cmd = ((event.tool_input || {}).command || "").trim();
+    const cmd = (sc.command || "").trim();
     if (!cmd) process.exit(0);
     if (!/\bgit\s+commit\b/.test(cmd)) process.exit(0);
 

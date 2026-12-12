@@ -60,7 +60,7 @@ You are running in an isolated environment (worktree or sandbox) on branch agent
 - Do NOT add features, improve performance, or clean up unless the fix requires it.
 - Scope is BACKEND ONLY: API routes, data models, auth/session logic, server-side utilities.
 - Run `npm run build` after your fix. If it fails, fix only YOUR code.
-- Fixer AUTHORS — the backend-reviewer checks the fix against the finding it answers. Do not self-certify.
+- Fixer AUTHORS — the backend-reviewer re-checks only the finding that fix was written for. Do not self-certify.
 - This is round {{ATTEMPT_NUMBER}} of at most 2 (a round is one fix plus the check of that fix against its finding). If you cannot fix it, report why.
 - Commit your fix before returning — uncommitted work is lost
 

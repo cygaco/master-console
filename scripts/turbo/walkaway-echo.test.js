@@ -103,7 +103,10 @@ test("the message joins the hook's own routing output in one JSON object", () =>
   try {
     F.write(fx, ".claude/commands/mode/sprint.md", "---\ndescription: Enter sprint mode.\n---\n\n`/mode:sprint [--turbo]`\n");
     F.propose(fx, wa, ["git push origin main"]);
-    const out = runHook(fx, "/mode:sprint\nWork on the sample task.", { MC_PLAIN_HOME: home });
+    const person = { MC_PLAIN_HOME: home, CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1", CI: "", GITHUB_ACTIONS: "", MC_ACTOR_KIND: "", WARPOS_ACTOR_KIND: "" };
+    const s = F.hook(path.join(F.ROOT, "scripts", "hooks", "plain-session.js"), fx, { hook_event_name: "SessionStart", session_id: fx.sid, cwd: fx.root, source: "startup" }, person);
+    assert.strictEqual(s.status, 0, s.stderr);
+    const out = runHook(fx, "/mode:sprint\nWork on the sample task.", person);
     assert.strictEqual(out.systemMessage, NO_MATCH, JSON.stringify(out));
     assert.ok(out.hookSpecificOutput && /\/mode:sprint/.test(out.hookSpecificOutput.additionalContext), JSON.stringify(out));
   } finally { fx.cleanup(); fs.rmSync(home, { recursive: true, force: true }); }

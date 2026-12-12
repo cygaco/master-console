@@ -1,13 +1,13 @@
 ---
 description: The walk-away mode — ask once which exact outward commands (a push to main, a release, a host launch) may go out, then work without asking about those; also pre-authorizes local actions (permissions.allow), checks that your user settings trust this repository for pushes, and switches the build cadence to the speed levers.
 user-invocable: true
-disable-model-invocation: true
+ask-first: true
 ---
 
 # /session:turbo
 
-The walk-away mode: step away and come back to a finished job. It asks one question when
-it is switched on, then asks nothing more about the steps you named. Four things in one command:
+The walk-away mode: you leave, and the job is finished when you return. At switch-on it puts a single
+question to you; after that it does not ask again about the steps you named. Four things in one command:
 
 0. **The walk-away list** — at switch-on the run lists the outward commands it plans (a push
    to main, a release publish, a deploy), each written out exactly with its folder and what it
@@ -161,9 +161,9 @@ Enforced at write time in `scripts/turbo/apply.js` and again in
 
 **Limits, plainly.**
 
-- The rule comes first: A step not on this list is not allowed. The guard refuses the forms it recognises: other pushes, publishes and deploys run as Bash-tool commands. The run notes each one, carries on, and tells you at the end. The guard recognises a fixed set of shell commands: pushes, release publishing and deploys (vercel, netlify, fly, wrangler, firebase, npm publish, gh release create).
-- What it does not see: commands run through PowerShell (the PowerShell tool), other agent sessions this run starts, preview deploys, a deploy started by one of the project's own scripts (npm run ...), shell functions and aliases from your profile, and other commands it does not know. Those are held only by this skill's instructions.
-- Only commands run through the Bash tool are checked, not the PowerShell tool.
+- The rule comes first: A step not on this list is not allowed. The guard refuses the forms it recognises: other pushes, publishes and deploys run as Bash-tool or PowerShell-tool commands. The run notes each one, carries on, and tells you at the end. The guard recognises a fixed set of shell commands: pushes, release publishing and deploys (vercel, netlify, fly, wrangler, firebase, npm publish, gh release create).
+- What it does not see: other agent sessions this run starts, preview deploys, a deploy started by one of the project's own scripts (npm run ...), shell functions and aliases from your profile, and other commands it does not know. Named steps are Bash-tool commands; the same step sent through the PowerShell tool is refused. Those are held only by this skill's instructions.
+- Commands run through the Bash tool and the PowerShell tool are checked. Named steps are Bash-tool commands: the same step sent through the PowerShell tool is refused as not named.
 - Separate agent sessions the run starts have their own session, and the list does not reach them.
   What a push starts is shown from this checkout's workflow and host files; automation set up elsewhere is not seen.
 - The run names every branch it plans to push at switch-on, each shown with its address and reach like any other named step. A branch push the screen does not name is not allowed while the mode is on; the guard refuses the forms it recognises. A bare `git push` is one of them. A refused push never stalls the run: it is noted, the run goes on, and the closing report gives what waited with its exact line (a very long line is cut after 4,000 characters, and the report says how much was cut).

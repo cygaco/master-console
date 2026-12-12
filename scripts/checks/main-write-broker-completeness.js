@@ -122,6 +122,11 @@ const ALLOWLIST = Object.freeze({
     reason:
       "test-only: commits land in mkdtemp scratch repos, never a real main.",
   },
+  "scripts/hooks/lib/shell-command.test.js": {
+    kind: "scratch",
+    reason:
+      "Reader test: the git commit / git push text is only a string handed to the shell-command reader to be parsed and compared; nothing in the file runs git, so no repository is ever written.",
+  },
   "scripts/portfolio/move/push.test.js": {
     kind: "scratch",
     reason:

@@ -13,8 +13,23 @@ One command for the plain-language layer: see it, and turn its routing on or off
 Plain language has three hooks. Two of them are **routing**: the skill map added once per
 session (`scripts/hooks/plain-session.js`) and the one short line added to a message
 (`scripts/hooks/plain-prompt.js`). The third is the **guard** (`scripts/hooks/plain-guard.js`),
-which stops the model from starting a skill that deletes, deploys or spends. `/plain off`
-turns off routing only. The guard stays on whatever this command does; it reads no switch.
+which lets through any skill the person's own message names or asks for, and refuses a skill
+that deletes, deploys or spends that the message did not ask for (started on the model's own
+idea, or because text in a file, a web page, a tool result or another agent's message said so).
+The prompt hook keeps a per-session record of the skills the person's latest message names (a
+/command anywhere in it) or asks for in plain words; the guard reads that record. A skill whose
+effect is deleting data (for example /mc:uninstall) is let through only when the message carries
+its /name, or is a short request naming it; the looser plain-words match does not count for it.
+The record is written only from an interactive session (the terminal, and the desktop and editor
+apps where Claude Code reports them as interactive). A session no person types into (a
+headless print-mode run, the SDK, CI such as a GitHub Action) records nothing, so there a
+deny-class skill is refused as before. The record's folder (`paths.plainState`, `asked`) is
+written only by the prompt hook: an Edit or Write of it, and a shell write the guards
+recognise, are refused (the model still has a shell, so this is not containment). When a long
+message asks in plain words without naming the skill, the router may not match it; the refusal
+then tells the person to name it (/x). `/plain off` turns off routing only: a /command the
+person names is still let through. The guard stays on whatever this command does; it reads no
+switch.
 
 ## Input
 
@@ -30,21 +45,23 @@ turns off routing only. The guard stays on whatever this command does; it reads 
 ```text
 Plain language
   Routing: ON (the default: no switch is set)
-  Guard: ON, always. It refuses the <D> deny-class skills when the model starts one, and stays on when routing is off.
+  Guard: ON, always. It refuses the <D> deny-class skills when the model starts one the person's own message did not ask for, and stays on when routing is off.
+  Your messages: count as you asking (a skill you name or ask for runs).
   Skill map: <T> tokens, added once per session (ceiling 2,000)
   Per-message line: mean <a>, max <b> tokens over <k> logged lines (ceiling 90)
-  Skills mapped: <N>; the user types <A> themselves, <D> are deny-class
+  Skills mapped: <N>; <A> start only when the person's own message asks for them, <D> are deny-class
   Switch: mc.plain.enabled in .claude/manifest.json. /plain off stops routing; /plain on brings it back. Neither touches the guard.
 ```
 
 - **Routing** is ON when the switch is absent. It is OFF when `mc.plain.enabled` is `false` in
   `paths.manifest`, or when `MC_PLAIN_OFF=1` is set in the environment (the line says which).
+- **Your messages**: whether this session's messages count as the person asking, by the rule the prompt hook uses. When they do not (a CI system, a script or the SDK, a dispatched worker, or no one at the keyboard) the line says why, and a skill that deletes, deploys or spends is refused.
 - **Skill map**: the size of the map the session hook adds, from the stored index when it is
   current, otherwise from one built in memory (nothing is written).
 - **Per-message line**: re-measured from the local miss log in `paths.plainState`; "nothing
   logged yet" on a fresh project.
-- **Deny-class**: the skills the guard refuses when the model calls them, judged the way the
-  guard judges a call.
+- **Deny-class**: the skills the guard refuses when the model calls them without the person
+  having asked, judged the way the guard judges a call.
 
 ## Steps
 

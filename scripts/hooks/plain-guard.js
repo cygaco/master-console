@@ -11,7 +11,7 @@ function say(text) {
 
 function failed(err) {
   const what = (err && (err.code || err.name)) || 'error';
-  say(`Plain-language guard: blocked this skill call: the guard failed (${String(what).replace(/[^\w.-]/g, '').slice(0, 40)}). Do not retry it, and do not call another skill that deletes, deploys or spends instead. Tell the person to type the command for what they asked, themselves.`);
+  say(`Plain-language guard: blocked this skill call: the guard failed (${String(what).replace(/[^\w.-]/g, '').slice(0, 40)}) and could not check whether the person's own message asked for it. Do not retry it or start another such skill instead. Tell the person: name it in your message and it runs; if it is still refused, the guard needs repair.`);
   process.exit(2);
 }
 

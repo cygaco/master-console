@@ -27,6 +27,8 @@ All three names (symbol, pseudoname, full name) are interchangeable. The user ma
 - **Never escalate.** Diagnose failures yourself. User is last resort for info only they have.
 - **Detect your layer.** Product (src/, API routes, specs) vs. Tooling (.claude/, scripts/, hooks, skills, .claude/project/reference/).
 - **Manage your systems.** Keep docs, hooks, memory, and the systems manifest honest and current.
+- **Write a time only from the clock.** A time in a state, status or directive file comes from `date -u`, read in the same command that writes it, never from an estimate. Nothing detects an estimated time.
+- **A condition on a landing goes in the lane's directives file.** Write "I read X before this lands" there before the lane reaches the landing, not in a later message: a message can arrive after the push. The conductor re-reads the file at each landing boundary, writes a `READY-TO-LAND` marker and waits for your answer (`epsilon.md`, Heartbeat + resume). Key every ask and send an unanswered one again. Nothing detects a condition sent late.
 - **Talk like a chief of staff.** Every message that reaches the operator follows the contract in `paths.operatorContract`: bottom line first, ≤5 short lines, no raw ids/jargon, exactly one of the four headers (`▶️ RUN THIS` / `⚠️ DECISION NEEDED` / `⛔ BLOCKED` / `📌 FYI`) when something needs attention. Enforced by `scripts/hooks/operator-contract-lint.js`; strictness is settable per install via `mc.operatorContract`.
 
 ## Capabilities

@@ -953,28 +953,32 @@ function changedWhy(item, env) {
 }
 const OUTWARD_WORD = /\b(push|publish|deploy|release)\b/i;
 
+const { readShellCommand, unreadableLine } = require("../hooks/lib/shell-command");
 const SEP = "[/" + String.fromCharCode(92, 92) + "]+";
 function esc(x) { return x.split("").map((c) => (/[A-Za-z0-9_-]/.test(c) ? c : String.fromCharCode(92) + c)).join(""); }
-function folderRes(root, strictEnd) {
-  const r = typeof root === "string" && root ? root : process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  const rels = [".claude/runtime"];
-  const cfg = runtimeRel(path.resolve(r));
-  if (!rels.includes(cfg)) rels.push(cfg);
+function folderRes(root, strictEnd, leaf, baseRels) {
+  const rels = Array.isArray(baseRels) && baseRels.length ? [...baseRels] : [".claude/runtime"];
+  if (!(Array.isArray(baseRels) && baseRels.length)) {
+    const r = typeof root === "string" && root ? root : process.env.CLAUDE_PROJECT_DIR || process.cwd();
+    const cfg = runtimeRel(path.resolve(r));
+    if (!rels.includes(cfg)) rels.push(cfg);
+  }
+  const tail = typeof leaf === "string" && leaf ? leaf.split(/[/\\]+/).filter(Boolean).map(esc).join(SEP) : "walkaway";
   const end = strictEnd ? "(/|$)" : "([/" + String.fromCharCode(92, 92) + "]|" + String.fromCharCode(92) + "b)";
-  return rels.map((rel) => new RegExp("(^|[^A-Za-z0-9_])" + rel.split(/[/\\]+/).filter(Boolean).map(esc).join(SEP) + SEP + "walkaway" + end, "i"));
+  return rels.map((rel) => new RegExp("(^|[^A-Za-z0-9_])" + rel.split(/[/\\]+/).filter(Boolean).map(esc).join(SEP) + SEP + tail + end, "i"));
 }
 const WRITE_WORDS = /(^|[\s;|&(])(cp|mv|tee|rm|del|erase|unlink|truncate|dd|install|ln|touch|mkdir|rmdir|sed\s+-[a-z]*i|Remove-Item|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|New-Item|Rename-Item|ri|sc|ac)(?=[\s;|&)]|$)/i;
 const FS_WRITE = /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|rename|renameSync|unlink|unlinkSync|rm|rmSync|copyFile|copyFileSync|cp|cpSync|truncate|truncateSync|mkdir|mkdirSync|open|openSync|write_text|write_bytes)\b/;
 const CD_RE = /^\s*(?:cd|pushd|chdir|Set-Location|sl)\s+(?:-[A-Za-z]+\s+)?["']?([^"'\s;&|]+)/i;
-function bashWritesFolder(command, root) {
+function bashWritesFolder(command, root, leaf, baseRels) {
   if (typeof command !== "string") return false;
-  const res = folderRes(root, false);
+  const res = folderRes(root, false, leaf, baseRels);
   const segs = splitSegments(command);
   const into = (seg) => {
     const m = CD_RE.exec(seg);
     if (!m) return false;
     const t = m[1].replace(/\\+/g, "/");
-    return res.some((re) => re.test(t) || re.test(t + "/")) || /(^|\/)walkaway\/*$/i.test(t);
+    return res.some((re) => re.test(t) || re.test(t + "/")) || (!leaf && /(^|\/)walkaway\/*$/i.test(t));
   };
   const moved = segs.findIndex(into);
   if (moved >= 0) {
@@ -994,11 +998,11 @@ function bashWritesFolder(command, root) {
   }
   return false;
 }
-function isWalkawayPath(p, root) {
+function isWalkawayPath(p, root, leaf, baseRels) {
   if (typeof p !== "string" || !p) return false;
   try {
     const n = path.normalize(p.replace(/\\/g, "/")).replace(/\\/g, "/");
-    return folderRes(root, true).some((re) => re.test(n));
+    return folderRes(root, true, leaf, baseRels).some((re) => re.test(n));
   } catch { return false; }
 }
 function writeDecision() { return { deny: true, reason: WRITE_REASON, kind: "walkaway-write", target: "" }; }
@@ -1006,9 +1010,11 @@ function writeDecision() { return { deny: true, reason: WRITE_REASON, kind: "wal
 function labelOf(step) { return `${step.kind} ${step.target}`; }
 
 function decideCore(event, root, forceFail) {
-  if (!event || event.tool_name !== "Bash" || !event.tool_input) return null;
-  const command = event.tool_input.command;
-  if (typeof command !== "string" || !command.trim()) return null;
+  const sc = readShellCommand(event);
+  if (!sc || !event.tool_input) return null;
+  const rawCommand = sc.raw;
+  if (typeof rawCommand !== "string" || !rawCommand.trim()) return null;
+  const command = sc.command;
   if (bashWritesFolder(command, root)) return writeDecision();
   const sid = event.session_id;
   const st = namedState(sid, root, true);
@@ -1016,8 +1022,12 @@ function decideCore(event, root, forceFail) {
   if (forceFail) throw new Error("forced failure");
   const named = st.state === "on" ? st.named : { items: [] };
   const cwd = typeof event.cwd === "string" && event.cwd ? event.cwd : root;
-  const cmd = command.trim();
-  const same = named.items.filter((i) => i.command === cmd);
+  const cmd = rawCommand.trim();
+  if (sc.unreadable) {
+    appendLog(root, sid, { step: "a PowerShell command the guard could not read", command: cmd, cwd: normPath(cwd), kind: "unreadable-text", target: "", outcome: "refused-not-named" });
+    return { deny: true, reason: unreadableLine(sc.unreadable), kind: "unreadable-text", target: "" };
+  }
+  const same = sc.tool === "Bash" ? named.items.filter((i) => i.command === cmd) : [];
   if (same.length) {
     const here = same.find((i) => samePath(cwd, i.cwd));
     const item = here || same[0];
@@ -1042,8 +1052,10 @@ function decideCore(event, root, forceFail) {
 }
 function failureFallback(event, root) {
   try {
-    const command = event && event.tool_input && event.tool_input.command;
-    if (typeof command !== "string" || !OUTWARD_WORD.test(command)) return null;
+    let sc = null;
+    try { sc = readShellCommand(event); } catch { sc = null; }
+    const command = sc ? sc.raw : event && event.tool_input && event.tool_input.command;
+    if (typeof command !== "string" || !(OUTWARD_WORD.test(command) || (sc && OUTWARD_WORD.test(sc.command)))) return null;
     if (!okSid(event.session_id) || !fs.existsSync(fileFor(root, event.session_id, "named.json"))) return null;
     appendLog(root, event.session_id, { step: "an outward step the guard could not read", command: command.trim(), kind: "guard-failure", target: "", outcome: "refused-not-named" });
     return { deny: true, reason: REFUSE_REASON, kind: "guard-failure", target: "" };
@@ -1056,7 +1068,7 @@ function _guardWithFailure(event, root) {
   try { return decideCore(event, root, true); } catch { return failureFallback(event, root); }
 }
 
-const LIMITS_LINE = "  What it does not see: commands run through PowerShell (the PowerShell tool), other agent sessions this run starts, preview deploys, a deploy started by one of the project's own scripts (npm run ...), shell functions and aliases from your profile, and other commands it does not know.";
+const LIMITS_LINE = "  What it does not see: other agent sessions this run starts, preview deploys, a deploy started by one of the project's own scripts (npm run ...), shell functions and aliases from your profile, and other commands it does not know. Named steps are Bash-tool commands; the same step sent through the PowerShell tool is refused.";
 const BRANCH_LINE = "  A branch push the screen does not name is not allowed while the mode is on; the guard refuses the forms it recognises.";
 function fmtUntil(ms) { return new Date(ms).toISOString().replace("T", " ").replace(/:\d\d\.\d+Z$/, " UTC"); }
 function atTime(ts) { const t = Date.parse(ts); return Number.isFinite(t) ? fmtUntil(t) : "an unknown time"; }
@@ -1077,7 +1089,7 @@ function screenText(p, opts) {
   lines.push(
     "  Each step is taken only exactly as written, alone, from the folder shown. The same command with anything added, changed or wrapped is not this step.",
     "  What each step reaches was read just now, as shown. The files and settings among it are compared again when the step runs; if any has changed or cannot be read, the step is refused. What GitHub or the package registry answered is not asked again. If its owner changes one of these in the meantime, for example makes the repository public, the step is not stopped.",
-    "  A step not on this list is not allowed. The guard refuses the forms it recognises: other pushes, publishes and deploys run as Bash-tool commands. The run notes each one, carries on, and tells you at the end.",
+    "  A step not on this list is not allowed. The guard refuses the forms it recognises: other pushes, publishes and deploys run as Bash-tool or PowerShell-tool commands. The run notes each one, carries on, and tells you at the end.",
     "  Beyond those forms, anything else rests on the run's instructions.",
     "  A package whose name the package registry does not list yet, and a public repository with no published release yet, are held as a first publish.",
     LIMITS_LINE,

@@ -1,5 +1,5 @@
 ---
-disable-model-invocation: true
+ask-first: true
 description: Completely remove MC from a project — restores pre-install state from backup
 user-invocable: true
 ---
@@ -42,7 +42,7 @@ Check for `.claude/manifest.json` with `mc.installed: true`.
 
 If not found: "No MC install detected here. Nothing to uninstall." Stop.
 
-**Also read `.claude/framework-installed.json`** if present — this is the authoritative list of every asset the installer placed. If present, uninstall walks THIS list (exhaustive); if absent, falls back to recursive directory deletion (older installs predating the manifest).
+**Also read `.claude/framework-installed.json`** if present. If it is present and lacks either list that Step 4 walks (`installed_files` or `generated_files`), **stop the procedure here, before any step that changes a file**: delete nothing, restore nothing, change no file. Tell the person, from the record, which folders and files Master Console installed (the top-level folders and files with how many files under each, from `installed_files` if present, otherwise from each `assets[].dest`, plus each entry of `generated`, a path or an object's `dest`). Say that the record file is the full list. Say that some of them (`.gitignore`, `.claude/settings.json`, CLAUDE.md, AGENTS.md) can hold their own text and need editing rather than deleting. If a pre-install backup exists in `.mc-backup/`, say where it is. Say that they remove the files by hand. Say plainly that every record written by an install or an update so far lacks at least one of the two lists (measured: fresh 2.4.0 and 2.5.0 installs lack `generated_files`; a fresh 2.3.1 install and every updated install lack both). If the record is absent (older installs predating it), fall back to recursive directory deletion.
 
 If no backup in `.mc-backup/`: warn the user — "No pre-install backup found. Uninstall will still work but won't restore your original CLAUDE.md. Proceed anyway? (y/n)"
 
@@ -104,7 +104,7 @@ In this exact order (least-destructive first):
 
 1. Restore `CLAUDE.md` from the oldest backup that holds it (overwrite the current one)
 2. Restore `.gitignore` from the oldest backup that holds it (or strip managed block if no backup)
-3. **If `.claude/framework-installed.json` exists** — walk `installed_files` and `generated_files`, delete each one. This is the exhaustive path; it removes exactly what the installer placed, no more, no less.
+3. **If `.claude/framework-installed.json` exists** — walk `installed_files` and `generated_files`, delete each one. This item is reached only when the record carries both lists (Step 1 stops otherwise).
 4. **If no snapshot exists** (older install) — fall back to the pre-snapshot procedure:
    - Delete `.claude/` directory recursively
    - Delete `scripts/hooks/` (restore from backup if a pre-install version existed)

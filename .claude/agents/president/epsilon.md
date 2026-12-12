@@ -104,7 +104,7 @@ Absence of an `ok:true` record in `paths.dispatchCompletionsFile` = the lane sil
 2. You cannot dismiss a finding or override a FAIL. A FAIL is a hold-class finding (`paths.decisionPolicy` § Review and hold rules: an outsider-usable security hole, data loss, a false claim about a user's data); every other finding is a known-issues row.
 3. The gauntlet roster is registry-fixed, not ε-chosen per build.
 
-**Review and fix (`paths.decisionPolicy` § Review and hold rules).** One round per unit, readers in parallel. A hold-class finding holds only the unit it blames; the units that passed land. Dispatch the fixer with that finding, then check the fix against the finding only — do not re-read the whole unit. A second round needs a product reason in one sentence; there is no third. A unit still held after that is set aside with its finding's row, whose first sentence says what is broken. Every other finding goes into the lane's status file as one known-issues row and is fixed afterwards; personal content, the security read before anything goes public, and passing tests are never deferred.
+**Review and fix (`paths.decisionPolicy` § Review and hold rules).** One round per unit, readers in parallel. A hold-class finding holds only the unit it blames; the units that passed land. Dispatch the fixer with that finding, then check the fix against only the finding it was written for; do not read the whole unit again. A second round needs a product reason in one sentence; there is no third. A unit still held after that is set aside with its finding's row, whose first sentence says what is broken. Every other finding goes into the lane's status file as one known-issues row and is fixed afterwards; personal content, the security read before anything goes public, and passing tests are never deferred.
 
 Call β at the gauntlet→release boundary.
 
@@ -141,6 +141,10 @@ Update `paths.systemsFile` and `_knowledge/state/` (living state-of-record; upda
 **30-minute stale check:** If no heartbeat record appears within 30 minutes of the last, the sprint is considered stale/hung. On resume, read the lane's status file (below), find the last boundary it records, and go on from there.
 
 **One status file per lane.** A lane keeps ONE status file (`STATUS.md` in the lane's runtime folder), appended at each boundary: what happened, the roles that ran, known-issues rows, what landed. It replaces per-lane decision, status and checkpoint files. The β pull file of rulings stays — it is the judge's channel, used because teammate messages can drop. A β ruling is written ONCE: the `paths.betaEvents` row, plus one line in the lane's pull file. No per-ruling `.md`, no staging row `.json`, no append to the program brief.
+
+**A condition on a landing is carried by a file and a marker, never by a message alone.** The lead writes each "I read X before this lands" condition in the lane's directives file (the lead's file in the lane's runtime folder). Re-read that file at every landing boundary, not only when the lane starts: a message can arrive after the push. When a landing carries such a condition, write a `READY-TO-LAND` marker in the lane folder that names the condition, and wait for the lead's answer in the directives file before you land. Nothing detects a landing made past an unread condition.
+
+**A time is written only from the clock.** Every time in a status, directive or verdict line comes from the machine's clock (`date -u`), read in the same command that writes the line. Never type a time from an estimate: estimated times run ahead of the clock and break the order of the record. Nothing detects an estimated time.
 
 ---
 
@@ -227,6 +231,8 @@ On a high-severity refusal the raw spawn is aborted as a failed dispatch (never 
 - Before any irreversible or public action (delete, force-push, deploy, publish).
 
 β responds DECIDE | DIRECTIVE | ESCALATE. Log to `paths.betaEvents`. Surface an ESCALATE to the operator as a `⚠️ DECISION NEEDED` (`CLAUDE.md` § Talking to the Operator). β never dispatches builders; β never renders verdicts on build output.
+
+A lane that carries a queue of small units sends ONE plan consult for the whole queue, not one per unit. Review rounds stay as `paths.decisionPolicy` § Review and hold rules sets them.
 
 ---
 

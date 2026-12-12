@@ -6,6 +6,7 @@ const mcEnv = require("./lib/mc-env");
 const fs = require("fs");
 const path = require("path");
 const { execTool } = require("./lib/tool-path");
+const { readShellCommand } = require("./lib/shell-command");
 
 const DETECT_GIT_COMMIT = /\bgit(\s+-[A-Za-z][^\s]*)*\s+commit\b/;
 
@@ -71,9 +72,10 @@ function failClosed(project, reason) {
 }
 
 function run(event) {
-  if (!event || event.tool_name !== "Bash") return process.exit(0);
+  const sc = readShellCommand(event);
+  if (!sc) return process.exit(0);
 
-  const command = (event.tool_input && event.tool_input.command) || "";
+  const command = sc.command || "";
   if (!command) return process.exit(0);
   if (!DETECT_GIT_COMMIT.test(command)) return process.exit(0);
 

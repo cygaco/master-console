@@ -4,6 +4,46 @@ All notable changes to Master Console are recorded here. The format follows [Kee
 
 Where a capsule's notes were left as the generated placeholder at release time, the entry below says so rather than inventing content — the capsule and the commit history are the record. The engineering ledger, with the per-sprint release rows, is [RELEASES.md](RELEASES.md).
 
+## [Unreleased]
+
+## [2.5.1] — 2026-12-12
+
+The first public release since 2.4.0. Version 2.5.0 was a private cut and was not published; everything it carried is in this entry, with its notes corrected.
+
+### Added
+- **An existing install can update from the public copy.** An install made from the public copy of 2.4.0 or later updates with the ordinary update command: pull the newest engine folder, preview with `--dry-run`, then apply with `--apply`, both from your project folder. Each public release now carries what the update needs (a release capsule built from the exact files it ships), and the update checks that capsule before it writes anything. The installer still refuses to run over an older install; use the update command for that.
+- **The update refreshes the entry files, when you ask it to.** With `--refresh-entry-files`, the update replaces the framework text between the managed markers in CLAUDE.md, AGENTS.md and the other entry files, and the managed block in `.gitignore`, so an updated project gets the current entry text. It replaces only a block it can tell is unchanged since the install, but a write that fails partway, or a save you make during the update, can lose your own text (see Known issues). The flag is off by default (see Known issues).
+- **The PowerShell tool meets the guards.** On Windows, a command the agent runs through the PowerShell tool is now read by the safety guards. Upper-case names and `.exe` endings, backtick escapes, PowerShell's own built-in aliases (`ri`, `iex`, `saps` and the rest) and the call operator with a path in quotes (`& 'C:\...\git.exe' push --force`) are all read as the command they run. Everyday PowerShell is not refused. A PowerShell command that carries an encoded command is always refused with one plain line, because it exists only to hide what it runs. The gate that approves a step on your behalf stays Bash-only.
+- **Walk-away mode sees the PowerShell tool.** While the mode is on, a push, publish or deploy sent through the PowerShell tool is refused like its Bash twin, and so is text the guard cannot read. Named steps are Bash-tool commands: the same step sent through the PowerShell tool is refused as not named. Variables and subexpressions are not resolved, PowerShell 7's own alias list was not measured, and profile aliases and functions are not seen.
+- **`/plain` says whether this session's messages count as the person asking.** One line shows the answer, so you can see why a skill was or was not allowed to start.
+
+### Changed
+- **Skills run however you deliver them.** A skill you name or ask for in your own message runs: typed, pasted or dictated, on any line, as a /command or in plain words. The guard refuses only a skill that deletes, deploys or spends that your own message did not ask for (the assistant's own idea, or text in a file or web page). The rule that only a first-line command counts is gone. This changes what 2.4.0 did: there, a skill that deletes, deploys or spends was never started for you and you were given the command to type instead; now a skill like that starts when you ask for it, in your own words or by naming it.
+- **The public copy of each release carries a release capsule.** The generator builds it from the files the release ships; one shared check validates it for the generator and for the update. The copy refuses a release record that carries a long hex run that could name a commit.
+- **The update reports the entry files honestly.** The line about entry files is built from what the file step actually wrote, says "merged" for a merged file, and says nothing about "your edits" for a block it cannot verify.
+- **The update's report claims no edit it cannot know.** A file the update leaves alone is reported as "left as it is", not as edited by you. The report lists up to 20 changed files; `--verbose-files` lists the rest.
+- **A refused update tells you the fix.** When the update stops because your project tracks files it must not (for example committed run logs), it prints the fix from the failing check itself. For a plain file name, that is the command to run. For any other name, it is words only: the file must stop being tracked, and you untrack it with your git tool by picking the file, not by typing its name. The refusal does not always print commands.
+- **One reader of a shell command serves the Bash and PowerShell tools.** `New-Item -Force` without a value is read as a file write.
+- **The README and the update command doc say how a public install updates,** and say what the flag-on entry-file refresh can lose: it rewrites the entry file in place, so if that write fails partway, or you save the file while the update runs, your own text in it can be lost. Commit or back up your entry files first.
+- **The review rules say a fix is checked against only its own finding.** Eight copies of the rule in the framework's own agent documents now agree.
+- **The public copy's content check accepts the already-public places.** Its history check accepts the 28 places of three sentences that are already public in older versions, each bound to its exact version and place.
+
+### Known issues
+- **Off by default: the update's separate refresh of the entry files.** The update's separate refresh of the framework text in the entry files (CLAUDE.md and the four beside it) and of the managed block in `.gitignore` is off by default and runs only with `--refresh-entry-files`. Without the flag the separate refresh does not run; the update's ordinary file step may still merge or rewrite an entry file, and the report says which. With the flag, a write that fails partway, or a save you make while the update runs, can lose your own text, so commit or back up your entry files first. Three problems with that refresh are open, which is why it is off: a failed write can leave an entry file empty or partial; a save between the plan and the write can be lost; three or more trailing line breaks can read as an edit.
+- **An earlier yes to a delete, deploy or spend skill can outlive its message in two rare cases.** Both need the person's own yes from the message just before. (1) The yes's record can be neither removed nor replaced at that moment, which takes a program holding the file or someone with access to the project's runtime folder. (2) A message too large for the guard to read its session: whether the host sends the session before the prompt, which would make this the same as (1), has not been measured. The worst outcome in (1) is that skill starting one message late. Two fixes were tried and failed the outside check; a later release fixes it properly.
+- **A document you paste whole counts as you asking.** If you paste a document that names a delete, deploy or spend skill (a /command or the skill in plain words), the guard treats that as your own message asking for it, even when someone else wrote the document. The session's own judgement and the standing limits on irreversible actions are what still stand between. Read what you paste.
+- **`/mc:uninstall` stops before it changes anything when the install record lacks a list it walks.** Every install record written by the public 2.3.1, the public 2.4.0 or this release lacks at least one of the two lists the procedure walks. In that case it deletes nothing and tells you which folders and files Master Console installed, and you remove them by hand.
+- Smaller known issues:
+  - Capsule and install-record parity without the flag is shown by one test only, and undo with the flag absent is not shown.
+  - The default-apply test checks the entry files' bytes and not the `.gitignore` block.
+  - `update.js --help` does not list `--refresh-entry-files`.
+  - A test of the update command's flag-off report has no positive control for the writer that adds the framework block, and does not check the rendered report.
+  - The skill-grant guard's earlier attempted change had three problems of its own (its sweep on an oversized message clears other sessions' grants; its recovery may read a folder that does not match the guard's; a folder can be replaced between its check and its removal). It did not ship; a later attempt starts from them.
+
+## [2.5.0] — 2026-12-12
+
+A private cut; it was not published. Everything it carried is in the 2.5.1 entry above, with its notes corrected.
+
 ## [2.4.0] — 2026-12-04
 
 The first public release since 2.3.1; it includes the private releases 2.3.2, 2.3.3 and 2.3.4, whose entries follow below.

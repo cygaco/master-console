@@ -76,14 +76,16 @@ Apply decay function to restore signal-to-noise ratio:
 - Entries with vague/generic tips (no file paths, no specific patterns) → **consolidate into fewer, sharper rules** or remove
 - After pruning, renormalize: if >1000 learnings remain, prune the bottom 20% by score
 
-**Max:** 1000 active learnings. Keep accumulating below that — learnings are cheap and recall is selective (smart-context surfaces only the relevant few per prompt), so bias toward KEEPING signal rather than aggressively cutting. Only prune above the max, or when an entry is genuinely stale/never-validated (the decay rules above).
+The first two rules act only on rows that carry the `pending_validation` or `effective` field. A row without them is left alone: report it as kept ("0 removed" is then the expected result, not a failed step). "Remove" here means move to an archive, never delete (see Important).
+
+**Max:** 1000 active learnings. Keep accumulating below that — learnings are cheap to keep, so bias toward KEEPING signal rather than aggressively cutting. Only prune above the max, or when an entry is genuinely stale/never-validated (the decay rules above).
 
 #### 1e. Pattern Promotion (Neocortical Transfer)
 
 If the same learning pattern appears 3+ times with `effective: true`:
 - Promote to permanent rule:
   - Code pattern → HYGIENE rule in latest retro
-  - Enhancement strategy → hardcode in `smart-context.js`
+  - Enhancement strategy → a line in the skill or agent spec it applies to (through `/learn:integrate`)
   - Workflow pattern → create a skill via `/skills:create`
 - Once promoted, remove the individual learnings (memory is now in "neocortex")
 
@@ -139,8 +141,8 @@ Review Alex β's performance since last sleep:
 
 4. **Prune handoff files**
    - Keep last 7 days of handoffs
-   - Everything older: extract key decisions/learnings, then delete files
-   - Log: "Pruned N handoff files (kept summaries)"
+   - Everything older: extract key decisions/learnings, then move the files to an `archive/` folder under `paths.handoffs` (never delete: see Important)
+   - Log: "Archived N handoff files (kept summaries)"
 
 5. **Git housekeeping**
    - `git gc --auto`
@@ -267,6 +269,7 @@ Review Alex β's performance since last sleep:
    - Append a new dated section to `paths.dreams`/coaching.md using appendFileSync — never overwrite
 
 6. **Alex β pattern mining**
+   - Skip this step when `/beta:mine` already ran in the same session wrap (the full wrap runs it as its own phase); say so in the journal
    - Run `/beta:mine` analysis inline (not as a separate agent)
    - Mine prompt sequences, skill chains, frustration-to-enforcement patterns, decision cycles
    - Write recommendations to `paths.judgmentRecommendations`
@@ -389,4 +392,4 @@ When the next session starts, the context enhancer reads:
 - In dark mode: repair auto-applies with atomic commits
 - Sleep does NOT touch `src/` code — only specs, docs, system files
 - **Never self-rate learnings.** Promotion requires validation evidence, not self-assessment.
-- **Max 1000 active learnings.** Bias toward KEEPING signal — recall is selective (smart-context surfaces only the relevant few per prompt), so a large store is low-cost. Only prune above the max or when entries are genuinely stale/never-validated (the decay rules). Don't cut aggressively.
+- **Max 1000 active learnings.** Bias toward KEEPING signal — a large store is low-cost. Only prune above the max or when entries are genuinely stale/never-validated (the decay rules). Don't cut aggressively.

@@ -69,6 +69,12 @@ function denyClassOf(names, fm, body, flagged, values) {
   });
 }
 
+function deletesOf(names, fm, body, values) {
+  const description = [...valuesOf(fm, values, 'description'), fm && fm.description ? '' : String(body == null ? '' : body)];
+  const text = [...names, ...valuesOf(fm, values, 'name'), description.join(' '), ...valuesOf(fm, values, 'when_to_use'), ...valuesOf(fm, values, 'when-to-use')].join(' ');
+  return risk.deleteWordsIn(text).length > 0;
+}
+
 function toSkill(slug, f, raw) {
   const { fm, body, flagged, values } = readFrontmatter(raw);
   const description = (fm.description || firstParagraph(body) || '').slice(0, 400);
@@ -81,6 +87,7 @@ function toSkill(slug, f, raw) {
     hint: (fm['argument-hint'] || '').slice(0, 40),
     userOnly,
     denyClass: userOnly || Boolean(deny),
+    deletes: deletesOf([slug, ...namesOf(f, fm.name)], fm, body, values),
     origin: f.origin,
     file: f.file,
   };
@@ -200,4 +207,4 @@ function readCatalog(root, opts = {}) {
 
 const isDenyClass = (s) => Boolean(s && (s.denyClass || s.userOnly));
 
-module.exports = { readCatalog, readFrontmatter, isDenyClass, denyClassOf, namesOf, firstParagraph, fromDirs, pluginBases, DENY_WORDS, SLUG_OK, SELF };
+module.exports = { readCatalog, readFrontmatter, isDenyClass, denyClassOf, deletesOf, namesOf, firstParagraph, fromDirs, pluginBases, DENY_WORDS, SLUG_OK, SELF };

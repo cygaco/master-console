@@ -6,6 +6,7 @@ const mcEnv = require("./lib/mc-env");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { readShellCommand } = require("./lib/shell-command");
 
 const PROJECT_DIR = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const PURITY_SCRIPT = path.join(
@@ -53,8 +54,10 @@ try {
 } catch {
 }
 
-const cmd =
-  (payload && payload.tool_input && payload.tool_input.command) || "";
+const sc = readShellCommand(payload);
+const cmd = sc
+  ? sc.command
+  : (payload && payload.tool_input && payload.tool_input.command) || "";
 
 if (!/\bgit\s+commit\b/.test(cmd)) {
   process.exit(0);

@@ -759,6 +759,14 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
         ],
       },
       {
+        matcher: "PowerShell",
+        hooks: [
+          cmd("merge-guard.js"),
+          cmd("memory-guard.js"),
+          cmd("framework-manifest-guard.js"),
+        ],
+      },
+      {
         matcher: "Edit|Write",
         hooks: [
           cmd("secret-guard.js"),
@@ -1015,12 +1023,13 @@ function frameworkDocsToChange({ target, mcRoot }) {
   );
 }
 
-function installFrameworkDocs({ target, mcRoot, log }) {
+function installFrameworkDocs({ target, mcRoot, log, skip }) {
   let installed = 0;
   const kept = [];
   const current = [];
   let leftCount = 0;
   for (const name of FRAMEWORK_DOC_FILES) {
+    if (skip && skip.includes(name)) continue;
     const plan = planFrameworkDoc({ target, mcRoot, name });
     if (plan.action === "no-source") continue;
     if (plan.action === "left") {

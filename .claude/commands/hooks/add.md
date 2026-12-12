@@ -1,5 +1,5 @@
 ---
-disable-model-invocation: true
+ask-first: true
 description: Design and create a new hook from a description
 user-invocable: true
 ---

@@ -10,6 +10,7 @@
     "failMode": "fail-closed (block tool on hook error) | fail-open (silently skip on error)",
     "fixturesRequired": "true ⇒ scripts/hooks/test.js fails if testFixtures is empty",
     "registrations": "[{event,matcher}] — direct mapping to .claude/settings.json hooks block",
+    "bashOnly": "optional one-line reason a hook that is registered on the Bash matcher has no PowerShell twin. A hook on Bash must either register the same event on PowerShell or state this reason (scripts/hooks/hooks-registry-powershell.test.js enforces it)",
     "testFixtures": "fixture JSON paths used by scripts/hooks/test.js",
     "handler": "optional extra fields copied onto the hook handler object in settings.json by scripts/hooks/build.js: timeout (seconds), onFailure (block | allow). Closed list; an unknown field fails the build",
     "blocks": "human-readable list of warnings/blocks this hook emits",
@@ -74,7 +75,9 @@
       "purpose": "Block destructive bash + ref deletes that would lose work.",
       "registrations": [
         { "event": "PreToolUse", "matcher": "Bash" },
-        { "event": "PostToolUse", "matcher": "Bash" }
+        { "event": "PreToolUse", "matcher": "PowerShell" },
+        { "event": "PostToolUse", "matcher": "Bash" },
+        { "event": "PostToolUse", "matcher": "PowerShell" }
       ],
       "testFixtures": ["fixtures/hooks/default/bash-safe.json"]
     },
@@ -88,6 +91,7 @@
       "purpose": "Block direct edits to runtime memory stores; route via logger.",
       "registrations": [
         { "event": "PreToolUse", "matcher": "Bash" },
+        { "event": "PreToolUse", "matcher": "PowerShell" },
         { "event": "PreToolUse", "matcher": "Edit|Write" }
       ],
       "testFixtures": ["fixtures/hooks/default/bash-safe.json"]
@@ -100,7 +104,7 @@
       "failMode": "fail-closed",
       "fixturesRequired": true,
       "purpose": "Block edits to framework-owned files when manifest is stale.",
-      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }],
+      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }, { "event": "PreToolUse", "matcher": "PowerShell" }],
       "testFixtures": ["fixtures/hooks/default/bash-safe.json"]
     },
     {
@@ -111,7 +115,7 @@
       "failMode": "fail-closed",
       "fixturesRequired": false,
       "purpose": "Block `git commit` in canonical when product-content leaks (client slugs, abs paths, promote-relic reintroduction) are detected.",
-      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }],
+      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }, { "event": "PreToolUse", "matcher": "PowerShell" }],
       "testFixtures": ["fixtures/hooks/default/bash-git-commit.json"]
     },
     {
@@ -122,7 +126,7 @@
       "failMode": "fail-open",
       "fixturesRequired": true,
       "purpose": "Advisory: warn (never block) on `git commit` while a sprint is active, or when tracked paths are staged, if the message lacks the Change/Blast/Risks classification trailer. Fail-open on its own crash (telemetry event); MC_CHANGE_TRAILER=off silences it.",
-      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }],
+      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }, { "event": "PreToolUse", "matcher": "PowerShell" }],
       "testFixtures": ["fixtures/hooks/change-trailer-guard/trailerless-commit.json"]
     },
     {
@@ -144,7 +148,7 @@
       "failMode": "fail-closed",
       "fixturesRequired": true,
       "purpose": "Block path registry edits without regenerating dependent artifacts.",
-      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }],
+      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }, { "event": "PreToolUse", "matcher": "PowerShell" }],
       "testFixtures": ["fixtures/hooks/default/bash-safe.json"]
     },
     {
@@ -235,7 +239,7 @@
       "failMode": "fail-open",
       "fixturesRequired": false,
       "purpose": "PostToolUse Bash matcher. Warns when a sprint/release-class command ran and no ledger.write event was logged within the policy's lookback window. Reads its ledger-presence.json policy (delete-to-disable). Secondary check: louder warn when target file lacks the anchor marker (silent-opt-out). Ships in warn mode.",
-      "registrations": [{ "event": "PostToolUse", "matcher": "Bash" }],
+      "registrations": [{ "event": "PostToolUse", "matcher": "Bash" }, { "event": "PostToolUse", "matcher": "PowerShell" }],
       "testFixtures": []
     },
     {
@@ -684,7 +688,7 @@
       "failMode": "fail-closed",
       "fixturesRequired": true,
       "purpose": "Block raw cross-provider CLI prompt invocations that bypass the documented dispatch route (codex/gemini/claude piped from Bash).",
-      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }],
+      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }, { "event": "PreToolUse", "matcher": "PowerShell" }],
       "blocks": ["raw codex|gemini|claude prompt invocations from Bash"],
       "testFixtures": ["fixtures/hooks/default/bash-safe.json"]
     },
@@ -711,7 +715,7 @@
       "failMode": "fail-closed",
       "fixturesRequired": true,
       "purpose": "Refuse Bash commands that would advance a sprint past an approval gate without the required approval record (release deploy, ESD --status integrated).",
-      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }],
+      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }, { "event": "PreToolUse", "matcher": "PowerShell" }],
       "blocks": [
         "release deploy without approval_ref",
         "release deploy with pending approval",
@@ -739,6 +743,7 @@
       "failMode": "fail-open",
       "fixturesRequired": true,
       "purpose": "Short-circuit downstream PreToolUse guards when an active /turbo authorization covers the tool call.",
+      "bashOnly": "It only ever approves a scope the speed profile covers, so registering it for PowerShell would widen what runs without the person's prompt; a PowerShell call goes to the guards (and the prompt) as before.",
       "registrations": [
         { "event": "PreToolUse", "matcher": "Bash" },
         { "event": "PreToolUse", "matcher": "Edit|Write" }
@@ -764,7 +769,7 @@
       "failMode": "fail-open",
       "fixturesRequired": true,
       "purpose": "Refuse git commits that stage framework-prefix files while framework/releases/<version>/ already exists (capsule already minted for current version). Forces a version bump before more framework changes can ship.",
-      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }],
+      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }, { "event": "PreToolUse", "matcher": "PowerShell" }],
       "testFixtures": ["fixtures/hooks/default/bash-git-commit.json"]
     },
     {
@@ -801,7 +806,7 @@
       "enabled": true,
       "failMode": "fail-closed",
       "fixturesRequired": true,
-      "purpose": "Deny-only Skill-tool guard: refuses a model-started skill that deletes, deploys or spends, or one it cannot read, and tells the model to give the person the command to type. Stays on when routing is off (/plain off does not reach it); onFailure block makes a guard that cannot run block the call.",
+      "purpose": "Deny-only Skill-tool guard: lets through a skill the person's own message named or asked for (read from the per-session record the prompt hook writes), refuses a skill that deletes, deploys or spends that the message did not ask for, or one it cannot read, and tells the model to ask the person to name it in their message (/x). Stays on when routing is off (/plain off does not reach it); onFailure block makes a guard that cannot run block the call.",
       "registrations": [
         { "event": "PreToolUse", "matcher": "SlashCommand|Skill" }
       ],

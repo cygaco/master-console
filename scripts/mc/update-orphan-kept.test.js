@@ -9,7 +9,7 @@ const { spawnSync } = require("child_process");
 const update = require("./update");
 const cHash = require("./lib/content-hash");
 
-const KEPT_LABEL = "kept (modified by you)";
+const KEPT_LABEL = "kept (differs from the shipped text)";
 const UNVERIFIED_LABEL = "kept (cannot verify it is unmodified)";
 
 function write(root, rel, text) {
@@ -55,7 +55,7 @@ function entry(result, dest) {
   return result.perFile.find((p) => p.dest === dest);
 }
 
-test("a modified project-owned orphan survives a confirmed apply and is reported as kept (modified by you)", () => {
+test("a modified project-owned orphan survives a confirmed apply and is reported as kept (differs from the shipped text)", () => {
   const fx = setup();
   try {
     const { decisions, result } = runApply(fx, true);

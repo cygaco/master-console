@@ -44,9 +44,9 @@ function printHumanReport(title, report) {
 
 const KEPT_EDIT_LABELS = {
   MERGE_CLEAN: "merged",
-  LOCAL_CUSTOMIZED: "kept your edit",
-  MERGE_KEPT_LOCAL: "kept yours, new version beside",
-  ORPHAN_KEPT: "kept (removed in this version)",
+  LOCAL_CUSTOMIZED: "left as it is",
+  MERGE_KEPT_LOCAL: "left as it is, new version beside",
+  ORPHAN_KEPT: "left as it is (removed in this version)",
 };
 
 function renderKeptEdits(applyResult) {
@@ -56,8 +56,8 @@ function renderKeptEdits(applyResult) {
   if (!rows.length) return [];
   const counts = applyResult.counts || {};
   const totals =
-    "your edits: merged=" + (counts.merged || 0) +
-    " kept-edited=" + (counts.kept_edited || 0) +
+    "files that differ from the shipped text: merged=" + (counts.merged || 0) +
+    " left-as-is=" + (counts.kept_edited || 0) +
     " kept-with-new-beside=" + (counts.kept_new_beside || 0) +
     " kept-removed=" + (counts.kept_modified || 0);
   return [

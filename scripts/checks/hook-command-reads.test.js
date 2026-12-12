@@ -9,7 +9,7 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const SCAN_ROOT = path.join(ROOT, "scripts");
 const OWNER = "scripts/hooks/lib/hook-entry.js";
 
-const NON_HANDLER_RECEIVERS = new Set(["tool_input", "toolInput", "ti", "input", "inp"]);
+const NON_HANDLER_RECEIVERS = new Set(["tool_input", "toolInput", "ti", "input", "inp", "sc"]);
 
 const ALLOWED_FILES = {
   "scripts/agent-dashboard.js": [2, "provider config objects: the CLI command a provider runs"],
@@ -22,6 +22,7 @@ const ALLOWED_FILES = {
   "scripts/bootstrap/lib/existing-project.js": [1, "a detected app command: the project's own script line shown to the person"],
   "scripts/sprint/epsilon-runtime.js": [1, "a test-log entry: the command a stage ran"],
   "scripts/turbo/apply.js": [1, "a turbo step: the command the operator runs"],
+  "scripts/hooks/lib/shell-command.js": [2, "the one shell-command reader: the PowerShell parameter named command, and the command field of its own result - the tool text, not a settings handler"],
   "scripts/turbo/walkaway.js": [30, "a walk-away list item: the exact command the person named, compared as text"],
   "scripts/watch/lib/records.js": [1, "a recorded Bash tool call"],
   "scripts/mc/scaffold-core.js": [2, "base-write merge: an entry counts as present only when it has a command (a presence check), then it is identified through hookEntryIdentity"],

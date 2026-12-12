@@ -1,7 +1,7 @@
 ---
 description: "[alias → /session:turbo] Pre-authorize a session batch of high-impact actions via permissions.allow entries. Removes the keyboard cadence for repeat approvals."
 user-invocable: true
-disable-model-invocation: true
+ask-first: true
 ---
 
 # /turbo
@@ -25,7 +25,7 @@ entries by scope, writes a runtime state file with a TTL, and prints status.
 It grants no push, publish or deploy permission. The walk-away mode asks one question at
 switch-on (`node scripts/turbo/walkaway.js propose` prints the screen); you answer `OK <N>`, `OK <N> without <i>` or `none`. A named step is an exact command: it is taken only exactly as written, alone, from the folder shown, and only while what it reaches is unchanged. A step you did not name is not allowed. The guard refuses the forms it
 recognises and reports them at the end, each with its exact line, a very long one cut after 4,000 characters (`node scripts/turbo/walkaway.js report`); the rest rests on the run's instructions. A branch push the screen does not name is not allowed while the mode is on; the guard refuses the forms it recognises, and a refused push never stalls the run. Forced pushes,
-deletes on a remote, spend, sign-ups and anything new and public are never taken, named or not; the guard refuses the forms it recognises. It does not see the PowerShell tool, other agent sessions the run starts, preview deploys, npm run scripts or commands it does not know (the full list is in `/session:turbo`);
+deletes on a remote, spend, sign-ups and anything new and public are never taken, named or not; the guard refuses the forms it recognises. It reads the PowerShell tool as it reads Bash (a named step sent through PowerShell is refused). It does not see other agent sessions the run starts, preview deploys, npm run scripts or commands it does not know (the full list is in `/session:turbo`);
 the walk-away list ends at `--off`, a new session or 24 hours, and a switch-off is recorded for the report, on a best-effort basis. It checks (read-only) whether the operator's user settings
 trust this repository and, if not, prints `node scripts/operator/trust-my-repos.js`
 for the operator to run — a dry run by default; `--write` applies it (see `/session:turbo`).

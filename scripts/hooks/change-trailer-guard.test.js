@@ -349,14 +349,14 @@ test("fixtures/hooks/change-trailer-guard payloads behave as named", () => {
   assertSilent(run(load("with-trailer.json"), { cwd: repo }));
 });
 
-test("registration: registry row (fail-open, PreToolUse Bash, fixture listed), settings.json and manifest agree", () => {
+test("registration: registry row (fail-open, PreToolUse Bash and PowerShell, fixture listed), settings.json and manifest agree", () => {
   const reg = JSON.parse(fs.readFileSync(path.join(ROOT, "framework", "hooks.registry.json"), "utf8"));
   const row = reg.hooks.find((h) => h.id === "change-trailer-guard");
   assert.ok(row, "registry row");
   assert.strictEqual(row.script, "scripts/hooks/change-trailer-guard.js");
   assert.strictEqual(row.failMode, "fail-open");
   assert.strictEqual(row.enabled, true);
-  assert.deepStrictEqual(row.registrations, [{ event: "PreToolUse", matcher: "Bash" }]);
+  assert.deepStrictEqual(row.registrations, [{ event: "PreToolUse", matcher: "Bash" }, { event: "PreToolUse", matcher: "PowerShell" }]);
   for (const f of row.testFixtures) assert.ok(fs.existsSync(path.join(ROOT, f)), `fixture exists: ${f}`);
   const settings = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude", "settings.json"), "utf8"));
   const bashBlocks = settings.hooks.PreToolUse.filter((b) => b.matcher === "Bash");

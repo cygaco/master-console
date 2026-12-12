@@ -36,7 +36,7 @@ Builder produces code
   → Hold-class finding (outsider-usable security hole, data loss, false claim about a user's data)
     → holds only that unit; every other finding → one known-issues row, fixed afterwards
     → Fix Agent addresses the hold-class findings in one pass
-    → Check the fix against the finding it answers (the reviewer that raised it, changed files only)
+    → Check the fix against only the finding it was written for (the reviewer that raised it, changed files only)
     → PASS → mark done
     → still failing → a second round only with a product reason in one sentence; then set the unit aside
 ```

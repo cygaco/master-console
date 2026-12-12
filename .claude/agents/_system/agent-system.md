@@ -236,7 +236,7 @@ Execution is batch-based. There is no real-time communication between agents. Th
    4b. Compliance reviewer audits builder output (via codex/gemini) → writes results to store
    4c. Security scans codebase → writes results to store
 5. **WAIT GATE:** Orchestrator MUST wait for ALL THREE reviewers (reviewer, compliance, security) to return results before proceeding. Do NOT dispatch fix agents while any reviewer is still running. Once all three complete: if any fail, merge into unified fix brief → dispatch fix agent
-6. After fix: snapshot diff → check the fix against the finding it answers (only changed files, only the reviewer that raised it)
+6. After fix: snapshot diff → check the fix against only the finding it was written for (only changed files, only the reviewer that raised it)
 7. Orchestrator calculates points, XP, ranks, and achievements from all results
 8. Auditor reads store, bug dataset, conflict dataset, all reports
 9. Auditor adjusts environment (spec, rules, ownership, datasets)
@@ -363,7 +363,7 @@ Builder produces code
   → Hold-class finding (outsider-usable security hole, data loss, false claim about a user's data)
     → holds only that feature; every other finding → one known-issues row, fixed afterwards
     → Fix Agent addresses the hold-class findings in one pass
-    → Check the fix against the finding it answers (the reviewer that raised it, changed files only)
+    → Check the fix against only the finding it was written for (the reviewer that raised it, changed files only)
     → PASS → calculate points → mark done
     → still failing → a second round only with a product reason in one sentence; then skip the feature
 ```

@@ -54,7 +54,7 @@ Concretely:
    in-between to filter the verdict.
 2. **A FAIL is a wall, not a negotiation.** When the security-reviewer returns FAIL, the
    only legal next step is dispatching security-fixer on the exact findings, then checking
-   each fix against the finding it answers. Skipping or softening the finding is a protocol violation.
+   each fix only against the finding it was written for. Skipping or softening the finding is a protocol violation.
 3. **The reviewer roster is registry-FIXED.** The Lead reads `security-reviewer` from
    `role-registry.json`; it does NOT hand-pick a friendly reviewer, swap in a different
    agent, or reduce the pass count. Any deviation is a false-green risk.
@@ -97,7 +97,7 @@ registry, now a **3-provider** chain. The pass count is enforced by `scripts/che
 1. security-builder   — hardening build (authn/z · secrets · validation · OWASP mitigations)
 2. security-reviewer  — 3-pass attack via dispatch-review.js (Gemini → GPT-5.5 → Claude); returns PASS | FAIL + findings
 3. [if FAIL] → security-fixer — one fix per hold-class finding
-4. security-reviewer  — checks each fix against the finding it answers (not the whole unit)
+4. security-reviewer  — re-checks each fix only against the finding it was written for (not the whole unit)
 ```
 
 Before step 2, run the change's tests and the git/npm commands yourself: the reviewer specs list no shell.

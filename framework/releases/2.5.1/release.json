@@ -1,0 +1,12 @@
+{
+  "version": "2.5.1",
+  "migrations": [],
+  "postUpdateChecks": [
+    "node scripts/paths/build.js --check",
+    "node scripts/paths/gate.js",
+    "node scripts/hooks/build.js --check",
+    "node scripts/hooks/test.js",
+    "node scripts/checks/mc-structure-parity.js",
+    "node scripts/mc/provider-smoke.js --providers claude,openai,antigravity"
+  ]
+}

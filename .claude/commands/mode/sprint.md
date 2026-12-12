@@ -1,5 +1,5 @@
 ---
-disable-model-invocation: true
+ask-first: true
 description: Enter sprint mode — ε (Alex Epsilon) conducts the full sprint lifecycle (plan→design→build→gauntlet→release→retro) via the registry-driven runtime, with REAL agent dispatch.
 ---
 
@@ -289,9 +289,9 @@ the node runtime, the in-process roster dispatches via ε-the-agent + the Agent 
 
 ### Step 6 (only when `--turbo` is passed): Apply turbo authorization
 
-After `scripts/mode-set.js sprint` exits 0, if the operator passed `--turbo`, do not run
-`scripts/turbo/apply.js` yourself: the speed profile is the person's own line. In your report, give
-the person this line to type, with the per-mode default scope merged with operator-supplied args
+After `scripts/mode-set.js sprint` exits 0, if the operator passed `--turbo`, the person's
+`--turbo` asks for the speed profile: start `/session:turbo` with this line (the walk-away switch-on
+screen and the person's typed OK stay as `/session:turbo` defines them), with the per-mode default scope merged with operator-supplied args
 (operator args win on every overlap):
 
 ```

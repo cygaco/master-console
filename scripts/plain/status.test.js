@@ -67,10 +67,10 @@ test('status on a fresh tree: routing on by default, the guard on, the map and t
   const out = r.stdout;
   assert.ok(out.startsWith(`Plain language (project: ${dir}, not the copy this script is in)\n`), out.split('\n')[0]);
   assert.match(out, /Routing: ON \(the default: no switch is set\)/);
-  assert.match(out, /Guard: ON, always\. It refuses the 1 deny-class skills when the model starts one, and stays on when routing is off\./);
+  assert.match(out, /Guard: ON, always\. It refuses the 1 deny-class skills when the model starts one the person's own message did not ask for, and stays on when routing is off\./);
   assert.match(out, /Skill map: \d+ tokens, added once per session \(ceiling 2,000\)/);
   assert.match(out, /Per-message line: nothing logged yet \(each line is at most 90 tokens\)/);
-  assert.match(out, /Skills mapped: 4; the user types 1 themselves, 1 are deny-class/);
+  assert.match(out, /Skills mapped: 4; 1 start only when the person's own message asks for them, 1 are deny-class/);
   assert.match(out, /Switch: mc\.plain\.enabled in \.claude\/manifest\.json\. \/plain off stops routing; \/plain on brings it back\. Neither touches the guard\./);
   assert.ok(!fs.existsSync(path.join(dir, VIEW.plainState)), 'status writes no routing state');
   assert.strictEqual(manifestOf(dir), `${JSON.stringify(MANIFEST, null, 2)}\n`, 'status leaves the manifest alone');
@@ -138,7 +138,7 @@ test('off leaves the guard denying a deny-class skill (and allowing a plain one)
   const denied = guardHook(dir, 'db:wipe');
   assert.strictEqual(denied.status, 2, 'deny-class skill refused while routing is off');
   assert.match(denied.stderr, /Plain-language guard: blocked \/db:wipe/);
-  assert.match(denied.stderr, /Tell the person to type this command themselves: \/db:wipe/);
+  assert.ok(denied.stderr.includes('Tell the person: name it in your message (/db:wipe <their arguments>) and it runs.'), denied.stderr);
   const allowed = guardHook(dir, 'roadmap:add');
   assert.strictEqual(allowed.status, 0, allowed.stderr);
   assert.strictEqual(guardHook(dir, 'db:wipe', { MC_PLAIN_OFF: '1' }).status, 2);
@@ -236,4 +236,34 @@ test('usage errors exit 2', () => {
   assert.strictEqual(plain(dir, ['sideways']).status, 2);
   assert.strictEqual(plain(dir, ['on', 'off']).status, 2);
   assert.strictEqual(manifestOf(dir), `${JSON.stringify(MANIFEST, null, 2)}\n`);
+});
+
+const ASKED_KEYS = ['CI', 'GITHUB_ACTIONS', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ATTENDED', 'ACTOR_KIND', 'MC_ACTOR_KIND', 'WARPOS_ACTOR_KIND'];
+function runAsking(extra) {
+  const env = Object.fromEntries(Object.entries(BASE_ENV).filter(([k]) => !ASKED_KEYS.includes(k)));
+  const r = spawnSync(process.execPath, [STATUS, '--root', project()], { encoding: 'utf8', env: { ...env, HOME: EMPTY_HOME, USERPROFILE: EMPTY_HOME, ...extra } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return r.stdout;
+}
+const NEVER = ['sdk-cli', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ATTENDED', 'GITHUB_ACTIONS', 'ACTOR_KIND', 'dispatched_worker='];
+const noLeak = (out) => { for (const w of NEVER) assert.ok(!out.includes(w), `output leaks ${w}`); assert.ok(!/=\s*cli\b/.test(out)); };
+
+test('status: attended session -> your messages count as you asking, right after the Guard line', () => {
+  const out = runAsking({ CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SESSION_ATTENDED: '1' });
+  const lines = out.split('\n');
+  const i = lines.findIndex((l) => l.startsWith('  Guard:'));
+  assert.strictEqual(lines[i + 1], '  Your messages: count as you asking (a skill you name or ask for runs).');
+  noLeak(out);
+});
+
+test('status: headless (SDK entrypoint, not attended) -> do not count, script reason', () => {
+  const out = runAsking({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDE_CODE_SESSION_ATTENDED: '0' });
+  assert.ok(out.includes('  Your messages: do not count as you asking, because this session was started by a script or the SDK, not typed into; a skill that deletes, deploys or spends is refused here.\n'));
+  noLeak(out);
+});
+
+test('status: CI set -> CI reason', () => {
+  const out = runAsking({ CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SESSION_ATTENDED: '1', GITHUB_ACTIONS: 'true' });
+  assert.ok(out.includes('because this session runs under a CI system; a skill'));
+  noLeak(out);
 });

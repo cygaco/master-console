@@ -4,6 +4,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { readShellCommand } = require("./lib/shell-command");
 
 const PROJECT_DIR = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
@@ -156,7 +157,8 @@ function main() {
   } catch {
     process.exit(0);
   }
-  const cmd = (event.tool_input && event.tool_input.command) || "";
+  const sc = readShellCommand(event);
+  const cmd = sc ? sc.command : (event.tool_input && event.tool_input.command) || "";
   if (!cmd) process.exit(0);
 
   const sp = loadSprintPaths();

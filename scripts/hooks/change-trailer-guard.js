@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawnTool } = require("./lib/tool-path");
+const { readShellCommand } = require("./lib/shell-command");
 const { isNetworkPath, REFUSAL_MESSAGE } = require("./lib/network-path");
 
 const SEGMENT_OPS = new Set(["&&", "||", ";", "|", "&", "(", ")"]);
@@ -502,9 +503,10 @@ function warningMessage(errors, fixLines, riskLine) {
 }
 
 function decide(payload) {
-  const cmd = payload && payload.tool_input && typeof payload.tool_input.command === "string" ? payload.tool_input.command : "";
+  const sc = readShellCommand(payload);
+  const cmd = sc ? (typeof sc.command === "string" ? sc.command : "") : payload && payload.tool_input && typeof payload.tool_input.command === "string" ? payload.tool_input.command : "";
   if (!cmd || !/\bcommit\b/.test(cmd)) return { exit: 0 };
-  if (payload.tool_name && payload.tool_name !== "Bash") return { exit: 0 };
+  if (!sc && payload.tool_name && payload.tool_name !== "Bash") return { exit: 0 };
 
   const mode = modeFromEnv();
   if (mode === "off") {

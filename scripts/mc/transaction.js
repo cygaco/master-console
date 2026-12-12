@@ -157,7 +157,10 @@ const SNAPSHOT_CATEGORIES = new Set([
 
 function settingsLeadingOut(targetRoot, dest) {
   return (
-    (dest === ".claude/settings.json" || dest === ".claude/settings.local.json") &&
+    (dest === ".claude/settings.json" ||
+      dest === ".claude/settings.local.json" ||
+      dest === ".gitignore" ||
+      /^(CLAUDE|AGENTS|AGENT-STRUCTURE|ANTIGRAVITY|CODEX)\.md$/.test(dest)) &&
     outsideRoot(targetRoot, path.join(targetRoot, dest)) !== null
   );
 }
@@ -212,6 +215,12 @@ const GENERATED_OUTPUT_FILES = [
   ".claude/framework-manifest.json",
   "_mc/MANIFEST.json",
   "_mc/settings/defaults.json",
+  "CLAUDE.md",
+  "AGENTS.md",
+  "AGENT-STRUCTURE.md",
+  "ANTIGRAVITY.md",
+  "CODEX.md",
+  ".gitignore",
 ];
 
 function buildMetadataEntries(targetRoot, txDir, entries) {

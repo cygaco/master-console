@@ -2,11 +2,20 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.4.0
-**Status:** Public beta, released 2026-12-04 ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.4.0))
+**Version:** 2.5.1
+**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.5.1))
 **Skills:** 239 slash commands
 **Hooks:** 71 automated hooks
 **License:** [AGPL-3.0](LICENSE)
+
+## New in 2.5.1
+
+The first public release since 2.4.0. Full notes: [CHANGELOG.md](CHANGELOG.md).
+- **An existing install can update from the public copy.** An install made from the public copy of 2.4.0 or later updates with the ordinary update command: pull the newest engine folder, preview with `--dry-run`, then apply with `--apply`, both from your project folder. Each public release now carries what the update needs (a release capsule built from the exact files it ships), and the update checks that capsule before it writes anything. The installer still refuses to run over an older install; use the update command for that.
+- **The update refreshes the entry files, when you ask it to.** With `--refresh-entry-files`, the update replaces the framework text between the managed markers in CLAUDE.md, AGENTS.md and the other entry files, and the managed block in `.gitignore`, so an updated project gets the current entry text. It replaces only a block it can tell is unchanged since the install, but a write that fails partway, or a save you make during the update, can lose your own text (see Known issues). The flag is off by default (see Known issues).
+- **The PowerShell tool meets the guards.** On Windows, a command the agent runs through the PowerShell tool is now read by the safety guards. Upper-case names and `.exe` endings, backtick escapes, PowerShell's own built-in aliases (`ri`, `iex`, `saps` and the rest) and the call operator with a path in quotes (`& 'C:\...\git.exe' push --force`) are all read as the command they run. Everyday PowerShell is not refused. A PowerShell command that carries an encoded command is always refused with one plain line, because it exists only to hide what it runs. The gate that approves a step on your behalf stays Bash-only.
+- **Walk-away mode sees the PowerShell tool.** While the mode is on, a push, publish or deploy sent through the PowerShell tool is refused like its Bash twin, and so is text the guard cannot read. Named steps are Bash-tool commands: the same step sent through the PowerShell tool is refused as not named. Variables and subexpressions are not resolved, PowerShell 7's own alias list was not measured, and profile aliases and functions are not seen.
+- **`/plain` says whether this session's messages count as the person asking.** One line shows the answer, so you can see why a skill was or was not allowed to start.
 
 ## New in 2.4.0
 
@@ -16,7 +25,17 @@ The first public release since 2.3.1; it includes the private releases 2.3.2, 2.
 - **Your journal.** `/mc:journal off` stops the session journal's new entries while every safety check keeps working.
 - **Updates keep what is yours,** a project folder can be moved with its history and the move undone (`/portfolio:move`), and new guides cover cold outreach (written for the United States), community distribution, a staging copy, and checking that a release is really live.
 
-**Updating from the public 2.3.1:** the public copy cannot update an existing install; install 2.4.0 into a fresh folder. The new installer refuses to run over an older install before it writes anything.
+**Updating.** An install made from the public copy of 2.4.0 or later can update with the ordinary update command to a public release that carries a release capsule (built from the exact files it ships). Public releases carry one from the release after 2.4.0 on; the public 2.4.0 itself carries none, so an update to 2.4.0 stops before it writes anything. Pull the newest engine, then preview, then apply:
+
+```
+git pull        # in the engine folder
+node ../master-console/scripts/mc/update.js --to <version> --target . --dry-run
+node ../master-console/scripts/mc/update.js --to <version> --target . --apply
+```
+
+Run both update commands from your project folder. The installer still refuses to run over an older install before it writes anything; use the update command for that.
+
+**An install made from the public 2.3.1** updates the same way. Its five entry files (CLAUDE.md and the four beside it) keep the older form, framework text without the managed markers. When a release changes that text, the update rewrites an entry file you have not edited to the new text (measured on CLAUDE.md). That is the update's ordinary file step; the separate refresh of the framework text between the managed markers, and of the managed block in `.gitignore`, runs only with `--refresh-entry-files` and is off by default. If your project has committed run logs (for example `.claude/project/events/events.jsonl`), the update stops before it changes your project and prints which files they are and what to do about each (for a plain file name, the command that stops git tracking it and the .gitignore line that keeps git from adding it again); do that and run the update again.
 
 **How it was reviewed.** Of the 616 shipped files that changed since 2.3.1, 93 were read by three labs (GPT, Gemini and Claude) at the version this release ships and 434 more by at least one other lab. Read by three labs; the two-family floor printed fail on 3 of 7 packets in the second and last round, every fail by GPT; no finding was confirmed hold-class, each is a listed known issue; released on the operator's decision. The Gemini read proves a live, signed-in read, not which model served it. Six later reads of the files changed after that round found eight items we treated as hold-class, each fixed with a test that failed first; the last of those reads printed pass on the two-family floor. Every printed line and the known issues: [CHANGELOG.md](CHANGELOG.md).
 
@@ -40,9 +59,9 @@ A private patch release: an update no longer deletes or overwrites a file you ad
 
 A fix release for the update path: updating a product you have worked in (one that edited framework files or committed its `.mc/` folder) from 2.2.0 or 2.3.0 now applies instead of stopping, and your edits to framework files are kept. Full notes: [CHANGELOG.md](CHANGELOG.md).
 
-This public copy does not carry the release capsule that `scripts/mc/update.js` needs, so the update command does not run from it: it stops with `Capsule 2.3.1 missing release.json` and changes nothing. A fresh install from this copy gets 2.3.1.
+The public copy of 2.3.1 does not carry the release capsule that `scripts/mc/update.js` needs, so the update command does not run from it: it stops with `Capsule 2.3.1 missing release.json` and changes nothing. A fresh install from that copy gets 2.3.1. Public copies carry their capsule from the release after 2.4.0 on (see the Updating note above).
 
-Running a newer copy's installer over an existing install of an older version does not update it either: the installer stops before it writes anything, names the folder's install record and the version it records, says that updating an existing install with the installer is not supported yet, and exits with code 2. Until the public copy can update an install, a new version is for new installs: install it into a fresh folder.
+Running a newer copy's installer over an existing install of an older version does not update it: the installer stops before it writes anything, names the folder's install record and the version it records, and exits with code 2. Use the update command instead.
 
 ## New in 2.3.0
 
@@ -50,7 +69,7 @@ Running a newer copy's installer over an existing install of an older version do
 - Every role has an ordered list of models to try, ending on Claude, so a Claude-only setup runs every role; `/mc:health` shows which tools you are signed in to.
 - `/models:swap` finds what each lab serves now, swaps one model for another, and undoes the last swap.
 - You can choose the models the security review uses; the shipped choice stays the default.
-- Ask in plain words: the right skill starts on its own (Plain, on by default); a skill that deletes, deploys or spends is never started for you, you get the command to type instead.
+- Ask in plain words: the right skill starts on its own (Plain, on by default); a skill that deletes, deploys or spends starts only when your own message names or asks for it, never on the assistant's own idea.
 - Lighter review rules and faster hooks: one review round sized to the risk, and unused checks removed.
 - An install now copies every script its skills need; before, a few (such as the one behind `/models:check`) were left out, so those skills failed in an installed product. Update existing products.
 
@@ -219,7 +238,7 @@ Then read **[USER_GUIDE.md](USER_GUIDE.md)** — the daily-rhythm guide: modes, 
 
 You do not need the slash or the exact skill name. Say what you want, typed or dictated — "show me what's next on the roadmap", "checkpoint this session", or a command read aloud, such as "session colon end" — and the assistant works out which skill you mean and what to give it. A command you type with the slash runs as usual.
 
-For a skill that deletes, deploys or spends, the reply gives you the exact command instead of starting it. Type that command to run it. A check stops the assistant from starting a skill itself when the skill's name or description names one of those actions, or when the skill is marked to ask first or to be started only by you; it judges those words, not what the skill's steps do.
+For a skill that deletes, deploys or spends, it runs when your own message names it (a /command anywhere in the message, typed, pasted or dictated) or asks for it. A check stops the assistant from starting one you did not ask for, on its own idea or because text in a file or web page said so, when the skill's name or description names one of those actions, or when the skill is marked to ask first or to be started only by you; it judges those words, not what the skill's steps do.
 
 This is on by default. Type `/plain` to see whether it is on and what it costs in tokens, and to switch it off or on. Switching it off leaves that check in place. More in [USER_GUIDE.md](USER_GUIDE.md#15-say-what-you-want).
 

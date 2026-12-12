@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { printHumanReport, renderKeptEdits } = require("./report-format");
+const { describeEntryDocs, fileStepWritten } = require("./update-entry-docs");
 const migrationsLoader = require("./migrations-loader");
 const mcEnv = require("../hooks/lib/mc-env");
 const { isNetworkPath, REFUSAL_MESSAGE } = require("../hooks/lib/network-path");
@@ -13,12 +14,14 @@ const postflightModule = require("./postflight");
 const cHash = require("./lib/content-hash");
 const updateEvents = require("./lib/update-events");
 const ownMergeLocal = require("./lib/merge-local");
+const capsuleCommit = require("./lib/capsule-commit");
+const { validatePublicCapsule } = require("./lib/public-capsule");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
-const ORPHAN_KEPT_LABEL = "kept (modified by you)";
+const ORPHAN_KEPT_LABEL = "kept (differs from the shipped text)";
 const ORPHAN_UNVERIFIED_LABEL = "kept (cannot verify it is unmodified)";
-const LOCAL_KEPT_LABEL = "edited by you; this version does not change it — kept";
+const LOCAL_KEPT_LABEL = "differs from the shipped file; this version does not change it — left as it is";
 const USER_MODIFIED_CATEGORIES = new Set([
   "MERGE_CONFLICT",
   "LOCAL_CUSTOMIZED",
@@ -230,7 +233,7 @@ function resolveTrueConflict({ dest, asset, mergeStrategy, localPath, root, base
     return {
       category: "MERGE_CLEAN",
       reason:
-        "edited by you and changed in this version — both sets of changes merged" +
+        "differs from the shipped file and changed in this version — both sets of changes merged" +
         (kept.length ? `; ${kept.length} kept, not in this release` : ""),
       mergedText: merged,
       mergedFromSha256: mergedFrom,
@@ -242,7 +245,7 @@ function resolveTrueConflict({ dest, asset, mergeStrategy, localPath, root, base
   return {
     category: "MERGE_KEPT_LOCAL",
     reason:
-      "edited by you and changed in this version — " +
+      "differs from the shipped file and changed in this version — " +
       (notUtf8 ? `${notUtf8} is not UTF-8 text, so it was not merged; ` : "") +
       "yours kept; the new version is written beside it as " + sibling,
     ...(notUtf8 ? { notUtf8 } : {}),
@@ -296,7 +299,7 @@ function classify(installed, capsule, targetRoot, options = {}) {
         });
         category = "LOCAL_CUSTOMIZED";
         reason =
-          "owner=framework_template promoted to project_owned (consumer non-whitespace edit detected); leave as-is.";
+          "owner=framework_template promoted to project_owned (the file differs from the shipped text); left as it is.";
         decisions.push({
           id: asset.id,
           dest,
@@ -921,6 +924,16 @@ function applyUpdateDecisions(
   return { ok: counts.errors === 0, counts, errors, perFile, savedConflicts, localOverrides };
 }
 
+function sourceHeadCommit(capsule) {
+  if (capsuleCommit.capsuleNamesCommit(capsule.release)) return null;
+  if (capsule.headCommit !== undefined) return capsule.headCommit;
+  try {
+    return capsuleCommit.headCommitForCapsule(findRepoRootFromCapsule(capsule.dir), capsule.release.version, capsule.dir);
+  } catch (_) {
+    return null;
+  }
+}
+
 function buildInstalledSnapshot(
   version,
   capsule,
@@ -1015,6 +1028,7 @@ function buildInstalledSnapshot(
     installedCommit:
       capsule.release.commit ||
       capsule.release.sourceCommit ||
+      sourceHeadCommit(capsule) ||
       (prior && prior.installedCommit) ||
       null,
     installedAt: new Date().toISOString(),
@@ -1704,6 +1718,19 @@ async function runUpdate(opts, pending) {
     );
   }
 
+  let sourceIsPublicCopy = false;
+  if (!capsuleCommit.capsuleNamesCommit(capsule.release)) {
+    try {
+      sourceIsPublicCopy = fs.statSync(path.join(findRepoRootFromCapsule(capsule.dir), "ci", "GENERATED")).isFile();
+    } catch { sourceIsPublicCopy = false; }
+  }
+  if (sourceIsPublicCopy) {
+    const checked = validatePublicCapsule(capsule.dir);
+    if (!checked.ok) {
+      throw new Error(`release ${target} is not a complete release capsule, so nothing was changed: ${checked.problems[0]}`);
+    }
+  }
+
   if (!dryRun) {
     const files = opts.sourceRoot ? `, files from ${path.resolve(opts.sourceRoot)}` : "";
     process.stderr.write(`[update] applying release ${target} from ${sourceRoot}${files}\n`);
@@ -1726,6 +1753,9 @@ async function runUpdate(opts, pending) {
     sourceTreeRoot = findRepoRootFromCapsule(capsule.dir);
   }
 
+  if (!capsuleCommit.capsuleNamesCommit(capsule.release)) {
+    capsule.headCommit = capsuleCommit.headCommitForCapsule(sourceTreeRoot, target, capsule.dir);
+  }
   const decisions = classify(installed, capsule, targetRoot, { sourceTreeRoot, emitEvents: !dryRun });
   const counts = summarize(decisions);
   const byClass = planClass(decisions);
@@ -1764,6 +1794,20 @@ async function runUpdate(opts, pending) {
       },
     };
     const done = new Set((installed && installed.migrationsApplied) || []);
+    if (!opts.refreshEntryFiles) {
+      const stepPlan = require("./update-entry-docs").fileStepWritten({ decisions });
+      result.entryDocs = { skipped: "off-by-default", fileStepWrote: stepPlan.written, fileStepMerged: stepPlan.merged };
+      result.entryDocsFileStep = stepPlan.written;
+      result.entryDocsFileStepMerged = stepPlan.merged;
+    } else try {
+      result.entryDocs = require("./update-entry-docs").planEntryDocs({ target: targetRoot, mcRoot: sourceTreeRoot, record: priorInstallRecord });
+      const stepPlan = require("./update-entry-docs").fileStepWritten({ decisions });
+      result.entryDocsFileStep = stepPlan.written;
+      result.entryDocsFileStepMerged = stepPlan.merged;
+    } catch (err) {
+      result.entryDocs = null;
+      process.stderr.write(`mc:update: entry files not planned (${err.message})\n`);
+    }
     result.beforePreflight = (await migrationsLoader.listBeforePreflight(fromVersion, target))
       .filter((m) => !done.has(m.id))
       .map((m) => ({ id: m.id, description: m.description }));
@@ -2243,6 +2287,21 @@ async function runUpdate(opts, pending) {
     warn(`mc:update: _mc/MANIFEST regeneration skipped (${err.message}).`);
   }
 
+  let entryDocs = null;
+  if (!opts.refreshEntryFiles) {
+    const stepDone = fileStepWritten({ perFile: (applyResult && applyResult.perFile) || [] });
+    entryDocs = { skipped: "off-by-default", fileStepWrote: stepDone.written, fileStepMerged: stepDone.merged };
+  } else try {
+    entryDocs = require("./update-entry-docs").applyEntryDocs({
+      target: targetRoot,
+      mcRoot: sourceTreeRoot,
+      log: scaffoldLog,
+      record: priorInstallRecord,
+    });
+  } catch (err) {
+    warn(`mc:update: entry files skipped (${err.message}) — the framework text in them may be old.`);
+  }
+
   const postUpdateResults = runPostUpdateChecks(
     capsule.release.postUpdateChecks || [],
     targetRoot,
@@ -2472,6 +2531,7 @@ async function runUpdate(opts, pending) {
     settingsLeft,
     settingsOwn,
     adopted,
+    entryDocs,
     mode: "apply",
     report,
     preflight: preflightReport,
@@ -2902,6 +2962,7 @@ if (require.main === module) {
     skipPreflight: args.includes("--skip-preflight"),
     noTransaction: args.includes("--no-transaction"),
     skipPostflight: args.includes("--skip-postflight"),
+    refreshEntryFiles: args.includes("--refresh-entry-files"),
     strictPostflight: args.includes("--strict-postflight"),
     reconcileBaseline:
       args.includes("--reconcile-baseline") ||
@@ -2968,6 +3029,21 @@ if (require.main === module) {
       console.log(`  Post-update checks: ${r.report.postUpdateChecks.length}`);
       for (const m of r.beforePreflight || []) {
         console.log(`  will run before the checks: ${m.id} — ${m.description}`);
+      }
+      if (r.entryDocs && r.entryDocs.skipped) {
+        const dry = r.mode !== "apply";
+        console.log(`  The separate refresh of the framework block in the entry files (CLAUDE.md and the like) ${dry ? "will not run" : "did not run"}: it is off in this release. Run the update with --refresh-entry-files to turn it on.`);
+        const wrote = r.entryDocs.fileStepWrote || [];
+        const merged = r.entryDocs.fileStepMerged || [];
+        const plainWrote = wrote.filter((n) => !merged.includes(n));
+        if (plainWrote.length) console.log(`  The update's file step ${dry ? "will write" : "wrote"} ${plainWrote.join(", ")}.`);
+        if (merged.length) console.log(`  The update's file step ${dry ? "will merge" : "merged"} the new framework text into ${merged.join(", ")}.`);
+      } else if (r.entryDocs) {
+        const step =
+          r.mode === "apply"
+            ? fileStepWritten({ perFile: (r.apply && r.apply.perFile) || [] })
+            : { written: r.entryDocsFileStep || [], merged: r.entryDocsFileStepMerged || [] };
+        for (const line of describeEntryDocs(r.entryDocs, { future: r.mode !== "apply", fileStepWrote: step.written, fileStepMerged: step.merged })) console.log(`  ${line}`);
       }
       const isApply = r.mode === "apply" && r.apply;
       const ac = isApply ? r.apply.counts : null;

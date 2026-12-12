@@ -13,7 +13,7 @@ this skill marks the deployment the person ran, or rolls the record back.
 `/sprint:deploy` NEVER performs a production deployment. The person runs the
 deploy out-of-band and then this skill only marks it. Its own wording keeps it
 in the deny class of the Skill-tool guard (`scripts/hooks/plain-guard.js`), so
-a model never starts it: the person types it.
+a model never starts it on its own idea; it starts only when the person's own message names or asks for it.
 
 > Ledger contract — the deploy mark updates the release's `RELEASES.md` sprint row via `scripts/sprint/ledger.js` (fail-open: a ledger failure never blocks the mark). See `paths.sprintReference#ledger-discipline`.
 

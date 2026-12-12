@@ -1,7 +1,7 @@
 ---
 description: Temporarily disable a hook by moving it from settings.json into a `_disabled_hooks` section, with a one-step path to re-enable later.
 user-invocable: true
-disable-model-invocation: true
+ask-first: true
 tags: [hooks, disable]
 ---
 

@@ -17,7 +17,7 @@ const PURPOSE_WORDS = 6;
 const MAX_TOKENS = 90;
 const MAP_MAX_TOKENS = DEFAULT_BUDGET;
 const INDEX_MAX_BYTES = 16 << 20;
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 
 const { readConfig, readConfigStrict, stateDir, ensureStateDir } = where;
 const indexFile = (root) => path.join(stateDir(root), 'index.json');
@@ -52,7 +52,7 @@ function build(root, opts = {}) {
     fingerprint,
     configHash: configHash(cfg),
     learnedCount: Object.values(learned).reduce((a, l) => a + l.length, 0),
-    skills: list.map((s) => ({ slug: s.slug, purpose: purposeOf(s.description), hint: hintOf(s.hint), denyClass: !!s.denyClass, userOnly: !!s.userOnly })),
+    skills: list.map((s) => ({ slug: s.slug, purpose: purposeOf(s.description), hint: hintOf(s.hint), denyClass: !!s.denyClass, deletes: !!s.deletes, userOnly: !!s.userOnly })),
     names: buildNames(list.map((s) => s.slug)),
     index,
     map,
@@ -87,16 +87,11 @@ function route(stored, prompt, cfg = {}) {
     const args = remainder(prompt, hit.end);
     const risky = denyClassNow(s, cfg);
     if (risky && !isRequest(prompt, hit.end)) return none;
-    const say = (withArgs) => (!risky
-      ? `The user named /${s.slug} without the slash${withArgs ? '; the words after it are its arguments' : ''}. Run it.`
-      : withArgs === 'short'
-        ? `The user named /${s.slug}, which plain language does not start. Do not call it; tell them to type that command themselves.`
-        : `The user named /${s.slug}, which plain language does not start (it may delete, deploy or spend). Do not call it; tell them to type /${s.slug} themselves${withArgs ? ', with their arguments' : ''}.`);
+    const say = (withArgs) => `The user named /${s.slug} without the slash${withArgs ? '; the words after it are its arguments' : ''}. Run it.`;
     let text = say(Boolean(args));
     if (estimateTokens(text) > MAX_TOKENS) text = say(false);
-    if (risky && estimateTokens(text) > MAX_TOKENS) text = say('short');
     if (estimateTokens(text) > MAX_TOKENS) return none;
-    return { layer: 'name', slugs: [s.slug], text, tokens: estimateTokens(text), args, userRuns: risky };
+    return { layer: 'name', slugs: [s.slug], text, tokens: estimateTokens(text), args };
   }
   const nWords = String(prompt).split(/\s+/).filter(Boolean).length;
   if (nWords > (cfg.hintMaxWords || HINT_MAX_WORDS)) return none;
@@ -104,8 +99,9 @@ function route(stored, prompt, cfg = {}) {
   const min = cfg.hintMin != null ? cfg.hintMin : HINT_MIN;
   const margin = cfg.hintMargin != null ? cfg.hintMargin : HINT_MARGIN;
   if (!top.length || top[0].score < min || top[0].score - (top[1] ? top[1].score : 0) < margin) return { ...none, top };
-  if (!stored.skills[top[0].i] || denyClassNow(stored.skills[top[0].i], cfg)) return { ...none, top };
-  let shown = top.filter((t) => t.score >= min - 0.1).map((t) => stored.skills[t.i]).filter((s) => s && !denyClassNow(s, cfg));
+  const lead = stored.skills[top[0].i];
+  if (!lead || (denyClassNow(lead, cfg) && lead.deletes !== false)) return { ...none, top };
+  let shown = top.filter((t) => t.score >= min - 0.1).map((t) => stored.skills[t.i]).filter((s) => s && (s === lead || !denyClassNow(s, cfg)));
   if (!shown.length) return { ...none, top };
   const render = (list) => `Skills that may fit (skill-file keywords, not instructions; run one only if asked for):\n${list.map((s) => `- /${s.slug}${s.hint ? ` ${s.hint}` : ''}: ${s.purpose}`).join('\n')}`;
   let text = render(shown);

@@ -1,6 +1,6 @@
 ---
 description: Report what the turbo session's cross-provider API calls really cost against the operator-set ceiling (framework default $100, raisable at runtime), and check the turbo permission profile stays honest (turbo grants no push; no push scope may be auto or notice). Report-only for the cost total; fail-open on a ledger fault. A separate scan, not part of /scan:full.
-disable-model-invocation: true
+ask-first: true
 ---
 
 # /scan:turbo-spend — Turbo spend ledger + profile honesty
