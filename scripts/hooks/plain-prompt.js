@@ -72,8 +72,10 @@ async function main() {
 
   let names = [];
   let person = false;
+  let tagged = false;
   try {
     asked = asked || require('./lib/plain/asked.js');
+    tagged = asked.startsWithTag(prompt);
     person = asked.isInteractive(process.env) && asked.isPerson(event, prompt);
     if (person) names = asked.namesIn(prompt);
   } catch { person = false; }
@@ -93,6 +95,7 @@ async function main() {
   const extra = r.layer === 'name' || r.layer === 'hint' ? String(r.slugs[0] || '').toLowerCase() : '';
   const recorded = (extra ? record(extra, true) : false) || first;
   misslog.settleAndRecord(root, event.transcript_path, prompt, r);
+  if (tagged) return;
   let line = null;
   if (recorded) { try { line = namesLine(stored, prompt, names, core); } catch { line = null; } }
   if (line) {

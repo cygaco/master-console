@@ -780,9 +780,9 @@ framework/admin-panel-registry.json
 framework/hooks.registry.json
 framework/panel-registry.json
 framework/paths.registry.json
-framework/releases/2.5.1/checksums.json
-framework/releases/2.5.1/framework-manifest.json
-framework/releases/2.5.1/release.json
+framework/releases/2.5.2/checksums.json
+framework/releases/2.5.2/framework-manifest.json
+framework/releases/2.5.2/release.json
 install.ps1
 package.json
 patterns/ADMISSION.md

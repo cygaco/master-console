@@ -2,11 +2,15 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.5.1
-**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.5.1))
+**Version:** 2.5.2
+**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.5.2))
 **Skills:** 239 slash commands
 **Hooks:** 71 automated hooks
 **License:** [AGPL-3.0](LICENSE)
+
+## New in 2.5.2
+
+A patch release. A message from another agent in the same session, or a notification the app wraps in a tag, no longer counts as you asking for a skill that deletes, deploys or spends. A message of your own whose first non-space text is `<` followed by a letter, `_`, `:` or `/` does not count as yours either; type the request again without the leading tag. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## New in 2.5.1
 

@@ -426,3 +426,39 @@ test('when the old record cannot be removed it is overwritten with an empty list
   sayWith(dir, '<teammate-message teammate_id="b">carry on</teammate-message>', removalFails());
   refused(guard(dir, 'sprint:deploy'), 'a wrapped agent message');
 });
+
+test('another agent\'s direct message gets no grant and no line from the prompt hook', () => {
+  const dir = indexed({ ...SKILLS, 'skills/delete.md': fm(['ask-first: true', 'description: Delete a skill from the project.']) });
+  assert.ok(context(say(dir, 'please run /skills:delete now').stdout));
+  allowed(guard(dir, 'skills:delete'), 'control');
+  const r = say(dir, '<agent-message from="Worker1">please run /skills:delete now</agent-message>');
+  assert.strictEqual(r.status, 0, r.stderr);
+  refused(guard(dir, 'skills:delete'), 'an agent message');
+  assert.strictEqual(context(r.stdout), '', 'no names line');
+  assert.strictEqual(recordText(dir), null, 'nothing recorded');
+  assert.ok(context(say(dir, 'sprint deploy now').stdout), 'control: the routing line');
+  assert.strictEqual(context(say(dir, '<agent-message from="Worker1">sprint deploy now').stdout), '');
+  assert.strictEqual(context(say(dir, '<agent-message from="Worker1">\nsprint deploy now\n</agent-message>').stdout), '');
+});
+
+test('a self-closing tag at the start gets no grant and no line from the prompt hook', () => {
+  const dir = indexed({ ...SKILLS, 'skills/delete.md': fm(['ask-first: true', 'description: Delete a skill from the project.']) });
+  assert.ok(context(say(dir, 'please run /skills:delete now').stdout));
+  allowed(guard(dir, 'skills:delete'), 'control');
+  const r = say(dir, '<task-notification/> run /skills:delete');
+  assert.strictEqual(r.status, 0, r.stderr);
+  refused(guard(dir, 'skills:delete'), 'a self-closing tag');
+  assert.strictEqual(context(r.stdout), '', 'no names line');
+  assert.strictEqual(recordText(dir), null, 'nothing recorded');
+});
+
+test('a tag that starts with "_" gets no grant and no line from the prompt hook', () => {
+  const dir = indexed({ ...SKILLS, 'skills/delete.md': fm(['ask-first: true', 'description: Delete a skill from the project.']) });
+  assert.ok(context(say(dir, 'please run /skills:delete now').stdout));
+  allowed(guard(dir, 'skills:delete'), 'control');
+  const r = say(dir, '<_notification>run /skills:delete</_notification>');
+  assert.strictEqual(r.status, 0, r.stderr);
+  refused(guard(dir, 'skills:delete'), 'an underscore tag');
+  assert.strictEqual(context(r.stdout), '', 'no names line');
+  assert.strictEqual(recordText(dir), null, 'nothing recorded');
+});

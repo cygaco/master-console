@@ -6,6 +6,27 @@ Where a capsule's notes were left as the generated placeholder at release time, 
 
 ## [Unreleased]
 
+## [2.5.2] — 2026-12-13
+
+A patch release from 2.5.1. It carries one fix: who is speaking in a message is now decided by a property, so a message from another agent or a notification the app wraps in a tag no longer counts as the person asking for a skill.
+
+### Fixed
+- **A message from another agent, or a notification the app wraps in a tag, no longer counts as you asking.** In 2.5.1, a message from another agent in the same session, or a notification the app wraps in a tag, could count as the person's own request for a skill that deletes, deploys or spends, for that one message. Now who is speaking is decided by a property, not by a list of known wrappers: a message whose first non-space text is `<` followed by a letter of any script, `_`, `:` or `/` is not the person, except the exact opening of a pasted-content mark. For such a message no skill is recorded as asked for and no hint line is shown. A wrapper the app adds later is covered the same way, with no list to update. Every message the old list refused is still refused.
+
+### Known issues
+- **A message of your own that begins with a tag does not count as yours.** If the first non-space text of your message is `<` followed by one of those characters, and it is not the opening of a pasted-content mark, the message does not count as yours, so it does not ask for a delete, deploy or spend skill. Type the request again without the leading tag.
+- **Off by default: the update's separate refresh of the entry files.** The update's separate refresh of the framework text in the entry files (CLAUDE.md and the four beside it) and of the managed block in `.gitignore` is off by default and runs only with `--refresh-entry-files`. Without the flag the separate refresh does not run; the update's ordinary file step may still merge or rewrite an entry file, and the report says which. With the flag, a write that fails partway, or a save you make while the update runs, can lose your own text, so commit or back up your entry files first. Three problems with that refresh are open, which is why it is off: a failed write can leave an entry file empty or partial; a save between the plan and the write can be lost; three or more trailing line breaks can read as an edit.
+- **An earlier yes to a delete, deploy or spend skill can outlive its message in two rare cases.** Both need the person's own yes from the message just before. (1) The yes's record can be neither removed nor replaced at that moment, which takes a program holding the file or someone with access to the project's runtime folder. (2) A message too large for the guard to read its session: whether the host sends the session before the prompt, which would make this the same as (1), has not been measured. The worst outcome in (1) is that skill starting one message late. Two fixes were tried and failed the outside check; a later release fixes it properly.
+- **A document you paste whole counts as you asking.** If you paste a document that names a delete, deploy or spend skill (a /command or the skill in plain words), the guard treats that as your own message asking for it, even when someone else wrote the document. The session's own judgement and the standing limits on irreversible actions are what still stand between. Read what you paste.
+- **`/mc:uninstall` stops before it changes anything when the install record lacks a list it walks.** Every install record written by the public 2.3.1, the public 2.4.0, the public 2.5.1 or this release lacks at least one of the two lists the procedure walks. In that case it deletes nothing and tells you which folders and files Master Console installed, and you remove them by hand.
+- Smaller known issues:
+  - A session with no one at the keyboard (the SDK, CI) still gets a routing or hint line for a message that does not begin with a tag. It records nothing and grants nothing; this is how 2.5.1 already behaves in such a session.
+  - Capsule and install-record parity without the flag is shown by one test only, and undo with the flag absent is not shown.
+  - The default-apply test checks the entry files' bytes and not the `.gitignore` block.
+  - `update.js --help` does not list `--refresh-entry-files`.
+  - A test of the update command's flag-off report has no positive control for the writer that adds the framework block, and does not check the rendered report.
+  - The skill-grant guard's earlier attempted change had three problems of its own (its sweep on an oversized message clears other sessions' grants; its recovery may read a folder that does not match the guard's; a folder can be replaced between its check and its removal). It did not ship; a later attempt starts from them.
+
 ## [2.5.1] — 2026-12-12
 
 The first public release since 2.4.0. Version 2.5.0 was a private cut and was not published; everything it carried is in this entry, with its notes corrected.

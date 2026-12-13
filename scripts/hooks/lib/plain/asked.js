@@ -36,12 +36,18 @@ function namesIn(prompt) {
   return out;
 }
 
-const WRAPPED = /^\s*<(teammate-message|cross-session-message|task-notification)/i;
+const OPENING_TAG = /^\s*<[A-Za-z\p{L}_:\/\u{C0}-\u{EFFFF}]/u;
+const PASTE_MARK = /^\s*<pasted_content id="[A-Za-z0-9_-]{1,64}">/;
+function startsWithTag(prompt) {
+  const text = typeof prompt === 'string' ? prompt : '';
+  return OPENING_TAG.test(text) && !PASTE_MARK.test(text);
+}
+
 function isPerson(event, prompt, readEnv = (k) => require('../mc-env').readEnv(k)) {
   try {
     if (readEnv('ACTOR_KIND') === 'dispatched_worker') return false;
   } catch { return false; }
-  return !WRAPPED.test(typeof prompt === 'string' ? prompt : '');
+  return !startsWithTag(prompt);
 }
 
 function interactiveWhy(env = process.env) {
@@ -178,4 +184,4 @@ function bashWritesFolder(command, root, load = loadChecker) {
   try { return mentionsFolder(command, r || process.cwd()); } catch { return mentionsFolder(command, null); }
 }
 
-module.exports = { namesIn, isPerson, isInteractive, interactiveWhy, askingWhy, write, clear, read, allows, recordFile, pathInFolder, bashWritesFolder, FOLDER, MAX_NAMES };
+module.exports = { namesIn, startsWithTag, isPerson, isInteractive, interactiveWhy, askingWhy, write, clear, read, allows, recordFile, pathInFolder, bashWritesFolder, FOLDER, MAX_NAMES };
