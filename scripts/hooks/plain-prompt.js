@@ -22,6 +22,21 @@ function readStdin() {
 const MAX_SHOWN = 3;
 const MULTILINE = new RegExp('[' + [13, 10, 0x2028, 0x2029, 0x85].map((c) => String.fromCharCode(c)).join('') + ']');
 
+const heldInPaste = (stored, name, cfg, core) => Boolean(stored) && stored.skills.some((s) => s.slug.toLowerCase() === name && core.typedOnlyNow(s, cfg));
+
+function notePaste(root, now) {
+  const where = require('./lib/plain/where.js');
+  const safefs = require('./lib/plain/safefs.js');
+  const rel = `${where.stateRel(root)}/pastes-seen.json`;
+  let first = now;
+  try {
+    const old = JSON.parse(safefs.readCapped(require('path').join(root, rel), 1024));
+    if (old && old.v === 1 && Number.isFinite(old.first)) first = old.first;
+  } catch { }
+  where.ensureStateDir(root);
+  safefs.writeAtomic(root, rel, JSON.stringify({ v: 1, first, last: now }));
+}
+
 function namesLine(stored, prompt, names, core) {
   if (!stored || !Array.isArray(stored.skills)) return null;
   const t = String(prompt).trim();
@@ -33,7 +48,7 @@ function namesLine(stored, prompt, names, core) {
   for (let k = Math.min(hit.length, MAX_SHOWN); k >= 1; k--) {
     const list = hit.slice(0, k).map((x) => `/${x}`);
     const named = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
-    const text = `Plain: the person's own message names ${named}. If they ask for it, start it with the Skill tool; the guard lets it through for this message.`;
+    const text = `Plain: the person's own message names ${named}. If they ask for it, start it with the Skill tool.`;
     if (estimateTokens(text) <= core.MAX_TOKENS) return text;
   }
   return null;
@@ -71,17 +86,28 @@ async function main() {
   const prompt = typeof event.prompt === 'string' ? event.prompt : '';
 
   let names = [];
+  let parts = null;
+  let typed = new Set();
   let person = false;
   let tagged = false;
   try {
     asked = asked || require('./lib/plain/asked.js');
     tagged = asked.startsWithTag(prompt);
     person = asked.isInteractive(process.env) && asked.isPerson(event, prompt);
-    if (person) names = asked.namesIn(prompt);
+    if (person) {
+      names = asked.namesIn(prompt);
+      const paste = require('./lib/plain/paste.js');
+      parts = paste.split(prompt);
+      typed = new Set(asked.namesIn(paste.typedText(parts)));
+    }
   } catch { person = false; }
+  if (person && parts.clean && parts.pairs) { try { notePaste(root, Date.now()); } catch { } }
   const record = (extra, keep) => {
     if (!person) return false;
-    try { return asked.write(root, event.session_id, extra && !names.includes(extra) ? [...names, extra].slice(0, asked.MAX_NAMES) : names, Date.now(), { keep: !!keep }); } catch { return false; }
+    try {
+      const all = extra && !names.includes(extra) ? [...names, extra].slice(0, asked.MAX_NAMES) : names;
+      return asked.write(root, event.session_id, all.filter((n) => typed.has(n)), Date.now(), { keep: !!keep, pasted: all.filter((n) => !typed.has(n)) });
+    } catch { return false; }
   };
   const first = record();
 
@@ -93,11 +119,17 @@ async function main() {
   const stored = core.load(root);
   const r = stored ? core.route(stored, prompt, cfg) : { layer: null, slugs: [], text: '' };
   const extra = r.layer === 'name' || r.layer === 'hint' ? String(r.slugs[0] || '').toLowerCase() : '';
+  if (extra && person) {
+    const yields = (text, layers) => {
+      try { const o = core.route(stored, text.trim(), cfg); return layers.includes(o.layer) && String(o.slugs[0] || '').toLowerCase() === extra; } catch { return false; }
+    };
+    if (yields(parts.outside, ['name', 'hint']) || parts.short.some((t) => yields(t, ['name']))) typed.add(extra);
+  }
   const recorded = (extra ? record(extra, true) : false) || first;
   misslog.settleAndRecord(root, event.transcript_path, prompt, r);
   if (tagged) return;
   let line = null;
-  if (recorded) { try { line = namesLine(stored, prompt, names, core); } catch { line = null; } }
+  if (recorded) { try { line = namesLine(stored, prompt, names.filter((n) => typed.has(n) || !heldInPaste(stored, n, cfg, core)), core); } catch { line = null; } }
   if (line) {
     emit({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: line } });
   } else if (r.text && r.tokens <= core.MAX_TOKENS) {

@@ -1,0 +1,576 @@
+{
+  "schema": "mc/research-methods/registry/v2",
+  "guides": [
+    {
+      "id": "review-crawl",
+      "path": "_knowledge/research-methods/REVIEW-CRAWL.md"
+    }
+  ],
+  "methods": [
+    {
+      "id": "demand-search",
+      "name": "Web search for unserved demand",
+      "collector": "search",
+      "route": "Search by product type or job with the unserved-demand phrases, through the collector's search adapter (Brave Search API) or the session's own web search.",
+      "rules": "The adapter runs only when the person sets BRAVE_SEARCH_API_KEY; results are stored as snippets and their URLs are not fetched by it. A snippet is marked search_snippet. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free with the session's search; the search service may bill the owner of a key",
+      "output": "Snippets that point to where people ask and complain."
+    },
+    {
+      "id": "hn-search",
+      "name": "Hacker News (search API)",
+      "collector": "hn",
+      "route": "Public search API (hn.algolia.com/api); query by product type and pain phrase.",
+      "rules": "<=1 request/s; tally separately from other sources. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Threads, points, copied snippets with permalinks."
+    },
+    {
+      "id": "gh-issues",
+      "name": "GitHub issues and discussions of adjacent repos",
+      "collector": "github",
+      "route": "The collector reads public issue search and does not cover Discussions; the session reads Discussions pages, or uses read-only `gh` queries if authenticated.",
+      "rules": "No comments or reactions; tally per repo. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Recurring defects and feature requests with issue permalinks."
+    },
+    {
+      "id": "stack-overflow",
+      "name": "Stack Overflow questions",
+      "collector": "stackoverflow",
+      "route": "Question search on the Stack Exchange API through the collector's stackoverflow adapter, with no key. A throttle error or a used-up daily quota leaves what was not asked unread.",
+      "rules": "A question shows a problem, not a purchase. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Questions and workarounds with permalinks."
+    },
+    {
+      "id": "review-sites",
+      "name": "G2 / Capterra / TrustRadius reviews",
+      "collector": "search",
+      "route": "Indexed public review pages per software category; see REVIEW-CRAWL.md. The collector has no adapter for this source: the search adapter may return snippets, or the person drops text into the inbox.",
+      "rules": "Fix an item cap before starting; a page that cannot be read is unread, not 0; tally per site. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Sourced pains, triggers, reliefs, objections per product type."
+    },
+    {
+      "id": "trustpilot",
+      "name": "Trustpilot reviews",
+      "collector": "search",
+      "route": "Indexed public review pages. The collector has no adapter for this source: the search adapter may return snippets, or the person drops text into the inbox.",
+      "rules": "Read low and high ratings separately, newest first; tally apart from other sites. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Service and product complaints and praise."
+    },
+    {
+      "id": "amazon-reviews",
+      "name": "Amazon reviews",
+      "collector": "search",
+      "route": "Public product review pages or search snippets; a page that needs a sign-in is unread. The collector has no adapter for this source: the search adapter may return snippets, or the person drops text into the inbox.",
+      "rules": "Read 1-3 stars and 4-5 stars separately, newest first; drop locations. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Pains, returns, substitutes and buying reasons for physical products."
+    },
+    {
+      "id": "retailer-reviews",
+      "name": "Walmart, Target, eBay and niche retailer reviews",
+      "collector": "search",
+      "route": "Public review pages or search snippets. The collector has no adapter for this source: the search adapter may return snippets, or the person drops text into the inbox.",
+      "rules": "Read low and high ratings separately, newest first; tally per retailer; drop locations. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Pains and use context from buyers."
+    },
+    {
+      "id": "meta-ad-library",
+      "name": "Meta Ad Library",
+      "collector": "session",
+      "route": "The public ad library page, read in the session.",
+      "rules": "An ad is a seller's claim, not a customer's voice: use it for competitor angles only. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Competitor offers and angles."
+    },
+    {
+      "id": "tiktok-public",
+      "name": "TikTok Shop keyword pages and TikTok threads",
+      "collector": "search",
+      "route": "Public keyword pages or search snippets. The collector has no adapter for this source: the search adapter may return snippets, or the person drops text into the inbox.",
+      "rules": "No sign-in; keep views and likes apart from review counts. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Use context and objections in short comments."
+    },
+    {
+      "id": "youtube-comments",
+      "name": "YouTube comments and reviews (observe only)",
+      "collector": "session",
+      "route": "Public video comment sections on reviews and walkthroughs.",
+      "rules": "Observe only; never reply or like. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Objections and use-case language."
+    },
+    {
+      "id": "discourse-forums",
+      "name": "Discourse forums",
+      "collector": "discourse",
+      "route": "A forum's public search.json, named by host. A forum host commonly disallows that path in robots.txt, which leaves it unread; the collector's rss adapter can read a forum's public feed where that host's robots.txt allows it.",
+      "rules": "Only forums readable without sign-in; tally per forum. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Long threads on problems and workarounds."
+    },
+    {
+      "id": "niche-forums",
+      "name": "Niche, community and local forums",
+      "collector": "search",
+      "route": "Public forum pages found by search, when the forum is not one the Discourse adapter reads: the search adapter may return snippets, or the person drops text into the inbox. A forum host commonly disallows its search path; the collector's rss adapter can read a forum's public feed where that host's robots.txt allows it.",
+      "rules": "Only pages readable without sign-in; tally per forum. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Problems and workarounds in the group's own words."
+    },
+    {
+      "id": "public-feeds",
+      "name": "Public RSS or Atom feeds",
+      "collector": "rss",
+      "route": "A feed URL the person or the session names.",
+      "rules": "A feed item is what one author published, not a sample of a market. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Recent posts from blogs and forums that publish a feed."
+    },
+    {
+      "id": "product-hunt",
+      "name": "Product Hunt comments",
+      "collector": "search",
+      "route": "Indexed public launch pages and comment threads. The collector has no adapter for this source: the search adapter may return snippets, or the person drops text into the inbox.",
+      "rules": "No sign-in. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Launch reactions and questions for adjacent product types."
+    },
+    {
+      "id": "reddit-archive",
+      "name": "Reddit (archive copies or search snippets)",
+      "collector": "search",
+      "route": "Internet Archive copies, or search snippets; never reddit.com itself.",
+      "rules": "Never reddit.com or old.reddit.com, no browser login; record the archive capture date; mark a snippet search_snippet and an archive copy archive_read. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Threads on pains and alternatives."
+    },
+    {
+      "id": "x-posts",
+      "name": "Posts on X",
+      "collector": "search",
+      "route": "Search snippets of public posts. The collector has no adapter for this source: the search adapter may return snippets, or the person drops text into the inbox.",
+      "rules": "No sign-in; a snippet is marked search_snippet. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Short reactions and workaround mentions."
+    },
+    {
+      "id": "dev-blogs",
+      "name": "Developer blogs and postmortems",
+      "collector": "search",
+      "route": "Search for postmortems and migration write-ups naming a product type.",
+      "rules": "Cite URL and date; a blog post is evidence, not a testimonial. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Migration reasons and switching triggers."
+    },
+    {
+      "id": "appstore-reviews",
+      "name": "Apple App Store reviews",
+      "collector": "search",
+      "route": "The collector has no adapter for this source: Apple's robots.txt disallows the review-feed path. The route is the inbox (the person drops text in) or the search adapter (name the site with --site apps.apple.com), which may return snippets.",
+      "rules": "Read low and high ratings separately, newest first; no country or location; tally apart from other stores. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Defect and expectation gaps in apps of a given type."
+    },
+    {
+      "id": "play-reviews",
+      "name": "Google Play reviews",
+      "collector": "search",
+      "route": "Public listing pages or search snippets. The collector has no adapter for this source: the search adapter may return snippets, or the person drops text into the inbox.",
+      "rules": "Read low and high ratings separately; no country or location; tally apart from other stores. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Defect and expectation gaps on Android."
+    },
+    {
+      "id": "search-suggest",
+      "name": "Search suggestions",
+      "collector": "inbox",
+      "route": "The collector has no adapter for a suggest endpoint: the search adapter may stand in, or the person types the words into a search box and drops the suggestions into the inbox.",
+      "rules": "A suggestion shows that words are searched, not who searches or how often; no count is read from it.",
+      "cost": "free",
+      "output": "The wording people search with."
+    },
+    {
+      "id": "local-reviews",
+      "name": "Google Business Profile, Yelp, Thumbtack and Nextdoor reviews",
+      "collector": "search",
+      "route": "Indexed public review pages. A page behind a sign-in is unread unless the person supplies text. The collector has no adapter for this source: the search adapter may return snippets, or the person drops text into the inbox.",
+      "rules": "Initials/role only and no address or neighbourhood; tally per site. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Why people hired, complained or switched."
+    },
+    {
+      "id": "competitor-pages",
+      "name": "Competitor pricing, help and service pages",
+      "collector": "session",
+      "route": "Public pages of competitors and substitutes.",
+      "rules": "A seller's page is a claim, not a customer's voice. Compare product types in the output. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Prices, limits and promised outcomes."
+    },
+    {
+      "id": "facebook-group-screenshots",
+      "name": "Facebook Group screenshots the person supplies",
+      "collector": "inbox",
+      "route": "The person drops a text transcription into the inbox folder; the collector cannot read an image.",
+      "rules": "Only what the person may read and share; leave names out of the transcription. An inbox file is recorded as screenshot_read only when its name ends in .screenshot.txt, in any letter case; any other text file is operator_note.",
+      "cost": "free",
+      "output": "Problems discussed inside closed groups."
+    },
+    {
+      "id": "operator-notes",
+      "name": "Call notes, paid-seat reading and messages the person supplies",
+      "collector": "inbox",
+      "route": "The person drops text files into the inbox folder; a screenshot needs a text transcription beside it.",
+      "rules": "Leave names out; marked operator_note or screenshot_read; a note is one account, never a count of a market.",
+      "cost": "free",
+      "output": "What customers said to the person directly."
+    },
+    {
+      "id": "discord-observe",
+      "name": "Discord communities (observe only)",
+      "collector": "session",
+      "route": "Publicly readable communities; read access only.",
+      "rules": "Observe only: no posting, no DMs, no reactions; low citability, treat as a lead not evidence; quote only if a public permalink and date exist. Read-only; initials/role only; quote <=15 words with permalink and date; evidence, never a testimonial.",
+      "cost": "free",
+      "output": "Informal pain language."
+    }
+  ],
+  "archetypes": {
+    "physical_ecom": {
+      "name": "Physical product sold online",
+      "methods": [
+        {
+          "method": "amazon-reviews",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "trustpilot",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "retailer-reviews",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "meta-ad-library",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "tiktok-public",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "youtube-comments",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "discourse-forums",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "niche-forums",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "reddit-archive",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "facebook-group-screenshots",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "demand-search",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "search-suggest",
+          "status": "idea",
+          "what_it_gave_us": []
+        }
+      ]
+    },
+    "b2b_saas": {
+      "name": "Business software",
+      "methods": [
+        {
+          "method": "review-sites",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "trustpilot",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "reddit-archive",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "hn-search",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "youtube-comments",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "competitor-pages",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "discourse-forums",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "niche-forums",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "demand-search",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "operator-notes",
+          "status": "idea",
+          "what_it_gave_us": []
+        }
+      ]
+    },
+    "dev_ai_tool": {
+      "name": "Developer or AI tool",
+      "methods": [
+        {
+          "method": "hn-search",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "gh-issues",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "stack-overflow",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "reddit-archive",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "x-posts",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "product-hunt",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "dev-blogs",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "youtube-comments",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "discourse-forums",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "public-feeds",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "demand-search",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "discord-observe",
+          "status": "idea",
+          "what_it_gave_us": []
+        }
+      ]
+    },
+    "consumer_mobile": {
+      "name": "Consumer mobile app",
+      "methods": [
+        {
+          "method": "appstore-reviews",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "play-reviews",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "reddit-archive",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "tiktok-public",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "youtube-comments",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "trustpilot",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "demand-search",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "search-suggest",
+          "status": "idea",
+          "what_it_gave_us": []
+        }
+      ]
+    },
+    "local_service": {
+      "name": "Local service",
+      "methods": [
+        {
+          "method": "local-reviews",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "niche-forums",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "competitor-pages",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "operator-notes",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "demand-search",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "search-suggest",
+          "status": "idea",
+          "what_it_gave_us": []
+        }
+      ]
+    },
+    "creator_info": {
+      "name": "Creator, media or information product",
+      "methods": [
+        {
+          "method": "youtube-comments",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "reddit-archive",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "amazon-reviews",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "trustpilot",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "discourse-forums",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "public-feeds",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "product-hunt",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "competitor-pages",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "demand-search",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "search-suggest",
+          "status": "idea",
+          "what_it_gave_us": []
+        },
+        {
+          "method": "operator-notes",
+          "status": "idea",
+          "what_it_gave_us": []
+        }
+      ]
+    },
+    "hybrid": {
+      "name": "Hybrid: two of the types above, combined by the router",
+      "methods": []
+    }
+  }
+}

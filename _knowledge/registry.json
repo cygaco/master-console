@@ -90,6 +90,17 @@
       "artifact_count": 2
     },
     {
+      "domain": "research-methods",
+      "kind": "library",
+      "producer": "research-lead",
+      "consumers": [
+        "research-lead"
+      ],
+      "index": "_knowledge/research-methods/registry.json",
+      "overview": "_knowledge/research-methods/README.md",
+      "artifact_count": 1
+    },
+    {
       "domain": "security",
       "kind": "library",
       "producer": "security-lead",

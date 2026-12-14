@@ -85,6 +85,12 @@
         { "hook_point": "grounding", "role": "research-lead", "note": "grounds angles in / feeds the audience_dossier (segment-level, confidence-scored)" }
       ]
     },
+    "growth:research": {
+      "domain": "growth",
+      "hooks": [
+        { "hook_point": "research-method", "role": "research-lead", "note": "owns the research method cards and proposes map rows from stored excerpts, read-only" }
+      ]
+    },
     "growth:iterate": {
       "domain": "growth",
       "hooks": [

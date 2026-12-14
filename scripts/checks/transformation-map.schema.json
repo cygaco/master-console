@@ -1,0 +1,202 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "A research run's transformation map: data only, every object closed",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "version", "product", "run_id", "sources", "rows"],
+  "properties": {
+    "type": { "const": "transformation_map" },
+    "version": { "const": 1 },
+    "product": { "type": "string" },
+    "run_id": { "type": "string" },
+    "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/source" } },
+    "rows": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/row" } }
+  },
+  "definitions": {
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "url", "retrieved", "excerpt"],
+      "properties": {
+        "id": { "type": "string" },
+        "url": { "type": "string" },
+        "retrieved": { "type": "string" },
+        "excerpt": { "type": "string" }
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "before", "after", "quotes", "sources"],
+      "properties": {
+        "id": { "type": "string" },
+        "before": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["situation", "feeling"],
+          "properties": { "situation": { "type": "string" }, "feeling": { "type": "string" } }
+        },
+        "after": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outcome", "feeling"],
+          "properties": { "outcome": { "type": "string" }, "feeling": { "type": "string" } }
+        },
+        "quotes": { "type": "array", "items": { "$ref": "#/definitions/quote" } },
+        "sources": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+      }
+    },
+    "quote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "source"],
+      "properties": { "text": { "type": "string" }, "source": { "type": "string" } }
+    },
+    "map_v2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "version", "product", "run_id", "project_type", "sources", "rows", "avatar_profiles", "ranked_substitutes", "surprises_and_contradictions", "source_tallies"],
+      "properties": {
+        "type": { "const": "transformation_map" },
+        "version": { "const": 2 },
+        "product": { "type": "string" },
+        "run_id": { "type": "string" },
+        "project_type": { "enum": ["physical_ecom", "b2b_saas", "dev_ai_tool", "consumer_mobile", "local_service", "creator_info", "hybrid"] },
+        "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/source_v2" } },
+        "rows": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/row_v2" } },
+        "avatar_profiles": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/avatar_profile" } },
+        "ranked_substitutes": { "type": "array", "items": { "$ref": "#/definitions/substitute" } },
+        "surprises_and_contradictions": { "type": "array", "items": { "$ref": "#/definitions/surprise" } },
+        "source_tallies": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/source_tally" } }
+      }
+    },
+    "source_v2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "channel", "url", "retrieved", "excerpt", "rating_bucket", "sampling_group", "verification_status", "mom_test_tier", "yielded_quote"],
+      "properties": {
+        "id": { "type": "string" },
+        "channel": { "type": "string" },
+        "url": { "type": "string" },
+        "retrieved": { "type": "string" },
+        "excerpt": { "type": "string" },
+        "rating_bucket": { "enum": ["low_1_3", "high_4_5", "unrated"] },
+        "sampling_group": { "enum": ["general", "targeted"] },
+        "verification_status": { "enum": ["original_read", "archive_read", "screenshot_read", "search_snippet", "operator_note"] },
+        "mom_test_tier": { "enum": ["1_opinion", "2_workaround", "3_paid_churn"] },
+        "yielded_quote": { "type": "boolean" }
+      }
+    },
+    "row_v2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "before", "after", "quotes", "sources", "avatar", "who_role", "trigger", "villain", "second_feeling", "objections", "habit_inertia", "mechanism", "copy_hook", "same_account"],
+      "properties": {
+        "id": { "type": "string" },
+        "before": { "$ref": "#/definitions/before" },
+        "after": { "$ref": "#/definitions/after" },
+        "quotes": { "type": "array", "items": { "$ref": "#/definitions/quote" } },
+        "sources": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "avatar": { "type": "string" },
+        "who_role": { "enum": ["self_user", "buyer_for_other", "buyer_and_user", "sponsor_or_vendor_buyer", "observer"] },
+        "trigger": { "type": "string" },
+        "villain": { "type": "string" },
+        "second_feeling": { "type": "string" },
+        "objections": { "type": "array", "items": { "$ref": "#/definitions/objection" } },
+        "habit_inertia": { "type": "string" },
+        "mechanism": { "type": "string" },
+        "copy_hook": { "type": "string" },
+        "same_account": { "type": ["boolean", "null"] },
+        "lenses": { "type": "array", "uniqueItems": true, "items": { "enum": ["competitor_failure", "defect_return", "price_value", "use_context", "unmet_need", "multiple_purchase"] } }
+      }
+    },
+    "before": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["situation", "feeling"],
+      "properties": {
+        "situation": { "type": "string" },
+        "feeling": { "type": "string" }
+      }
+    },
+    "after": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome", "feeling"],
+      "properties": {
+        "outcome": { "type": "string" },
+        "feeling": { "type": "string" }
+      }
+    },
+    "objection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["objection", "blocks_belief"],
+      "properties": {
+        "objection": { "type": "string" },
+        "blocks_belief": { "type": "string" }
+      }
+    },
+    "avatar_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "who_role", "identity_terms", "turnoff_words", "witnesses", "facts_they_wont_tell_you", "ux_ergonomic_callouts"],
+      "properties": {
+        "slug": { "type": "string" },
+        "who_role": { "enum": ["self_user", "buyer_for_other", "buyer_and_user", "sponsor_or_vendor_buyer", "observer"] },
+        "identity_terms": { "type": "array", "items": { "type": "string" } },
+        "turnoff_words": { "type": "array", "items": { "type": "string" } },
+        "witnesses": { "type": "array", "items": { "type": "string" } },
+        "facts_they_wont_tell_you": { "type": "array", "items": { "$ref": "#/definitions/untold_fact" } },
+        "ux_ergonomic_callouts": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "untold_fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fact", "source", "what_it_changes"],
+      "properties": {
+        "fact": { "type": "string" },
+        "source": { "type": "string" },
+        "what_it_changes": { "type": "string" }
+      }
+    },
+    "substitute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["substitute", "their_weakness", "our_polar_opposite", "sources"],
+      "properties": {
+        "substitute": { "type": "string" },
+        "their_weakness": { "type": "string" },
+        "our_polar_opposite": { "type": "string" },
+        "sources": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+      }
+    },
+    "surprise": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["surprise_type", "note", "sources"],
+      "properties": {
+        "surprise_type": { "enum": ["unplanned_pain", "prefers_workaround"] },
+        "note": { "type": "string" },
+        "sources": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+      }
+    },
+    "source_tally": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "attempted", "read", "unread", "with_quotes", "no_quote", "mom_test_t3_count", "mom_test_t2_count", "mom_test_t1_count"],
+      "properties": {
+        "channel": { "type": "string" },
+        "attempted": { "type": "integer", "minimum": 0 },
+        "read": { "type": "integer", "minimum": 0 },
+        "unread": { "type": "integer", "minimum": 0 },
+        "with_quotes": { "type": "integer", "minimum": 0 },
+        "no_quote": { "type": "integer", "minimum": 0 },
+        "mom_test_t3_count": { "type": "integer", "minimum": 0 },
+        "mom_test_t2_count": { "type": "integer", "minimum": 0 },
+        "mom_test_t1_count": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

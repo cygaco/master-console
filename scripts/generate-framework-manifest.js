@@ -193,6 +193,7 @@ const TOP_LEVEL_SCRIPTS = [
   { src: "scripts/materialize-decisions.js", kind: "top_script" },
   { src: "scripts/materialize-decisions.test.js", kind: "top_script" },
   { src: "scripts/dispatch-claude.js", kind: "top_script" },
+  { src: "scripts/collect-sources.mjs", kind: "top_script" },
   { src: "scripts/dispatch-skill.js", kind: "top_script" },
   { src: "scripts/dispatch-review.js", kind: "top_script" },
   { src: "scripts/dispatch-agent-model-semantics.test.js", kind: "top_script" },

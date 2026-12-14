@@ -238,7 +238,7 @@ test('usage errors exit 2', () => {
   assert.strictEqual(manifestOf(dir), `${JSON.stringify(MANIFEST, null, 2)}\n`);
 });
 
-const ASKED_KEYS = ['CI', 'GITHUB_ACTIONS', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ATTENDED', 'ACTOR_KIND', 'MC_ACTOR_KIND', 'WARPOS_ACTOR_KIND'];
+const ASKED_KEYS = ['CI', 'GITHUB_ACTIONS', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ATTENDED', 'ACTOR_KIND', ...Object.values(require(path.join(HOOKS, 'lib', 'mc-env.js')).envNames('ACTOR_KIND'))];
 function runAsking(extra) {
   const env = Object.fromEntries(Object.entries(BASE_ENV).filter(([k]) => !ASKED_KEYS.includes(k)));
   const r = spawnSync(process.execPath, [STATUS, '--root', project()], { encoding: 'utf8', env: { ...env, HOME: EMPTY_HOME, USERPROFILE: EMPTY_HOME, ...extra } });
@@ -266,4 +266,30 @@ test('status: CI set -> CI reason', () => {
   const out = runAsking({ CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SESSION_ATTENDED: '1', GITHUB_ACTIONS: 'true' });
   assert.ok(out.includes('because this session runs under a CI system; a skill'));
   noLeak(out);
+});
+
+const PASTED_NONE = '  Pasted text: no marked paste seen yet on this install.';
+const PASTED_SEEN = (a, b) => `  Pasted text: marked pastes seen on this install since ${a} (last ${b}). Inside a longer pasted document the app marks, a command that deletes, deploys or spends runs only when you type its name; a paste the app does not mark counts as typed.`;
+
+test('status: no marked paste seen yet', () => {
+  assert.ok(plain(project()).stdout.split('\n').includes(PASTED_NONE));
+});
+
+test('status: the dates of the marked pastes seen', () => {
+  const dir = project();
+  const attended = { CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SESSION_ATTENDED: '1', CI: '', GITHUB_ACTIONS: '', ACTOR_KIND: '', ...require(path.join(HOOKS, 'lib', 'mc-env.js')).envPair('ACTOR_KIND', '') };
+  assert.strictEqual(promptHook(dir, '<pasted_content id="9">\nnotes\n</pasted_content id="9">', attended).status, 0);
+  const today = new Date().toISOString().slice(0, 10);
+  assert.ok(plain(dir).stdout.split('\n').includes(PASTED_SEEN(today, today)), plain(dir).stdout);
+  const file = path.join(dir, VIEW.plainState, 'pastes-seen.json');
+  fs.writeFileSync(file, JSON.stringify({ v: 1, first: Date.UTC(2020, 0, 2), last: Date.UTC(2020, 1, 3) }));
+  assert.ok(plain(dir).stdout.split('\n').includes(PASTED_SEEN('2020-01-02', '2020-02-03')));
+  fs.writeFileSync(file, '{ broken');
+  assert.ok(plain(dir).stdout.split('\n').includes(PASTED_NONE));
+});
+
+test('the command file documents both "Pasted text" lines', () => {
+  const doc = fs.readFileSync(path.join(ROOT, '.claude', 'commands', 'plain.md'), 'utf8');
+  assert.ok(doc.includes(PASTED_SEEN('<first>', '<last>').trim()));
+  assert.ok(doc.includes(PASTED_NONE.trim()));
 });

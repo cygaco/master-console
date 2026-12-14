@@ -54,6 +54,9 @@
 .claude/agents/president/_system/policy/adr/0057-a-project-move-command.md
 .claude/agents/president/_system/policy/adr/0059-skills-run-however-the-person-delivers-them.md
 .claude/agents/president/_system/policy/adr/0060-the-public-copy-carries-a-release-capsule-the-generator-builds.md
+.claude/agents/president/_system/policy/adr/0061-a-command-inside-a-longer-pasted-document-needs-its-name-typed.md
+.claude/agents/president/_system/policy/adr/0062-a-research-map-carries-data-never-a-conclusion.md
+.claude/agents/president/_system/policy/adr/0063-a-copy-brief-is-a-checker-output-and-the-collector-enforces-its-reading-limits.md
 .claude/agents/president/_system/policy/adr/INDEX.md
 .claude/agents/president/_system/policy/current-stage.md
 .claude/agents/president/_system/policy/decision-policy.md
@@ -132,6 +135,7 @@
 .claude/commands/growth/launch-film.md
 .claude/commands/growth/message-brief.md
 .claude/commands/growth/product-finder.md
+.claude/commands/growth/research.md
 .claude/commands/guides/coverage.md
 .claude/commands/guides/integrate.md
 .claude/commands/guides/organize.md
@@ -497,6 +501,10 @@ _knowledge/product-telemetry/README.md
 _knowledge/product-telemetry/_domain.json
 _knowledge/product-telemetry/registry.json
 _knowledge/registry.json
+_knowledge/research-methods/README.md
+_knowledge/research-methods/REVIEW-CRAWL.md
+_knowledge/research-methods/_domain.json
+_knowledge/research-methods/registry.json
 _knowledge/security/AUTHENTICATION_AND_SESSION.md
 _knowledge/security/AUTHZ_AND_TENANT_ISOLATION.md
 _knowledge/security/INPUT_VALIDATION_AND_INJECTION.md
@@ -780,9 +788,9 @@ framework/admin-panel-registry.json
 framework/hooks.registry.json
 framework/panel-registry.json
 framework/paths.registry.json
-framework/releases/2.5.2/checksums.json
-framework/releases/2.5.2/framework-manifest.json
-framework/releases/2.5.2/release.json
+framework/releases/2.7.0/checksums.json
+framework/releases/2.7.0/framework-manifest.json
+framework/releases/2.7.0/release.json
 install.ps1
 package.json
 patterns/ADMISSION.md
@@ -996,6 +1004,7 @@ scripts/checks/golden-paths-validate.js
 scripts/checks/golden-paths-validate.test.js
 scripts/checks/greek-office-parity.js
 scripts/checks/greek-office-parity.test.js
+scripts/checks/growth-research-command.test.js
 scripts/checks/guides-coverage.js
 scripts/checks/higgsfield-spend-gate.js
 scripts/checks/higgsfield-spend-gate.test.js
@@ -1153,6 +1162,10 @@ scripts/checks/tracker-fidelity.js
 scripts/checks/tracker-fidelity.test.js
 scripts/checks/tracker-reality-drift.js
 scripts/checks/tracker-reality-drift.test.js
+scripts/checks/transformation-map-check.js
+scripts/checks/transformation-map-check.test.js
+scripts/checks/transformation-map-check.v2.test.js
+scripts/checks/transformation-map.schema.json
 scripts/checks/transport-record-trust-guard.js
 scripts/checks/transport-record-trust-guard.test.js
 scripts/checks/trusted-enforcement-scope.test.js
@@ -1160,6 +1173,7 @@ scripts/checks/turbo-spend.js
 scripts/checks/version-coherence.js
 scripts/cockpit/readiness-board.js
 scripts/cockpit/readiness-board.test.js
+scripts/collect-sources.mjs
 scripts/contracts/fixtures/invalid/dangling-ref.json
 scripts/contracts/fixtures/invalid/missing-required-decision-record.json
 scripts/contracts/fixtures/invalid/precedence-conflict.json
@@ -1554,6 +1568,8 @@ scripts/hooks/lib/plain/guard.js
 scripts/hooks/lib/plain/map.js
 scripts/hooks/lib/plain/misslog.js
 scripts/hooks/lib/plain/names.js
+scripts/hooks/lib/plain/paste.js
+scripts/hooks/lib/plain/paste.test.js
 scripts/hooks/lib/plain/permission-skills.test.js
 scripts/hooks/lib/plain/ranker.js
 scripts/hooks/lib/plain/risk.js
@@ -1658,6 +1674,8 @@ scripts/knowledge/registry.js
 scripts/learn/mine-events-7d.js
 scripts/learn/probe-shapes.js
 scripts/learn/probe-spec-and-audit.js
+scripts/lib/collect-sources.js
+scripts/lib/collect-sources.test.js
 scripts/lib/ensure-gitignore-line.js
 scripts/lib/ensure-gitignore-line.test.js
 scripts/lib/fixture-event-ids.js
@@ -1942,6 +1960,8 @@ scripts/research/openai-assemble.js
 scripts/research/openai-build-phase.js
 scripts/research/openai-deep-research.js
 scripts/research/openai-extract.js
+scripts/research/source-router.js
+scripts/research/source-router.test.js
 scripts/run-compliance.sh
 scripts/runtime/governance.js
 scripts/scaffold/app.js

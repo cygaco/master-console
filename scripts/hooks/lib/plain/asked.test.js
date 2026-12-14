@@ -84,8 +84,8 @@ test('write and read: the record, its file name, replace-on-every-message and th
   const file = asked.recordFile(dir, 's1');
   assert.ok(file.endsWith(`${crypto.createHash('sha256').update('s1').digest('hex').slice(0, 32)}.json`));
   assert.ok(file.includes(`${path.sep}asked${path.sep}`));
-  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { v: 1, session: 's1', at: now, names: ['a:b'] });
-  assert.deepStrictEqual(asked.read(dir, 's1', now), { v: 1, session: 's1', at: now, names: ['a:b'] });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { v: 2, session: 's1', at: now, names: ['a:b'], pasted: [] });
+  assert.deepStrictEqual(asked.read(dir, 's1', now), { v: 2, session: 's1', at: now, names: ['a:b'], pasted: [] });
   assert.strictEqual(asked.read(dir, 's2', now), null);
   assert.strictEqual(asked.read(dir, '', now), null);
   assert.strictEqual(asked.read(dir, undefined, now), null);
@@ -161,9 +161,9 @@ test('read: a record with a bad shape is null', () => {
   asked.write(dir, 's1', [], now);
   const file = asked.recordFile(dir, 's1');
   const put = (o) => fs.writeFileSync(file, typeof o === 'string' ? o : JSON.stringify(o));
-  const good = { v: 1, session: 's1', at: now, names: ['a'] };
+  const good = { v: 2, session: 's1', at: now, names: ['a'], pasted: ['b'] };
   put(good); assert.ok(asked.read(dir, 's1', now));
-  for (const bad of [{ ...good, v: 2 }, { ...good, session: 's2' }, { ...good, at: '1' }, { ...good, names: 'a' }, { ...good, names: ['a b'] }, { ...good, names: Array.from({ length: 33 }, () => 'a') }, { ...good, names: [1] }, '[]', 'null', '{', '']) {
+  for (const bad of [{ ...good, v: 1 }, { ...good, v: 3 }, { ...good, session: 's2' }, { ...good, at: '1' }, { ...good, names: 'a' }, { ...good, names: ['a b'] }, { ...good, names: Array.from({ length: 33 }, () => 'a') }, { ...good, names: [1] }, '[]', 'null', '{', '']) {
     put(bad);
     assert.strictEqual(asked.read(dir, 's1', now), null, JSON.stringify(bad).slice(0, 60));
   }
@@ -289,4 +289,41 @@ for (const [what, p] of [
 
 test('isPerson: still the person: "<" followed by a digit, a space or "="', () => {
   for (const p of ['<3 run /a', '< x run /a', '<= run /a']) assert.strictEqual(isPersonCalm(p), true, JSON.stringify(p));
+});
+
+test('v2: the pasted list is written, read and checked like the names list', () => {
+  const dir = proj();
+  const now = Date.now();
+  assert.strictEqual(asked.write(dir, 's1', ['a'], now, { pasted: ['b:c', 'bad name', 7] }), true);
+  assert.deepStrictEqual(asked.read(dir, 's1', now), { v: 2, session: 's1', at: now, names: ['a'], pasted: ['b:c'] });
+  const many = Array.from({ length: 50 }, (_, i) => `n${i}`);
+  asked.write(dir, 's1', [], now, { pasted: many });
+  assert.strictEqual(asked.read(dir, 's1', now).pasted.length, asked.MAX_NAMES);
+  const rec = { v: 2, session: 's1', at: now, names: [], pasted: ['mode:sprint'] };
+  assert.strictEqual(asked.allows(rec, 'mode:sprint'), false);
+  assert.strictEqual(asked.inPasted(rec, 'Mode:Sprint'), true);
+  for (const n of ['mode', 'sprint', 'mode:sprint2', '']) assert.strictEqual(asked.inPasted(rec, n), false, n);
+  assert.strictEqual(asked.inPasted(null, 'mode:sprint'), false);
+  const file = asked.recordFile(dir, 's1');
+  const good = { v: 2, session: 's1', at: now, names: [], pasted: [] };
+  for (const bad of [{ ...good, pasted: undefined }, { ...good, pasted: 'a' }, { ...good, pasted: ['a b'] }, { ...good, pasted: many }, { ...good, pasted: [1] }]) {
+    fs.writeFileSync(file, JSON.stringify(bad));
+    assert.strictEqual(asked.read(dir, 's1', now), null, JSON.stringify(bad).slice(0, 80));
+  }
+});
+
+test('a v1 record reads as no record', () => {
+  const dir = proj();
+  const now = Date.now();
+  asked.write(dir, 's1', [], now);
+  fs.writeFileSync(asked.recordFile(dir, 's1'), JSON.stringify({ v: 1, session: 's1', at: now, names: ['a'] }));
+  assert.strictEqual(asked.read(dir, 's1', now), null);
+});
+
+test('the empty overwrite reads back as a v2 record with both lists empty', () => {
+  const dir = proj();
+  const now = Date.now();
+  asked.write(dir, 's1', ['a'], now, { pasted: ['b'] });
+  assert.strictEqual(asked.write(dir, 's1', [], now, { keep: true }), true);
+  assert.deepStrictEqual(asked.read(dir, 's1', now), { v: 2, session: 's1', at: now, names: [], pasted: [] });
 });

@@ -20,6 +20,8 @@ The prompt hook keeps a per-session record of the skills the person's latest mes
 /command anywhere in it) or asks for in plain words; the guard reads that record. A skill whose
 effect is deleting data (for example /mc:uninstall) is let through only when the message carries
 its /name, or is a short request naming it; the looser plain-words match does not count for it.
+A skill that deletes, deploys or spends does not run on a name that only sits inside a longer
+pasted document the app marks: the person types it, or pastes the command on its own.
 The record is written only from an interactive session (the terminal, and the desktop and editor
 apps where Claude Code reports them as interactive). A session no person types into (a
 headless print-mode run, the SDK, CI such as a GitHub Action) records nothing, so there a
@@ -47,6 +49,7 @@ Plain language
   Routing: ON (the default: no switch is set)
   Guard: ON, always. It refuses the <D> deny-class skills when the model starts one the person's own message did not ask for, and stays on when routing is off.
   Your messages: count as you asking (a skill you name or ask for runs).
+  Pasted text: marked pastes seen on this install since <first> (last <last>). Inside a longer pasted document the app marks, a command that deletes, deploys or spends runs only when you type its name; a paste the app does not mark counts as typed.
   Skill map: <T> tokens, added once per session (ceiling 2,000)
   Per-message line: mean <a>, max <b> tokens over <k> logged lines (ceiling 90)
   Skills mapped: <N>; <A> start only when the person's own message asks for them, <D> are deny-class
@@ -56,6 +59,9 @@ Plain language
 - **Routing** is ON when the switch is absent. It is OFF when `mc.plain.enabled` is `false` in
   `paths.manifest`, or when `MC_PLAIN_OFF=1` is set in the environment (the line says which).
 - **Your messages**: whether this session's messages count as the person asking, by the rule the prompt hook uses. When they do not (a CI system, a script or the SDK, a dispatched worker, or no one at the keyboard) the line says why, and a skill that deletes, deploys or spends is refused.
+- **Pasted text**: whether the app has marked a paste on this install. Before one is seen the line reads:
+  "Pasted text: no marked paste seen yet on this install."
+  The "last" date is the only sign that an app update stopped marking pastes.
 - **Skill map**: the size of the map the session hook adds, from the stored index when it is
   current, otherwise from one built in memory (nothing is written).
 - **Per-message line**: re-measured from the local miss log in `paths.plainState`; "nothing

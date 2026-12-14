@@ -112,11 +112,13 @@ function write(root, sessionId, names, now = Date.now(), opts = {}) {
     const keep = !!(opts && opts.keep);
     if (!keep) clear(root, sessionId);
     try {
-      const list = (Array.isArray(names) ? names : []).filter(nameOk).slice(0, MAX_NAMES);
+      const listOf = (v) => (Array.isArray(v) ? v : []).filter(nameOk).slice(0, MAX_NAMES);
+      const list = listOf(names);
+      const pasted = listOf(opts && opts.pasted);
       where.ensureStateDir(root);
       safefs.ensureDir(root, folderRel(root));
       const base = `${hashOf(sessionId)}.json`;
-      safefs.writeAtomic(root, `${folderRel(root)}/${base}`, JSON.stringify({ v: 1, session: sessionId, at: now, names: list }));
+      safefs.writeAtomic(root, `${folderRel(root)}/${base}`, JSON.stringify({ v: 2, session: sessionId, at: now, names: list, pasted }));
       prune(root, now, base);
       return true;
     } catch {
@@ -136,10 +138,11 @@ function read(root, sessionId, now = Date.now()) {
     if (raw == null) return null;
     const rec = JSON.parse(raw);
     if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
-    if (rec.v !== 1 || rec.session !== sessionId) return null;
+    if (rec.v !== 2 || rec.session !== sessionId) return null;
     if (typeof rec.at !== 'number' || !Number.isFinite(rec.at)) return null;
     if (now - rec.at > MAX_AGE_MS || rec.at - now > MAX_FUTURE_MS) return null;
-    if (!Array.isArray(rec.names) || rec.names.length > MAX_NAMES || !rec.names.every(nameOk)) return null;
+    const listOk = (v) => Array.isArray(v) && v.length <= MAX_NAMES && v.every(nameOk);
+    if (!listOk(rec.names) || !listOk(rec.pasted)) return null;
     return rec;
   } catch {
     return null;
@@ -149,6 +152,11 @@ function read(root, sessionId, now = Date.now()) {
 function allows(record, calledName) {
   if (!record || !Array.isArray(record.names) || typeof calledName !== 'string' || !calledName) return false;
   return record.names.includes(calledName.toLowerCase());
+}
+
+function inPasted(record, calledName) {
+  if (!record || !Array.isArray(record.pasted) || typeof calledName !== 'string' || !calledName) return false;
+  return record.pasted.includes(calledName.toLowerCase());
 }
 
 function bases(root) {
@@ -184,4 +192,4 @@ function bashWritesFolder(command, root, load = loadChecker) {
   try { return mentionsFolder(command, r || process.cwd()); } catch { return mentionsFolder(command, null); }
 }
 
-module.exports = { namesIn, startsWithTag, isPerson, isInteractive, interactiveWhy, askingWhy, write, clear, read, allows, recordFile, pathInFolder, bashWritesFolder, FOLDER, MAX_NAMES };
+module.exports = { namesIn, startsWithTag, isPerson, isInteractive, interactiveWhy, askingWhy, write, clear, read, allows, inPasted, recordFile, pathInFolder, bashWritesFolder, FOLDER, MAX_NAMES };

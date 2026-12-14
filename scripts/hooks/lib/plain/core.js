@@ -33,6 +33,8 @@ const confirmSet = (cfg) => new Set(Array.isArray(cfg.confirmFirst) ? cfg.confir
 const confirmed = (set, slug) => set.has(String(slug).toLowerCase());
 const denyClassNow = (s, cfg) => isDenyClass(s) || confirmed(confirmSet(cfg), s.slug);
 
+const typedOnlyNow = (s, cfg) => confirmed(confirmSet(cfg), s.slug) || (s.typedOnly === undefined ? isDenyClass(s) : Boolean(s.typedOnly));
+
 const purposeOf = (desc) => words(String(desc || '').split(/(?<=[.!?])\s/)[0]).slice(0, PURPOSE_WORDS).join(' ');
 const hintOf = (h) => String(h || '').replace(/[^A-Za-z0-9 ._-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
 
@@ -41,7 +43,7 @@ function build(root, opts = {}) {
   const { skills, fingerprint } = opts.catalog || readCatalog(root, opts);
   const exclude = new Set(Array.isArray(cfg.exclude) ? cfg.exclude : []);
   const confirm = confirmSet(cfg);
-  const list = skills.filter((s) => !exclude.has(s.slug)).map((s) => (confirmed(confirm, s.slug) ? { ...s, denyClass: true } : s));
+  const list = skills.filter((s) => !exclude.has(s.slug)).map((s) => (confirmed(confirm, s.slug) ? { ...s, denyClass: true, typedOnly: true } : s));
   const learned = opts.learned === false ? {} : misslog.learnedPhrases(root);
   const withLearned = list.map((s) => ({ ...s, learned: learned[s.slug] || [] }));
   const index = buildIndex(withLearned);
@@ -52,7 +54,7 @@ function build(root, opts = {}) {
     fingerprint,
     configHash: configHash(cfg),
     learnedCount: Object.values(learned).reduce((a, l) => a + l.length, 0),
-    skills: list.map((s) => ({ slug: s.slug, purpose: purposeOf(s.description), hint: hintOf(s.hint), denyClass: !!s.denyClass, deletes: !!s.deletes, userOnly: !!s.userOnly })),
+    skills: list.map((s) => ({ slug: s.slug, purpose: purposeOf(s.description), hint: hintOf(s.hint), denyClass: !!s.denyClass, typedOnly: !!s.typedOnly, deletes: !!s.deletes, userOnly: !!s.userOnly })),
     names: buildNames(list.map((s) => s.slug)),
     index,
     map,
@@ -113,4 +115,4 @@ function route(stored, prompt, cfg = {}) {
   return { layer: 'hint', slugs: shown.map((s) => s.slug), text, tokens: estimateTokens(text), top };
 }
 
-module.exports = { build, load, route, readConfig, readConfigStrict, configHash, denyClassNow, mapBudget, stateDir, indexFile, ensureStateDir, INDEX_VERSION, HINT_MIN, HINT_MARGIN, HINT_MAX_WORDS, MAX_TOKENS, MAP_MAX_TOKENS };
+module.exports = { build, load, route, readConfig, readConfigStrict, configHash, denyClassNow, typedOnlyNow, mapBudget, stateDir, indexFile, ensureStateDir, INDEX_VERSION, HINT_MIN, HINT_MARGIN, HINT_MAX_WORDS, MAX_TOKENS, MAP_MAX_TOKENS };

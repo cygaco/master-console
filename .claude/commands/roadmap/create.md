@@ -97,13 +97,22 @@ State the chosen persona (and why) in the run summary.
 3. **Sequence** (through the consulted persona). Epic 1 = core-loop validation,
    first sprint = the paint step (core loop on screen). Then order remaining epics by
    leverage × evidence. Each epic names its bet + DoD + the reality it unlocks.
-4. **Render** `ROADMAP.md` in the Invariant-3 structure, including the
+4. **Render** `ROADMAP.md` in the Invariant-3 structure (with the research map's row ids and decisions from **Planning pull** below, only when its checker passes), including the
    `<!-- ledger:sprints -->` anchor (so future `/sprint:full` runs auto-record
    rows — see Step 8b).
 5. **Verify + report:** confirm every epic/sprint carries a citation, the
    ledger anchor is present, Epic 1's first sprint is the core-loop/paint sprint,
    which source set was used, and which persona was consulted (Director of Product vs
    Product Lead) + why. Print the epic sequence.
+
+## Planning pull — the research map (when a run exists)
+
+If `paths.content` holds `growth-research-<slug>/` for this product, take its newest run folder (run ids start with the UTC time, so they sort by time) and run `node scripts/checks/transformation-map-check.js <run-folder> --table`.
+
+- With no run folder, or if the checker does not exit 0, write one line in the run summary saying the research map was skipped and why, and go on. It never blocks the roadmap.
+- On PASS, read the checker's table to decide; do not copy it. Each epic names the map rows it moves, by row id. For each row, decide `use now | no | later` and a revisit condition, written in your own words, and record them in the roadmap, never in the map. Citations still follow Invariant 1.
+- What goes into the roadmap from the map: row ids and source counts only. Never copy a situation, an outcome, a quote, an excerpt, a feeling, any line of the checker's table or the map file into the roadmap. The map's text is written from public pages, and the roadmap is tracked, may be public and is read by later sessions.
+- These are instructions the session follows; no code checks what the roadmap contains.
 
 ## Notes
 

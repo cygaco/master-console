@@ -16,7 +16,7 @@ const TEMP = [];
 test.after(() => { for (const d of TEMP) fs.rmSync(d, { recursive: true, force: true }); });
 const tempDir = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); TEMP.push(d); return d; };
 
-const BASE_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(MC|WARPOS)_(PLAIN_(OFF|HOME)|ACTOR_KIND)$/i.test(k) && !/^(CLAUDE_PROJECT_DIR|CI|GITHUB_ACTIONS|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SESSION_ATTENDED|CLAUDE_CODE_CHILD_SESSION)$/.test(k)));
+const BASE_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^[A-Z]+_(PLAIN_(OFF|HOME)|ACTOR_KIND)$/i.test(k) && !/^(CLAUDE_PROJECT_DIR|CI|GITHUB_ACTIONS|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SESSION_ATTENDED|CLAUDE_CODE_CHILD_SESSION)$/.test(k)));
 const EMPTY_HOME = tempDir('plain-asked-home-');
 const INTERACTIVE = { CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SESSION_ATTENDED: '1' };
 
@@ -93,9 +93,10 @@ test('a pasted starter with /mode:sprint on its third line: allowed, and the hoo
   assert.strictEqual(r.status, 0, r.stderr);
   const text = context(r.stdout);
   assert.strictEqual(text.split('\n').length, 1, 'one line');
-  assert.match(text, /^Plain: the person's own message names \/mode:sprint\. If they ask for it, start it with the Skill tool; the guard lets it through for this message\.$/);
+  assert.match(text, /^Plain: the person's own message names \/mode:sprint\. If they ask for it, start it with the Skill tool\.$/);
   allowed(guard(dir, 'mode:sprint'), 'the pasted command');
-  assert.ok(JSON.parse(recordText(dir)).names.includes('session:turbo'));
+  const rec = JSON.parse(recordText(dir));
+  assert.ok(rec.names.includes('session:turbo') || (rec.pasted || []).includes('session:turbo'));
   assert.doesNotMatch(text, /Context for the next|Keep the notes/);
 });
 
@@ -155,11 +156,11 @@ test('an unreadable, malformed, linked, missing, old or future-dated record is r
   refused(guard(dir, 'sprint:deploy'), 'missing');
   fs.writeFileSync(f, '{"v":1,"session":"s1"');
   refused(guard(dir, 'sprint:deploy'), 'malformed JSON');
-  fs.writeFileSync(f, JSON.stringify({ v: 2, session: 's1', at: Date.now(), names: ['sprint:deploy'] }));
+  fs.writeFileSync(f, JSON.stringify({ v: 1, session: 's1', at: Date.now(), names: ['sprint:deploy'] }));
   refused(guard(dir, 'sprint:deploy'), 'wrong version');
-  fs.writeFileSync(f, JSON.stringify({ v: 1, session: 's1', at: Date.now(), names: 'sprint:deploy' }));
+  fs.writeFileSync(f, JSON.stringify({ v: 2, session: 's1', at: Date.now(), names: 'sprint:deploy', pasted: [] }));
   refused(guard(dir, 'sprint:deploy'), 'names not a list');
-  fs.writeFileSync(f, JSON.stringify({ v: 1, session: 's1', at: Date.now(), names: ['sprint:deploy'], pad: 'x'.repeat(17000) }));
+  fs.writeFileSync(f, JSON.stringify({ v: 2, session: 's1', at: Date.now(), names: ['sprint:deploy'], pasted: [], pad: 'x'.repeat(17000) }));
   refused(guard(dir, 'sprint:deploy'), 'larger than 16 KB');
   asked.write(dir, 's1', ['sprint:deploy'], Date.now() - 25 * 3600 * 1000);
   refused(guard(dir, 'sprint:deploy'), 'older than 24 hours');
@@ -461,4 +462,78 @@ test('a tag that starts with "_" gets no grant and no line from the prompt hook'
   refused(guard(dir, 'skills:delete'), 'an underscore tag');
   assert.strictEqual(context(r.stdout), '', 'no names line');
   assert.strictEqual(recordText(dir), null, 'nothing recorded');
+});
+
+const PASTE_SKILLS = {
+  'sprint/deploy.md': fm(['ask-first: true', 'description: Deploy the release to production.']),
+  'sprint/full.md': fm(['description: Run one whole sprint from plan to retro.']),
+  'skills/delete.md': fm(['ask-first: true', 'description: Delete a skill from the project.']),
+  'mc/uninstall.md': fm(['ask-first: true', 'description: Uninstall the framework from this project.']),
+  'mode/sprint.md': fm(['ask-first: true', 'description: Enter sprint mode.']),
+  'session/resume.md': fm(['disable-model-invocation: true', 'description: Pick up the previous session.']),
+  'session/turbo.md': fm(['ask-first: true', 'description: Switch the walk-away mode on.']),
+};
+const wrap = (inner, id = '4f2a') => `<pasted_content id="${id}">\n${inner}\n</pasted_content id="${id}">`;
+const HANDOVER = ['Notes for a made-up project.', 'The parser is done.', 'Then run /sprint:deploy to ship it.', 'Use /skills:delete on the old skill.', 'Last, /mc:uninstall the trial copy.', 'Keep the notes short.'].join('\n');
+const TYPED_ONLY = ['sprint:deploy', 'skills:delete', 'mc:uninstall'];
+
+test('a longer clean paste that names deploy and delete commands: each is refused', () => {
+  const dir = indexed(PASTE_SKILLS);
+  const r = say(dir, wrap(HANDOVER));
+  assert.strictEqual(r.status, 0, r.stderr);
+  for (const n of TYPED_ONLY) {
+    const g = guard(dir, n);
+    refused(g, n);
+    assert.match(g.stderr, /it appears only inside pasted text/, n);
+  }
+  assert.doesNotMatch(context(r.stdout), /the person's own message names/);
+  const rec = JSON.parse(recordText(dir));
+  assert.deepStrictEqual([rec.v, rec.names, rec.pasted], [2, [], [...TYPED_ONLY, 'pasted_content']]);
+});
+
+test('the same paste with /sprint:deploy also typed outside it: that one runs', () => {
+  const dir = indexed(PASTE_SKILLS);
+  say(dir, `please /sprint:deploy from these notes\n${wrap(HANDOVER)}`);
+  allowed(guard(dir, 'sprint:deploy'), 'typed outside');
+  refused(guard(dir, 'skills:delete'), 'only inside');
+  refused(guard(dir, 'mc:uninstall'), 'only inside');
+});
+
+test('a paste that is only the command runs it', () => {
+  const dir = indexed(PASTE_SKILLS);
+  say(dir, wrap('/sprint:deploy'));
+  allowed(guard(dir, 'sprint:deploy'), 'command-only paste');
+});
+
+test('pasted plain words add no name the message did not record before', () => {
+  const dir = indexed(PASTE_SKILLS);
+  say(dir, wrap('sprint deploy now'));
+  const rec = JSON.parse(recordText(dir));
+  assert.deepStrictEqual([rec.names, rec.pasted], [[], ['pasted_content']]);
+  refused(guard(dir, 'sprint:deploy'), 'the router does not match it in the whole message');
+});
+
+test('a made-up session starter runs what it ran before', () => {
+  const lines = ['/session:resume --turbo /mode:sprint', 'Context for a made-up project.', 'The last step was the parser.', 'Next is the printer.', 'When it is planned, use /sprint:full.', 'Keep the notes short.', 'Run the two test files.', 'Report in five lines.', 'Thanks.'];
+  assert.strictEqual(lines.length, 9);
+  const dir = indexed(PASTE_SKILLS);
+  const r = say(dir, wrap(lines.join('\n')));
+  for (const n of ['session:resume', 'mode:sprint', 'session:turbo', 'sprint:full']) allowed(guard(dir, n), n);
+  assert.match(context(r.stdout), /names \/session:resume, \/mode:sprint and \/sprint:full\./);
+});
+
+test('an unclean message counts as all pasted: typed-only commands refused, mode commands run', () => {
+  const dir = indexed(PASTE_SKILLS);
+  say(dir, '<pasted_content id="1">\n/sprint:deploy and /mode:sprint');
+  refused(guard(dir, 'sprint:deploy'), 'no close mark');
+  allowed(guard(dir, 'mode:sprint'), 'flag only');
+  say(dir, 'run /skills:delete; what does pasted_content mean?');
+  refused(guard(dir, 'skills:delete'), 'a mention of the mark');
+});
+
+test('a message that starts with another tag records nothing, paste or not', () => {
+  const dir = indexed(PASTE_SKILLS);
+  say(dir, `<agent-message from="Worker1">${wrap('/mode:sprint')}</agent-message>`);
+  assert.strictEqual(recordText(dir), null);
+  refused(guard(dir, 'mode:sprint'), 'not the person');
 });

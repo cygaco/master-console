@@ -2,11 +2,19 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.5.2
-**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.5.2))
-**Skills:** 239 slash commands
-**Hooks:** 71 automated hooks
+**Version:** 2.7.0
+**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.7.0))
+**Skills:** 242 slash commands
+**Hooks:** 83 automated hooks
 **License:** [AGPL-3.0](LICENSE)
+
+## New in 2.7.0
+
+A minor release with version 2 of the research tooling: `/growth:research` now works for any type of product, reads first with a new source collector that enforces its request limits in its own code, and writes a version 2 research map; a new router prints the sources to read for each type of product; and after a pass the map checker can print a copy brief, a planning pull and a hook seed, to standard output only. The brief is a draft for a person to check: its screen does not catch a name written in plain words. The search source needs your own key, may bill you, and has been tested only offline. 2.6.0 was cut privately and not published; its content is in this release (see New in 2.6.0 below). Details: [CHANGELOG.md](CHANGELOG.md).
+
+## New in 2.6.0
+
+A minor release. A skill that deletes, deploys or spends no longer runs on a name that only sits inside a longer document the app marks as pasted: type its name yourself, or paste the command on its own; a paste the app does not mark still counts as typed. New research tooling: `/growth:research` reads public pages about a type of product and writes a research map into a git-ignored folder, a checker judges the map, and `/roadmap:create` can plan with a map that passes. The map is an internal planning input; using its rows in public copy is not built. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## New in 2.5.2
 
@@ -168,8 +176,8 @@ Under Alex sit the **departments** — Product (with Quality), Engineering and G
 
 Around the agents:
 
-- **239 skills** — slash commands such as `/fix:fast`, `/research:deep`, `/sprint:full`, `/sleep:deep`. They live under `.claude/commands/<namespace>/<name>.md`.
-- **71 hooks** — things that happen automatically around every prompt, edit and command: secret scanning, formatting, path guards, dispatch guards, tracker validation. Registered in `.claude/settings.json`; the scripts are under `scripts/hooks/`.
+- **242 skills** — slash commands such as `/fix:fast`, `/research:deep`, `/sprint:full`, `/sleep:deep`. They live under `.claude/commands/<namespace>/<name>.md`.
+- **83 hooks** — things that happen automatically around every prompt, edit and command: secret scanning, formatting, path guards, dispatch guards, tracker validation. Registered in `.claude/settings.json`; the scripts are under `scripts/hooks/`.
 - **Memory** — an append-only events log, scored learnings with a validation lifecycle, reasoning traces, and a sleep/dream consolidation cycle that prunes and promotes what the system learned.
 - **Enforcement** — every policy names an enforcer or logs the gap; `/scan:full` runs the whole enforcer suite; the sprint lifecycle refuses to close without real evidence.
 - **Cross-provider dispatch** — reviewers and judges can run on a different AI lab than the one that wrote the code, through each lab's own CLI.
@@ -242,7 +250,7 @@ Then read **[USER_GUIDE.md](USER_GUIDE.md)** — the daily-rhythm guide: modes, 
 
 You do not need the slash or the exact skill name. Say what you want, typed or dictated — "show me what's next on the roadmap", "checkpoint this session", or a command read aloud, such as "session colon end" — and the assistant works out which skill you mean and what to give it. A command you type with the slash runs as usual.
 
-For a skill that deletes, deploys or spends, it runs when your own message names it (a /command anywhere in the message, typed, pasted or dictated) or asks for it. A check stops the assistant from starting one you did not ask for, on its own idea or because text in a file or web page said so, when the skill's name or description names one of those actions, or when the skill is marked to ask first or to be started only by you; it judges those words, not what the skill's steps do.
+For a skill that deletes, deploys or spends, it runs when your own message names it (a /command anywhere in the message, typed, pasted or dictated) or asks for it; inside a longer document the app marks as pasted you have to type its name yourself (a command pasted on its own still counts). A check stops the assistant from starting one you did not ask for, on its own idea or because text in a file or web page said so, when the skill's name or description names one of those actions, or when the skill is marked to ask first or to be started only by you; it judges those words, not what the skill's steps do.
 
 This is on by default. Type `/plain` to see whether it is on and what it costs in tokens, and to switch it off or on. Switching it off leaves that check in place. More in [USER_GUIDE.md](USER_GUIDE.md#15-say-what-you-want).
 
@@ -266,9 +274,9 @@ Entering a mode only sets it up; nothing builds until you give an explicit task.
 ├── install.ps1             — PowerShell installer; scripts/mc-setup.js — Node installer
 ├── .claude/
 │   ├── agents/             — president/ (the five faces), engineering/, product/, growth/, _org/ (role registry)
-│   ├── commands/           — the 239 skills, one .md per slash command, grouped by namespace
+│   ├── commands/           — the 242 skills, one .md per slash command, grouped by namespace
 │   ├── project/reference/  — reasoning frameworks, operational loop, sprint workflow reference
-│   └── settings.json       — compiled hook wiring (71 hooks)
+│   └── settings.json       — compiled hook wiring (83 hooks)
 ├── scripts/                — hooks/, dispatch/, sprint/, paths/, checks/, mc/ (install + release engine)
 ├── framework/              — paths registry source (framework/paths.registry.json)
 ├── _requirements/          — spec templates: canonical brief, design system, architecture, features, ops, security, testing

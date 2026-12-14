@@ -69,6 +69,12 @@ function denyClassOf(names, fm, body, flagged, values) {
   });
 }
 
+function typedOnlyOf(names, fm, body, values) {
+  const description = [...valuesOf(fm, values, 'description'), fm && fm.description ? '' : String(body == null ? '' : body)];
+  const text = [...names, ...valuesOf(fm, values, 'name'), description.join(' '), ...valuesOf(fm, values, 'when_to_use'), ...valuesOf(fm, values, 'when-to-use')].join(' ');
+  return risk.denyWordsIn(text).length > 0 || deletesOf(names, fm, body, values);
+}
+
 function deletesOf(names, fm, body, values) {
   const description = [...valuesOf(fm, values, 'description'), fm && fm.description ? '' : String(body == null ? '' : body)];
   const text = [...names, ...valuesOf(fm, values, 'name'), description.join(' '), ...valuesOf(fm, values, 'when_to_use'), ...valuesOf(fm, values, 'when-to-use')].join(' ');
@@ -80,13 +86,15 @@ function toSkill(slug, f, raw) {
   const description = (fm.description || firstParagraph(body) || '').slice(0, 400);
   const userOnly = truthy(fm['disable-model-invocation']);
   const deny = denyClassOf([slug, ...namesOf(f, fm.name)], fm, body, flagged, values);
+  const denied = userOnly || Boolean(deny);
   return {
     slug,
     description,
     whenToUse: (fm.when_to_use || fm['when-to-use'] || '').slice(0, 300),
     hint: (fm['argument-hint'] || '').slice(0, 40),
     userOnly,
-    denyClass: userOnly || Boolean(deny),
+    denyClass: denied,
+    typedOnly: denied && typedOnlyOf([slug, ...namesOf(f, fm.name)], fm, body, values),
     deletes: deletesOf([slug, ...namesOf(f, fm.name)], fm, body, values),
     origin: f.origin,
     file: f.file,
@@ -207,4 +215,4 @@ function readCatalog(root, opts = {}) {
 
 const isDenyClass = (s) => Boolean(s && (s.denyClass || s.userOnly));
 
-module.exports = { readCatalog, readFrontmatter, isDenyClass, denyClassOf, deletesOf, namesOf, firstParagraph, fromDirs, pluginBases, DENY_WORDS, SLUG_OK, SELF };
+module.exports = { readCatalog, readFrontmatter, isDenyClass, denyClassOf, typedOnlyOf, deletesOf, namesOf, firstParagraph, fromDirs, pluginBases, DENY_WORDS, SLUG_OK, SELF };

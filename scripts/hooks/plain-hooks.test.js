@@ -15,7 +15,7 @@ const TEMP = [];
 test.after(() => { for (const d of TEMP) fs.rmSync(d, { recursive: true, force: true }); });
 const tempDir = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); TEMP.push(d); return d; };
 
-const BASE_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/PLAIN_(OFF|HOME)$/i.test(k) && !/^(MC|WARPOS)_ACTOR_KIND$/i.test(k) && !/^(CI|GITHUB_ACTIONS|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SESSION_ATTENDED|CLAUDE_CODE_CHILD_SESSION)$/.test(k)));
+const BASE_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/PLAIN_(OFF|HOME)$/i.test(k) && !/^[A-Z]+_ACTOR_KIND$/i.test(k) && !/^(CI|GITHUB_ACTIONS|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SESSION_ATTENDED|CLAUDE_CODE_CHILD_SESSION)$/.test(k)));
 const EMPTY_HOME = tempDir('plain-home-');
 
 function project({ commands, realCommands } = {}) {
@@ -184,12 +184,13 @@ const namesContext = (prompt, commands = STARTER_SKILLS, env = INTERACTIVE) => {
   return context(r.stdout);
 };
 const BODY = 'Work on the sample task.\nKeep the notes short.';
-const NAMES_LINE = (names) => `Plain: the person's own message names ${names}. If they ask for it, start it with the Skill tool; the guard lets it through for this message.`;
+const NAMES_LINE = (names) => `Plain: the person's own message names ${names}. If they ask for it, start it with the Skill tool.`;
 
 test('a pasted starter whose first line is resume plus a mode gets one line naming both', () => {
   const text = namesContext(`/session:resume --turbo /mode:sprint\n${BODY}`);
   assert.strictEqual(text, NAMES_LINE('/session:resume and /mode:sprint'));
   assert.strictEqual(text.split('\n').length, 1, 'exactly one line');
+  assert.doesNotMatch(text, /lets it through/);
 });
 
 test('a command on any line of a message, or in the middle of a sentence, is named; the line carries names only', () => {
@@ -264,4 +265,58 @@ test('the resume command file gates the mode step: a plain-name pattern, a plain
   assert.match(step, /delete, deploy or spend/);
   assert.match(step, /type/i);
   assert.match(step, /\/mode:<mode>/);
+});
+
+const wrapPaste = (inner) => `<pasted_content id="4f2a">\n${inner}\n</pasted_content id="4f2a">`;
+const builtProject = () => {
+  const dir = project({ commands: STARTER_SKILLS });
+  assert.strictEqual(run(SESSION, dir, sessionEvent(dir), INTERACTIVE).status, 0);
+  return dir;
+};
+const seenFile = (dir) => path.join(dir, VIEW.plainState, 'pastes-seen.json');
+const promptIn = (dir, prompt) => run(PROMPT, dir, promptEvent(dir, prompt), INTERACTIVE);
+
+test('a clean marked paste writes pastes-seen.json: first is kept, last moves', () => {
+  const dir = builtProject();
+  assert.strictEqual(promptIn(dir, wrapPaste(BODY)).status, 0);
+  const one = JSON.parse(fs.readFileSync(seenFile(dir), 'utf8'));
+  assert.strictEqual(one.v, 1);
+  assert.strictEqual(one.first, one.last);
+  fs.writeFileSync(seenFile(dir), JSON.stringify({ v: 1, first: 1000, last: 2000 }));
+  promptIn(dir, wrapPaste(BODY));
+  const two = JSON.parse(fs.readFileSync(seenFile(dir), 'utf8'));
+  assert.strictEqual(two.first, 1000);
+  assert.ok(two.last >= one.last);
+});
+
+test('no note for a typed message, a quoted mark, or a message that starts with another tag', () => {
+  const dir = builtProject();
+  for (const p of ['hello there', 'what is <pasted_content id="1">?', `<agent-message from="x">${wrapPaste(BODY)}`]) {
+    assert.strictEqual(promptIn(dir, p).status, 0);
+    assert.ok(!fs.existsSync(seenFile(dir)), p);
+  }
+});
+
+test('the names line leaves out a typed-only name found only inside a longer paste', () => {
+  assert.strictEqual(namesContext(wrapPaste(`/session:resume --turbo /mode:sprint\n${BODY}\n/web:deploy`)), NAMES_LINE('/session:resume and /mode:sprint'));
+  assert.doesNotMatch(namesContext(wrapPaste(`/web:deploy\n${BODY}`)), /the person's own message names/);
+  assert.doesNotMatch(namesContext(wrapPaste(`${BODY}\n/mode:risky`)), /the person's own message names/);
+  assert.strictEqual(namesContext(`/web:deploy\n${wrapPaste(BODY)}`), NAMES_LINE('/web:deploy'));
+});
+
+test('an index entry without the typedOnly field is left out when it is deny class', () => {
+  const dir = builtProject();
+  const file = path.join(dir, VIEW.plainState, 'index.json');
+  const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const s of index.skills) delete s.typedOnly;
+  fs.writeFileSync(file, JSON.stringify(index));
+  const text = context(promptIn(dir, wrapPaste(`/mode:sprint /web:deploy\n${BODY}`)).stdout);
+  assert.strictEqual(text, NAMES_LINE('/mode:sprint'));
+});
+
+test('no guard module names the pasted-text note', () => {
+  for (const rel of ['plain-guard.js', 'lib/plain/guard.js', 'lib/plain/asked.js', 'lib/plain/paste.js', 'lib/plain/risk.js', 'lib/plain/catalog.js']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, rel), 'utf8'), /pastes-seen/, rel);
+  }
+  assert.match(fs.readFileSync(PROMPT, 'utf8'), /pastes-seen\.json/);
 });

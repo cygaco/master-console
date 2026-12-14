@@ -170,6 +170,16 @@ function guardRegistration(root) {
   return out;
 }
 
+function pastesSeen(root) {
+  try {
+    const j = JSON.parse(safefs.readCapped(path.join(root, where.stateRel(root), 'pastes-seen.json'), 1024));
+    const ok = (t) => Number.isFinite(t) && !Number.isNaN(new Date(t).getTime());
+    return j && j.v === 1 && ok(j.first) && ok(j.last) ? { first: j.first, last: j.last } : null;
+  } catch {
+    return null;
+  }
+}
+
 function status(root) {
   const r = routingState(root);
   const { index, catalog, source } = currentIndex(root, r.cfg);
@@ -197,6 +207,7 @@ function status(root) {
     skills: { mapped: mapped.length, heldBack, denyClass },
     guard: { alwaysOn: true, ...guardRegistration(root) },
     asking: asked.askingWhy(process.env),
+    pastes: pastesSeen(root),
   };
 }
 
@@ -213,6 +224,9 @@ function render(st, note) {
   }
   const k = st.asking;
   if (k) L.push(k.yes ? '  Your messages: count as you asking (a skill you name or ask for runs).' : `  Your messages: do not count as you asking, because ${k.why}; a skill that deletes, deploys or spends is refused here.`);
+  const day = (t) => new Date(t).toISOString().slice(0, 10);
+  if (st.pastes) L.push(`  Pasted text: marked pastes seen on this install since ${day(st.pastes.first)} (last ${day(st.pastes.last)}). Inside a longer pasted document the app marks, a command that deletes, deploys or spends runs only when you type its name; a paste the app does not mark counts as typed.`);
+  else L.push('  Pasted text: no marked paste seen yet on this install.');
   const m = st.map;
   const lists = m.shown < m.total ? `; lists ${n(m.shown)} of ${n(m.total)} skills` : '';
   if (!m.enabled) L.push(`  Skill map: off (mc.plain.map is false); the index still refreshes at session start`);

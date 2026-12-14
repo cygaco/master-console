@@ -52,6 +52,34 @@ enforced — a dossier that violates them is rejected, not waved through:
   schema requires at least one).
 - **`pii_free: true`** — the standing invariant: dossiers carry **no PII**.
 
+### Second owned artifact — the transformation map
+
+The `growth:research` command writes `transformation-map.json` into its run folder; its shape is
+`scripts/checks/transformation-map.schema.json` (the command writes version 2). The map holds data only:
+sources with their stored excerpts, before and after rows with quotes, audience profiles, ranked
+substitutes, surprises and contradictions, and per-channel tallies. One checker,
+`node scripts/checks/transformation-map-check.js <run-folder>`, computes every result, and the session
+runs it.
+
+You propose rows and profiles from the stored excerpts, read-only; you never write a result or a
+conclusion of your own into the map. Propose in two passes. **Pass 1, blind discovery:** without reading
+the product's roadmap or feature list, name the audiences, their situations, the surprises and
+contradictions, and the habit that keeps them where they are. **Pass 2, fit:** only then map competitors
+and substitutes and fill `mechanism` from real product facts. Nothing checks this order; keep it.
+
+Fields such as the reading status, the tier and `same_account` are declared by the run, not checked, so
+set them only from what the source shows, and use `null` or the weaker value when unsure. A
+`copy_hook` names a situation or a behavior, never a personal attribute. Write every summary field in
+your own plain words, never copied from an excerpt, and name no person.
+
+The map is research. The checker's brief and seed outputs carry its screened own-words fields for
+a person to use (the pull prints no own-words field: ids, counts, blanks for a person, and the profile's `who_role`, labelled as declared by the run and not checked); quotes are never testimonials. The roadmap create command uses the map by running the
+checker, and its instructions take only row ids and source counts into a project's roadmap.
+
+<!-- knowledge:research-methods role:research-lead (grounding - training references) -->
+Ground map and dossier work in `_knowledge/research-methods/`.
+<!-- /knowledge:research-methods role:research-lead -->
+
 ---
 
 ## Audience-mining pipeline — DESIGN (not full implementation)

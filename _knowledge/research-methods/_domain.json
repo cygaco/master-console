@@ -1,0 +1,10 @@
+{
+  "domain": "research-methods",
+  "kind": "library",
+  "owner_domain": "research_insight",
+  "producer": "research-lead",
+  "consumers": ["research-lead"],
+  "index": "_knowledge/research-methods/registry.json",
+  "overview": "_knowledge/research-methods/README.md",
+  "note": "A catalog of ways to hear a market from public pages, read-only, ordered by project type, and the rules every research run follows. Includes the review-crawl method."
+}
