@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
-const { execSync, spawnSync } = require("child_process");
+const { spawnSync } = require("child_process");
 const fs = require("fs");
+const { resolveTool, spawnTool } = require("./hooks/lib/tool-path");
+const { safeValue } = require("./mc/provider-defaults");
 const { LABEL: CLAUDE_ONLY_LABEL } = require("./dispatch/claude-only-text");
 const path = require("path");
 const {
@@ -43,14 +45,7 @@ function log(status, msg, detail) {
 }
 
 function cmdExists(cmd) {
-  try {
-    execSync(`which ${cmd} 2>/dev/null || where ${cmd} 2>NUL`, {
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  return resolveTool(cmd, { shims: true, avoid: [TARGET] }) !== null;
 }
 
 const rawArgs = process.argv.slice(2);
@@ -72,7 +67,7 @@ if (optionArgs.some((a) => a === "--help" || a === "-h")) {
       "  --skip-manifest-check  skip the post-install manifest-coverage check",
       "  --strict-manifest      exit non-zero when the manifest-coverage check has findings",
       "  --verbose              list every kept file instead of counting them",
-      "  --clean-ghosts         delete files an earlier install left that this release no longer ships",
+      "  --clean-ghosts         deletes nothing in this version; the files an earlier install record names that this release does not ship are listed with or without it",
       "  --help, -h             print this help and exit without installing",
     ].join("\n"),
   );
@@ -109,6 +104,14 @@ const STRICT_MANIFEST = flags.has("--strict-manifest");
 if (!fs.existsSync(TARGET)) {
   console.error(`Target directory does not exist: ${TARGET}`);
   process.exit(1);
+}
+
+{
+  const lines = require("./mc/lib/install-preexisting").gateLines({ target: TARGET, mcRoot: MC, verbose: VERBOSE });
+  if (lines) {
+    for (const l of lines) console.log(l);
+    process.exit(2);
+  }
 }
 
 if (!DRY_RUN && !claudeCodeVersionAllowsInstall()) process.exit(1);
@@ -263,38 +266,27 @@ function ask(question, defaultValue) {
   return buf.toString("utf8", 0, n).trim() || defaultValue || "";
 }
 
+function gitOut(dir, args) {
+  const r = spawnTool("git", ["-C", dir, ...args], { avoid: [TARGET], encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return r.status === 0 && typeof r.stdout === "string" ? r.stdout.trim() : null;
+}
+
 function detectMainBranch(targetDir) {
-  try {
-    const head = execSync("git symbolic-ref refs/remotes/origin/HEAD", {
-      cwd: targetDir,
-      stdio: ["pipe", "pipe", "pipe"],
-    })
-      .toString()
-      .trim();
+  const head = gitOut(targetDir, ["symbolic-ref", "refs/remotes/origin/HEAD"]);
+  if (head) {
     const m = head.match(/origin\/(.+)$/);
     if (m) return m[1];
-  } catch {
   }
-  try {
-    const branches = execSync("git branch --list main master", {
-      cwd: targetDir,
-      stdio: ["pipe", "pipe", "pipe"],
-    })
-      .toString()
-      .trim();
+  const branches = gitOut(targetDir, ["branch", "--list", "main", "master"]);
+  if (branches) {
     if (branches.includes("main")) return "main";
     if (branches.includes("master")) return "master";
-  } catch {
   }
   return "main";
 }
 
 function detectTool(tool) {
-  try {
-    execSync(`${tool} --version`, { stdio: ["pipe", "pipe", "pipe"] });
-    return true;
-  } catch {
-  }
+  if (resolveTool(tool, { shims: true, avoid: [TARGET] }) !== null) return true;
   try {
     const localBin = path.join(TARGET, "node_modules", ".bin", tool);
     if (fs.existsSync(localBin) || fs.existsSync(localBin + ".cmd")) {
@@ -517,41 +509,70 @@ for (const entries of Object.values(shipManifest.assets)) {
   for (const e of entries) currentAssetPaths.add(e.dest);
 }
 let ghostList = [];
+let ghostCounted = 0;
 let priorInstallRecord = null;
 if (fs.existsSync(installedSnapshotPath)) {
   try {
     const prior = JSON.parse(fs.readFileSync(installedSnapshotPath, "utf8"));
     priorInstallRecord = prior;
-    const priorPaths = prior.installed_files || [];
-    ghostList = priorPaths.filter(
-      (p) => !currentAssetPaths.has(p) && fs.existsSync(path.join(TARGET, p)),
-    );
-    if (ghostList.length > 0) {
-      log(
-        "warn",
-        `Found ${ghostList.length} ghost files from prior install (renamed/removed upstream):`,
-      );
-      for (const g of ghostList.slice(0, 10)) console.log(`         - ${g}`);
-      if (ghostList.length > 10)
-        console.log(`         ... and ${ghostList.length - 10} more`);
-      if (flags.has("--clean-ghosts")) {
-        let cleaned = 0;
-        for (const g of ghostList) {
-          try {
-            fs.unlinkSync(path.join(TARGET, g));
-            cleaned++;
-          } catch {
-          }
-        }
-        log("ok", `Cleaned ${cleaned} ghost files (--clean-ghosts)`);
-      } else {
-        log(
-          "info",
-          "Run with --clean-ghosts to delete them, or remove manually.",
-        );
+    const priorPaths = Array.isArray(prior.installed_files) ? prior.installed_files : [];
+    const isGitSeg = (seg) => {
+      const t = seg.replace(/[. ]+$/, "").toLowerCase();
+      return t === ".git" || /^git~\d+$/i.test(t);
+    };
+    let realTarget = null;
+    for (const p of priorPaths) {
+      if (typeof p !== "string" || p.includes("\0") || currentAssetPaths.has(p)) continue;
+      const segs = p.split(/[\\/]+/);
+      if (path.isAbsolute(p) || path.win32.isAbsolute(p) || /^[A-Za-z]:/.test(p) || segs.includes("..") || segs.some(isGitSeg)) {
+        ghostCounted++;
+        continue;
       }
-    } else {
-      log("ok", "No ghost files from prior install");
+      let st;
+      try {
+        st = fs.lstatSync(path.join(TARGET, p));
+      } catch (e) {
+        if (e && (e.code === "ENOENT" || e.code === "ENOTDIR")) continue;
+        ghostCounted++;
+        continue;
+      }
+      if (!st.isFile()) {
+        ghostCounted++;
+        continue;
+      }
+      try {
+        if (realTarget === null) realTarget = fs.realpathSync.native(TARGET);
+        const realFile = fs.realpathSync.native(path.join(TARGET, p));
+        const relIn = path.relative(realTarget, realFile);
+        if (relIn === "" || relIn.startsWith("..") || path.isAbsolute(relIn) || relIn.split(/[\\/]+/).some((x) => x.toLowerCase() === ".git")) {
+          ghostCounted++;
+          continue;
+        }
+      } catch {
+        ghostCounted++;
+        continue;
+      }
+      ghostList.push(p);
+    }
+    if (ghostList.length > 0) {
+      log("warn", `An earlier install record names ${ghostList.length} file(s) in this project that this release does not ship:`);
+      for (const g of ghostList.slice(0, 10)) console.log(`         - ${safeValue(g)}`);
+      if (ghostList.length > 10) console.log(`         ... and ${ghostList.length - 10} more`);
+    }
+    if (ghostCounted > 0) {
+      if (ghostList.length > 0) {
+        console.log(`         ${ghostCounted} more named outside the project, under .git, or not a plain file: not shown`);
+      } else {
+        log("warn", `An earlier install record names ${ghostCounted} path(s) outside the project, under .git, or not a plain file: not shown`);
+      }
+    }
+    if (ghostList.length > 0) {
+      log("info", "Remove only those you know Master Console put there; the installer deletes none of them.");
+    } else if (ghostCounted === 0) {
+      log("ok", "No leftover files named by an earlier install record");
+    }
+    if (flags.has("--clean-ghosts")) {
+      log("info", "--clean-ghosts deletes nothing in this version; it only lists, as above.");
     }
   } catch {
   }
@@ -596,9 +617,9 @@ if (DRY_RUN) {
       `    ${g.dest.padEnd(44, " ")} via ${g.builder}${exists ? " [exists]" : ""}`,
     );
   }
-  if (ghostList.length > 0) {
+  if (ghostList.length > 0 || ghostCounted > 0) {
     console.log(
-      `\n  Would detect ${ghostList.length} ghost files. Add --clean-ghosts to remove.`,
+      `\n  An earlier install record names files this release does not ship (see above); nothing is deleted.`,
     );
   }
   console.log(
@@ -906,16 +927,7 @@ try {
       .slice(0, 12);
   }
 
-  let installedCommit = null;
-  try {
-    installedCommit = execSync("git rev-parse HEAD", {
-      cwd: MC,
-      stdio: ["pipe", "pipe", "pipe"],
-    })
-      .toString()
-      .trim();
-  } catch {
-  }
+  const installedCommit = gitOut(MC, ["rev-parse", "HEAD"]) || null;
 
   const installedFiles = [];
   const perAsset = [];
@@ -1073,7 +1085,16 @@ if (agyPresent) {
 {
   console.log(`\n${HEADER}  SIGN-IN${RESET}`);
   const signinScript = path.join(MC, "scripts", "dispatch", "signin.js");
-  if (!fs.existsSync(signinScript)) {
+  const signinWish = String(require("./hooks/lib/mc-env").readEnv("SETUP_SIGNIN") || "").toLowerCase();
+  const skipSignin =
+    signinWish === "skip"
+      ? "MC_SETUP_SIGNIN=skip"
+      : process.env.NODE_TEST_CONTEXT && signinWish !== "live"
+        ? "this install runs under a test runner"
+        : null;
+  if (skipSignin) {
+    log("info", `sign-in check skipped (${skipSignin}) — run /mc:health to see which AI tools you are signed in to`);
+  } else if (!fs.existsSync(signinScript)) {
     log("info", "sign-in check not installed yet — run /mc:health later to see which AI tools you are signed in to");
   } else {
     try {

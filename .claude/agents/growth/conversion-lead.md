@@ -9,7 +9,7 @@ description: >-
   from the shared base and the Director of Growth's domain principles.
 tools: [Read, Grep, Glob]
 provider: openai
-provider_model: gpt-6.2-sol
+provider_model: gpt-6.3-astra
 model: claude-opus-5-5
 provider_reasoning_effort: xhigh
 layer: growth

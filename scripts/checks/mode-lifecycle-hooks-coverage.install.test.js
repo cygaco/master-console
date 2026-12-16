@@ -10,10 +10,9 @@ const { readFrameworkVersion } = require("./mode-lifecycle-hooks-coverage.js");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 
-function install(hostVersionJson) {
+function install() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mlc-install-"));
   spawnSync("git", ["init", "-q"], { cwd: dir });
-  if (hostVersionJson) fs.writeFileSync(path.join(dir, "version.json"), JSON.stringify(hostVersionJson, null, 2) + "\n");
   const r = spawnSync(process.execPath, [path.join(ROOT, "scripts", "mc-setup.js"), dir, "--yes"], { encoding: "utf8", timeout: 180_000 });
   assert.strictEqual(r.status, 0, `mc-setup exit ${r.status}: ${String(r.stderr || r.stdout).slice(-400)}`);
   return dir;
@@ -31,9 +30,10 @@ function enforceRun(dir) {
 const installedVersion = (dir) => JSON.parse(fs.readFileSync(path.join(dir, ".claude", "framework-installed.json"), "utf8")).installedVersion;
 
 test("a host project's own version.json never stands in for the installed framework version", () => {
-  const dir = install({ name: "host-app", version: "9.9.9" });
+  const dir = install();
   try {
-    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, "version.json"), "utf8")).name, "host-app", "precondition: the installer keeps the host's version.json");
+    fs.writeFileSync(path.join(dir, "version.json"), JSON.stringify({ name: "host-app", version: "9.9.9" }, null, 2) + "\n");
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, "version.json"), "utf8")).name, "host-app", "precondition: the host's version.json is the one on disk");
     assert.strictEqual(readFrameworkVersion(dir), installedVersion(dir));
     const r = enforceRun(dir);
     assert.ok(r.out, `--json output: ${r.raw}`);
@@ -45,7 +45,7 @@ test("a host project's own version.json never stands in for the installed framew
 });
 
 test("an install with no version.json still reads the installed framework version", () => {
-  const dir = install(null);
+  const dir = install();
   try {
     fs.rmSync(path.join(dir, "version.json"), { force: true });
     assert.strictEqual(readFrameworkVersion(dir), installedVersion(dir));

@@ -77,6 +77,12 @@
       "id": "gpt-6.2-astra",
       "displayName": "gpt-6.2-astra",
       "effortLevels": ["low", "medium", "high", "xhigh", "max", "ultra"]
+    },
+    {
+      "provider": "openai",
+      "id": "gpt-6.3-astra",
+      "displayName": "gpt-6.3-astra",
+      "effortLevels": ["low", "medium", "high", "xhigh", "max", "ultra"]
     }
   ]
 }

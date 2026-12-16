@@ -111,7 +111,7 @@ check("antigravity primary-model agreement", () => {
     grab("scripts/dispatch/catalog.js",
       /id:\s*"antigravity",[\s\S]*?defaultModel:\s*"([^"]+)"/, "catalog.antigravity.defaultModel"),
     grab("scripts/mc/scaffold-core.js",
-      /antigravity:\s*\{[\s\S]*?default_model:\s*"([^"]+)"/, "scaffold.antigravity.default_model"),
+      /const SHIPPED_PROVIDER_DEFAULTS = Object\.freeze\(\{[\s\S]*?antigravity:\s*Object\.freeze\(\{\s*default_model:\s*"([^"]+)"/, "scaffold.SHIPPED_PROVIDER_DEFAULTS.antigravity.default_model"),
     grab(".claude/agents/engineering/security/reviewer.md",
       /provider_model:\s*(\S+)/, "security-reviewer.provider_model"),
   ];
@@ -127,6 +127,43 @@ check("antigravity primary-model agreement", () => {
     throw new Error(`antigravity primary model DRIFT across dispatch points: ${detail}`);
   }
   ok(`antigravity primary model agrees everywhere: ${distinct[0]}`);
+});
+
+check("openai default-model agreement", () => {
+  const grab = (file, re, label) => {
+    const m = read(file).match(re);
+    if (!m) throw new Error(`could not read the openai model from ${label}`);
+    return { label, model: m[1] };
+  };
+  const points = [
+    grab("scripts/hooks/lib/providers.js",
+      /const OPENAI_DEFAULT = process\.env\.OPENAI_FLAGSHIP_MODEL \|\| "([^"]+)"/, "providers.OPENAI_DEFAULT"),
+    grab("scripts/dispatch/catalog.js",
+      /id:\s*"openai",[\s\S]*?defaultModel:\s*"([^"]+)"/, "catalog.openai.defaultModel"),
+    grab("scripts/mc/scaffold-core.js",
+      /const SHIPPED_PROVIDER_DEFAULTS = Object\.freeze\(\{[\s\S]*?openai:\s*Object\.freeze\(\{\s*default_model:\s*"([^"]+)"/, "scaffold.SHIPPED_PROVIDER_DEFAULTS.openai.default_model"),
+    grab("scripts/delta-canonical-dispatch-smoke.js",
+      /process\.env\.OPENAI_FLAGSHIP_MODEL \|\| "([^"]+)"/, "delta-canonical-dispatch-smoke.OPENAI_FLAGSHIP_MODEL"),
+    grab("scripts/delta-final-gauntlet.js",
+      /env\.OPENAI_FLAGSHIP_MODEL = "([^"]+)"/, "delta-final-gauntlet.OPENAI_FLAGSHIP_MODEL"),
+  ];
+  const manifest = JSON.parse(read(".claude/manifest.json"));
+  points.push({ label: "manifest.openai.default_model", model: manifest.providers.openai.default_model });
+  const reg = JSON.parse(read(".claude/agents/_org/role-registry.json"));
+  const sec = (reg.roles || reg)["security-reviewer"];
+  if (!sec || !sec.second_pass || sec.second_pass.provider !== "openai")
+    throw new Error("role registry: security-reviewer has no openai second_pass");
+  points.push({ label: "registry.security-reviewer.second_pass", model: sec.second_pass.model });
+  const pol = reg.model_policy && reg.model_policy.security_2nd_pass;
+  if (!pol || pol.provider !== "openai") throw new Error("role registry: model_policy.security_2nd_pass is not openai");
+  points.push({ label: "registry.model_policy.security_2nd_pass", model: pol.model });
+
+  const distinct = [...new Set(points.map((p) => p.model))];
+  if (distinct.length !== 1) {
+    const detail = points.map((p) => `${p.label}=${p.model}`).join(", ");
+    throw new Error(`openai default model DRIFT (it must equal the security panel's GPT pass model): ${detail}`);
+  }
+  ok(`openai default model agrees everywhere, security GPT pass included: ${distinct[0]}`);
 });
 
 console.log("");

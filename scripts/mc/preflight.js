@@ -79,10 +79,7 @@ const GATES = [
 
 function runGate(gate, opts, targetRoot, sourceTreeRoot) {
   const start = Date.now();
-  const candidates = [
-    path.join(sourceTreeRoot || targetRoot, gate.script),
-    path.join(targetRoot, gate.script),
-  ];
+  const candidates = [path.join(sourceTreeRoot || targetRoot, gate.script)];
   let scriptAbs = null;
   for (const c of candidates) {
     if (fs.existsSync(c)) {
@@ -94,7 +91,7 @@ function runGate(gate, opts, targetRoot, sourceTreeRoot) {
     return {
       name: gate.name,
       status: "degraded",
-      reason: `gate script not found: ${gate.script}`,
+      reason: `not run: ${gate.script} is not part of this version`,
       remediation: null,
       durationMs: Date.now() - start,
       evidence: { searched: candidates },

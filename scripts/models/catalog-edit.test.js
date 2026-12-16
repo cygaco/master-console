@@ -178,6 +178,9 @@ test("retiring a data row removes only that row (first, middle and last)", () =>
   const block = (id, display) => `    {\n      "provider": "antigravity",\n      "id": "${id}",\n      "displayName": "${display}"\n    },\n`;
   for (const [id, display] of [["gemini-4-neon-high", "Gemini 4 Neon (High)"], ["gemini-4-carbon-high", "Gemini 4 Carbon (High)"]]) {
     fixture();
+    const moved = String(SHIPPED_CATALOG).replace('defaultModel: "gemini-4-neon-high"', 'defaultModel: "gemini-4-argon-high"');
+    ok(moved !== String(SHIPPED_CATALOG), "the catalog's Google default line was found");
+    fs.writeFileSync(A(CATALOG), moved);
     const r = run({ action: "retire", provider: "antigravity", id, apply: true });
     ok(r.ok, r.lines.join("|"));
     eq(rowsText(), once(SHIPPED_ROWS, block(id, display), ""), id);
@@ -245,7 +248,7 @@ test("retire also refuses on an alias, on the provider default and on an unreada
   w(PINS[6], "---\nmodel: sonnet\n---\n");
   const alias = cli(["retire", "claude", "claude-sonnet-5-5", "--apply"]);
   ok(alias.code === 1 && alias.text.includes("frontmatter model"), alias.text);
-  const dflt = cli(["retire", "openai", "gpt-6.1-sol", "--apply"]);
+  const dflt = cli(["retire", "openai", "gpt-6.2-sol", "--apply"]);
   ok(dflt.code === 1 && /provider default/.test(dflt.text) && /catalog default openai/.test(dflt.text), dflt.text);
   w(PINS[1], "{ not json");
   const broken = cli(["retire", "openai", "gpt-6-luna", "--apply"]);
@@ -277,7 +280,7 @@ test("default moves the lab's default and a later move rewrites only that value"
 });
 
 test("default refuses an unknown id, an alias and the current default", () => {
-  for (const [provider, id] of [["openai", "gpt-9-none"], ["claude", "opus"], ["openai", "gpt-6.1-sol"], ["openai", "claude-opus-5-5"]]) {
+  for (const [provider, id] of [["openai", "gpt-9-none"], ["claude", "opus"], ["openai", "gpt-6.2-sol"], ["openai", "claude-opus-5-5"]]) {
     const r = cli(["default", provider, id, "--apply"]);
     eq(r.code, 1, `${id}: ${r.text}`);
   }

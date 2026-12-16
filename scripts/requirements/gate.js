@@ -1,14 +1,14 @@
 
 const fs = require("fs");
 const path = require("path");
-const { execSync } = require("child_process");
+const { execTool } = require("../hooks/lib/tool-path");
 const { GRAPH_FILE, SPECS_ROOT, listFeatureDirs } = require("./config");
 const { loadGraph } = require("./graph-load");
 const { listOpen, listByClass } = require("./apply-rco");
 
 function gitStagedFiles() {
   try {
-    return execSync("git diff --cached --name-only", { encoding: "utf8" })
+    return execTool("git", ["diff", "--cached", "--name-only"], { encoding: "utf8" })
       .split("\n")
       .filter(Boolean);
   } catch {

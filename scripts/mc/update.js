@@ -1731,6 +1731,20 @@ async function runUpdate(opts, pending) {
     }
   }
 
+  {
+    const gate = require("./lib/install-preexisting");
+    const linked = gate.linkedParents(targetRoot, gate.gateRels(sourceRoot, capsule.manifest));
+    if (linked.length > 0) {
+      const { safeValue } = require("./provider-defaults");
+      const more = linked.length > 1 ? ` (and ${linked.length - 1} more such folder(s))` : "";
+      return {
+        ok: false,
+        mode: dryRun ? "dry-run" : "apply",
+        error: `UPDATE STOPPED: ${safeValue(linked[0].rel)} ${linked[0].why}${more}, on the way to where Master Console installs or keeps its files, so nothing was changed.`,
+      };
+    }
+  }
+
   if (!dryRun) {
     const files = opts.sourceRoot ? `, files from ${path.resolve(opts.sourceRoot)}` : "";
     process.stderr.write(`[update] applying release ${target} from ${sourceRoot}${files}\n`);
@@ -1793,6 +1807,11 @@ async function runUpdate(opts, pending) {
         C: byClass.C.slice(0, 5).map(asRow),
       },
     };
+    try {
+      result.providerDefaults = require("./provider-defaults").applyProviderDefaults(targetRoot, false).report;
+    } catch (err) {
+      result.providerDefaults = [`not moved: ${require("./provider-defaults").safeValue(err.message)}`];
+    }
     const done = new Set((installed && installed.migrationsApplied) || []);
     if (!opts.refreshEntryFiles) {
       const stepPlan = require("./update-entry-docs").fileStepWritten({ decisions });
@@ -2230,10 +2249,16 @@ async function runUpdate(opts, pending) {
     );
   }
 
+  let providerDefaults = [];
   try {
     const sc = require("./scaffold-core");
     if (sc && typeof sc.writeProductManifest === "function") {
       sc.writeProductManifest({ target: targetRoot, mcVersion: target, log: scaffoldLog });
+      try {
+        providerDefaults = require("./provider-defaults").applyProviderDefaults(targetRoot, true).report;
+      } catch (err) {
+        providerDefaults = [`not moved: ${require("./provider-defaults").safeValue(err.message)}`];
+      }
       if (!opts.noTransaction) {
         const manifestFile = path.join(targetRoot, ".claude", "manifest.json");
         const manifestOutside = transactionModule.outsideRoot(targetRoot, manifestFile);
@@ -2539,6 +2564,7 @@ async function runUpdate(opts, pending) {
     generators: generatorsResult,
     newDirs: newDirsResult,
     migrations: migrationsResult,
+    providerDefaults,
     gitIndex: {
       untracked: beforePreflight.untracked,
       ignoreLines: beforePreflight.ignoreLines,
@@ -3046,6 +3072,10 @@ if (require.main === module) {
         for (const line of describeEntryDocs(r.entryDocs, { future: r.mode !== "apply", fileStepWrote: step.written, fileStepMerged: step.merged })) console.log(`  ${line}`);
       }
       const isApply = r.mode === "apply" && r.apply;
+      if (Array.isArray(r.providerDefaults) && r.providerDefaults.length) {
+        console.log("Provider defaults:");
+        for (const line of r.providerDefaults) console.log(`  ${line}`);
+      }
       const ac = isApply ? r.apply.counts : null;
       if (isApply) {
         console.log("");

@@ -232,21 +232,101 @@ function listBackups() {
   return [...all.filter((e) => !e.movedFrom), ...movedIn];
 }
 
+function rowRefusal(rel) {
+  if (typeof rel !== "string" || !rel) return "is not a path";
+  if (path.isAbsolute(rel) || path.win32.isAbsolute(rel) || /^([A-Za-z]:|[\\/])/.test(rel)) return "is an absolute path";
+  if (rel.split(/[\\/]+/).includes("..")) return 'has a ".." part';
+  return null;
+}
+
+function refusedLine(row) {
+  return `not restored: ${String(row.rel).replace(/[\x00-\x1f\x7f-\x9f]/g, "?")} (${row.why})`;
+}
+
+function createdIn(entry) {
+  try {
+    const d = JSON.parse(entry.diffSummary);
+    return Array.isArray(d.created) ? d.created : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function entryRefusals(entry, root = PROJECT_ROOT) {
+  const { safeDestination } = require("../scaffold/app");
+  const changed = Array.isArray(entry.changedFiles) ? entry.changedFiles : [entry.changedFiles];
+  const refused = [];
+  for (const rel of [...changed, ...createdIn(entry)]) {
+    let why = rowRefusal(rel);
+    if (!why) {
+      const dest = safeDestination(root, rel.split(/[\\/]+/).filter((p) => p && p !== ".").join("/"));
+      if (!dest.ok) why = dest.why;
+    }
+    if (why) refused.push({ rel, why });
+  }
+  return refused;
+}
+
+function stopLine([first, ...rest]) {
+  const more = rest.length ? `, and ${rest.length} more row${rest.length === 1 ? "" : "s"}` : "";
+  const rel = String(first.rel).replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+  return `nothing was undone: the backup entry names ${rel} (${first.why})${more}`;
+}
+
 function restoreBackup(id) {
   const entry = listBackups().find((b) => b.id === id);
   if (!entry) throw new Error(`Backup not found: ${id}`);
+  const { safeDestination, ensureDirs } = require("../scaffold/app");
   const src = path.join(BACKUP_DIR, id);
   const restored = [];
+  const refused = [];
   for (const rel of entry.changedFiles) {
+    const refuse = (why) => refused.push({ rel, why });
+    const bad = rowRefusal(rel);
+    if (bad) {
+      refuse(bad);
+      continue;
+    }
     const srcFile = path.join(src, rel);
-    const dstFile = path.join(PROJECT_ROOT, rel);
     try {
-      copyFile(srcFile, dstFile);
+      fs.statSync(srcFile);
+    } catch (e) {
+      if (e.code !== "ENOENT" && e.code !== "ENOTDIR") refuse(`its backup copy cannot be read (${e.code || "error"})`);
+      continue;
+    }
+    const parts = rel.split(/[\\/]+/).filter((p) => p && p !== ".");
+    const dest = safeDestination(PROJECT_ROOT, parts.join("/"));
+    if (!dest.ok) {
+      refuse(dest.why);
+      continue;
+    }
+    try {
+      const folders = parts.slice(0, -1).join("/");
+      const blocked = folders ? ensureDirs(PROJECT_ROOT, folders) : null;
+      if (blocked) {
+        refuse(`a folder on the way to it ${blocked.why}`);
+        continue;
+      }
+      fs.copyFileSync(srcFile, dest.abs);
       restored.push(rel);
-    } catch {
+    } catch (e) {
+      refuse(`could not be written (${e.code || "error"})`);
     }
   }
-  return { restored };
+  return { restored, refused };
+}
+
+function notPrunable(id) {
+  if (typeof id !== "string" || !id || /[\\/:]/.test(id) || /[. ]$/.test(id)) return "its id is not a plain folder name";
+  let st;
+  try {
+    st = lstat(path.join(BACKUP_DIR, id));
+  } catch (e) {
+    return `it cannot be checked (${e.code || "error"})`;
+  }
+  if (!st) return "";
+  if (st.isSymbolicLink()) return "it is a link";
+  return st.isDirectory() ? null : "it is not a folder";
 }
 
 function pruneRing() {
@@ -255,9 +335,11 @@ function pruneRing() {
   if (own.length <= RING_SIZE) return;
   const toPrune = own.slice(0, own.length - RING_SIZE);
   for (const e of toPrune) {
-    const dir = path.join(BACKUP_DIR, e.id);
+    const why = notPrunable(e.id);
+    if (why) console.error(`not pruned: ${String(e.id).replace(/[\x00-\x1f\x7f-\x9f]/g, "?")} (${why})`);
+    if (why !== null) continue;
     try {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(path.join(BACKUP_DIR, e.id), { recursive: true, force: true });
     } catch {
     }
   }
@@ -266,4 +348,14 @@ function pruneRing() {
   fs.writeFileSync(INDEX_FILE, body, "utf8");
 }
 
-module.exports = { createBackup, listBackups, restoreBackup, moveOldBackups, BACKUP_DIR };
+module.exports = {
+  createBackup,
+  listBackups,
+  restoreBackup,
+  refusedLine,
+  createdIn,
+  entryRefusals,
+  stopLine,
+  moveOldBackups,
+  BACKUP_DIR,
+};

@@ -3,9 +3,9 @@
 
 const fs = require("fs");
 const path = require("path");
-const { spawnSync } = require("child_process");
 const { readCanonicalStack } = require("../canon/tech-stack");
 const { renderFoundersChecklist } = require("./founders-checklist");
+const cHash = require("../mc/lib/content-hash");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
@@ -58,40 +58,186 @@ function renderTemplate(content, ctx) {
     .replace(/\{\{FOUNDERS_CHECKLIST\}\}/g, ctx.foundersChecklist);
 }
 
-function materialize(srcDir, destDir, ctx, created, skipped) {
-  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
-  for (const entry of entries) {
-    const srcPath = path.join(srcDir, entry.name);
-    const destName = entry.name.endsWith(".tmpl")
-      ? entry.name.slice(0, -5)
-      : entry.name;
-    const destPath = path.join(destDir, destName);
-    if (entry.isDirectory()) {
-      fs.mkdirSync(destPath, { recursive: true });
-      materialize(srcPath, destPath, ctx, created, skipped);
-    } else {
-      const rel = path.relative(destDir, destPath);
-      if (fs.existsSync(destPath)) {
-        skipped.push(rel);
-        continue;
-      }
-      let content = fs.readFileSync(srcPath, "utf8");
-      content = renderTemplate(content, ctx);
-      fs.mkdirSync(path.dirname(destPath), { recursive: true });
-      fs.writeFileSync(destPath, content, "utf8");
-      created.push(rel);
-    }
+function isInside(parent, child) {
+  const rel = path.relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function lstatOrNull(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch (e) {
+    if (e.code === "ENOENT" || e.code === "ENOTDIR") return null;
+    throw e;
   }
 }
 
-function ensureGitignore(repoRoot) {
-  const gi = path.join(repoRoot, ".gitignore");
+function safeDestination(root, rel, opts) {
+  const isDir = !!(opts && opts.dir);
+  try {
+    const parts = String(rel).split(/[\\/]+/).filter(Boolean);
+    if (parts.length === 0 || parts.includes("..")) return { ok: false, why: "not a path inside the project" };
+    const rootReal = fs.realpathSync.native(root);
+    let cur = root;
+    for (let i = 0; i < parts.length; i++) {
+      cur = path.join(cur, parts[i]);
+      const st = lstatOrNull(cur);
+      if (!st) break;
+      if (st.isSymbolicLink()) return { ok: false, why: "is a link" };
+      const last = i === parts.length - 1;
+      if (!last && !st.isDirectory()) return { ok: false, why: "a folder above it is not a folder" };
+      if (last) {
+        if (isDir && !st.isDirectory()) return { ok: false, why: "is not a folder" };
+        if (!isDir && st.isDirectory()) return { ok: false, why: "is a folder" };
+        if (!isDir && st.nlink > 1) return { ok: false, why: "has more than one link" };
+      }
+    }
+    let parent = path.dirname(path.join(root, ...parts));
+    while (!lstatOrNull(parent) && parent !== path.dirname(parent)) parent = path.dirname(parent);
+    if (!isInside(rootReal, fs.realpathSync.native(parent))) return { ok: false, why: "is outside the project" };
+    return { ok: true, abs: path.join(root, ...parts) };
+  } catch (e) {
+    return { ok: false, why: `cannot be checked (${e.code || "error"})` };
+  }
+}
+
+function ensureDirs(root, relDir) {
+  const parts = String(relDir).split(/[\\/]+/).filter(Boolean);
+  let acc = "";
+  for (const part of parts) {
+    acc = acc ? path.join(acc, part) : part;
+    const v = safeDestination(root, acc, { dir: true });
+    if (!v.ok) return { rel: acc, why: v.why };
+    if (!lstatOrNull(v.abs)) fs.mkdirSync(v.abs);
+  }
+  return null;
+}
+
+function loadShippedTemplates(recordRoot, srcDir, opts) {
+  const fail = (error) => ({ ok: false, error });
+  const prefixRel = path.relative(recordRoot, srcDir).split(path.sep).join("/");
+  if (!prefixRel || prefixRel.startsWith("..") || path.isAbsolute(prefixRel)) {
+    return fail("the templates are not inside the project that holds the install record: nothing was written");
+  }
+  const claudeDir = path.join(recordRoot, ".claude");
+  const recFile = path.join(claudeDir, "framework-installed.json");
+  let record;
+  try {
+    for (const p of [claudeDir, recFile]) {
+      if (fs.lstatSync(p).isSymbolicLink()) return fail("the install record cannot be used (a link): nothing was written");
+    }
+    if (!fs.lstatSync(recFile).isFile()) return fail("the install record cannot be used (not a file): nothing was written");
+    record = JSON.parse(fs.readFileSync(recFile, "utf8"));
+  } catch {
+    return fail("no readable install record (.claude/framework-installed.json): which template files are shipped cannot be told, so nothing was written");
+  }
+  const rows = (Array.isArray(record && record.assets) ? record.assets : []).filter(
+    (a) => a && typeof a.dest === "string" && typeof a.installedHash === "string" && a.dest.startsWith(prefixRel + "/"),
+  );
+  if (rows.length === 0) {
+    return fail("the install record lists no template files for this folder: nothing was written");
+  }
+  const files = [];
+  for (const row of rows) {
+    const relInSrc = row.dest.slice(prefixRel.length + 1);
+    if (!relInSrc || relInSrc.split("/").includes("..")) return fail(`the install record names a bad template path: nothing was written`);
+    const abs = path.join(recordRoot, ...row.dest.split("/"));
+    const folder = safeDestination(recordRoot, row.dest.split("/").slice(0, -1).join("/"), { dir: true });
+    if (!folder.ok) return fail(`template ${relInSrc} cannot be used (a folder on the way to it ${folder.why}): nothing was written`);
+    let buf;
+    try {
+      const st = fs.lstatSync(abs);
+      if (!st.isFile()) return fail(`template ${relInSrc} is not a plain file: nothing was written`);
+      buf = fs.readFileSync(abs);
+    } catch {
+      return fail(`template ${relInSrc} is listed but cannot be read: nothing was written`);
+    }
+    const have = cHash.contentHash(buf, { text: cHash.isTextAsset(row.dest) });
+    if (!cHash.hashMatches(have, row.installedHash)) {
+      return fail(`template ${relInSrc} is not the shipped copy (its bytes changed): nothing was written`);
+    }
+    files.push({ relInSrc, buf });
+  }
+  files.sort((x, y) => (x.relInSrc < y.relInSrc ? -1 : 1));
+  if (opts && opts.closed) {
+    const why = unlistedEntry(srcDir, new Set(files.map((f) => f.relInSrc)));
+    if (why) return fail(`${why}: nothing was written`);
+  }
+  return { ok: true, files };
+}
+
+function unlistedEntry(srcDir, listed) {
+  const pending = [""];
+  while (pending.length) {
+    const dir = pending.pop();
+    let names;
+    try {
+      names = fs.readdirSync(path.join(srcDir, ...dir.split("/").filter(Boolean))).sort();
+    } catch (e) {
+      return `the template folder cannot be read (${e.code || "error"})`;
+    }
+    for (const name of names) {
+      const rel = dir ? `${dir}/${name}` : name;
+      const shown = rel.replace(/[\x00-\x1f\x7f]/g, "?");
+      let st;
+      try {
+        st = fs.lstatSync(path.join(srcDir, ...rel.split("/")));
+      } catch (e) {
+        return `${shown} in the template folder cannot be checked (${e.code || "error"})`;
+      }
+      if (st.isSymbolicLink()) return `${shown} in the template folder is a link`;
+      if (st.isDirectory()) pending.push(rel);
+      else if (!listed.has(rel)) return `${shown} in the template folder is not a shipped template file`;
+    }
+  }
+  return null;
+}
+
+function materialize(files, destRoot, ctx, created, skipped, refused) {
+  if (!Array.isArray(refused)) throw new TypeError("materialize: the refused list is required");
+  for (const f of files) {
+    const relParts = f.relInSrc.split("/");
+    const last = relParts.length - 1;
+    if (relParts[last].endsWith(".tmpl")) relParts[last] = relParts[last].slice(0, -5);
+    const rel = relParts.join("/");
+    const dirRel = relParts.slice(0, last).join("/");
+    const v = safeDestination(destRoot, rel);
+    if (!v.ok) {
+      refused.push({ rel, why: v.why });
+      continue;
+    }
+    if (lstatOrNull(v.abs)) {
+      skipped.push(rel);
+      continue;
+    }
+    if (dirRel) {
+      const bad = ensureDirs(destRoot, dirRel);
+      if (bad) {
+        refused.push({ rel: bad.rel.split(path.sep).join("/"), why: bad.why });
+        continue;
+      }
+    }
+    fs.writeFileSync(v.abs, renderTemplate(f.buf.toString("utf8"), ctx), { encoding: "utf8", flag: "wx" });
+    created.push(rel);
+  }
+}
+
+function ensureGitignore(repoRoot, refused) {
+  const v = safeDestination(repoRoot, ".gitignore");
+  if (!v.ok) {
+    if (Array.isArray(refused)) refused.push({ rel: ".gitignore", why: v.why });
+    return false;
+  }
+  const gi = v.abs;
   const marker = "MC app-scaffold (managed)";
   let body = "";
   try {
-    body = fs.existsSync(gi) ? fs.readFileSync(gi, "utf8") : "";
-  } catch {
-    body = "";
+    body = lstatOrNull(gi) ? fs.readFileSync(gi, "utf8") : "";
+  } catch (e) {
+    if (e.code !== "ENOENT" && e.code !== "ENOTDIR") {
+      if (Array.isArray(refused)) refused.push({ rel: ".gitignore", why: "cannot be read" });
+      return false;
+    }
   }
   if (body.includes(marker)) return false;
   const sep = body && !body.endsWith("\n") ? "\n" : "";
@@ -100,14 +246,8 @@ function ensureGitignore(repoRoot) {
 }
 
 function defaultRunCmd(cmd, args, cwd) {
-  const win = process.platform === "win32";
-  const r = spawnSync(cmd, args, {
-    cwd,
-    encoding: "utf8",
-    stdio: "inherit",
-    timeout: 600_000,
-    shell: win,
-  });
+  const { spawnTool } = require("../hooks/lib/tool-path");
+  const r = spawnTool(cmd, args, { cwd, encoding: "utf8", stdio: "inherit", timeout: 600_000, shims: true });
   return { code: r.status == null ? 1 : r.status, error: r.error ? r.error.message : null };
 }
 
@@ -134,14 +274,19 @@ function scaffoldApp(opts) {
 
   const created = [];
   const skipped = [];
+  const refused = [];
   if (!alreadyPresent) {
-    materialize(srcDir, repoRoot, templateContext(repoRoot, slug), created, skipped);
+    const recordRoot = o.recordRoot || REPO_ROOT;
+    const shipped = loadShippedTemplates(recordRoot, srcDir);
+    if (!shipped.ok) return { ok: false, error: shipped.error, refused, created, skipped };
+    materialize(shipped.files, repoRoot, templateContext(repoRoot, slug), created, skipped, refused);
     log(`scaffold: ${created.length} file(s) created, ${skipped.length} preserved`);
   } else {
     log("scaffold: package.json present — already scaffolded (use --force to re-materialize)");
   }
 
-  const gitignoreUpdated = ensureGitignore(repoRoot);
+  const gitignoreUpdated = ensureGitignore(repoRoot, refused);
+  if (refused.length) log(`scaffold: ${refused.length} destination(s) refused (a link, a hard link, outside the project or unreadable)`);
 
   let installed = false;
   let installCode;
@@ -153,8 +298,13 @@ function scaffoldApp(opts) {
     if (!installed) log(`scaffold: npm install exited ${r.code}${r.error ? ` (${r.error})` : ""}`);
   }
 
+  const refusedNote = refused.length
+    ? `${refused.length} destination(s) refused (a link, a hard link, outside the project or unreadable): ${refused.slice(0, 5).map((r) => r.rel).join(", ")}`
+    : undefined;
   return {
-    ok: true,
+    ok: refused.length === 0,
+    ...(refusedNote ? { error: refusedNote } : {}),
+    refused,
     repoRoot,
     slug,
     alreadyPresent,
@@ -202,4 +352,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { scaffoldApp, ensureGitignore, defaultSlug, templatesDir, GITIGNORE_BLOCK };
+module.exports = { scaffoldApp, ensureGitignore, safeDestination, ensureDirs, loadShippedTemplates, materialize, defaultSlug, templatesDir, GITIGNORE_BLOCK };

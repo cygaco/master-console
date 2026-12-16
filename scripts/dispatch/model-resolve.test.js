@@ -63,8 +63,8 @@ test("every preset x every registry role x 4 sign-in combos x both channels reso
 test("in-process never returns a non-Claude model, even for a role whose chain starts on another lab", () => {
   const o = shippedOpts();
   const r = MR.resolveRole("beta", { ...o, channel: "in-process" });
-  assert.deepEqual([r.provider, r.model, r.effort, r.alias, r.index], ["claude", "claude-opus-5-5", "high", "opus", 2]);
-  assert.deepEqual(r.skipped.map((s) => [s.index, s.provider, s.reason]), [[0, "openai", "not-claude"], [1, "antigravity", "not-claude"]]);
+  assert.deepEqual([r.provider, r.model, r.effort, r.alias, r.index], ["claude", "claude-opus-5-5", "high", "opus", 3]);
+  assert.deepEqual(r.skipped.map((s) => [s.index, s.provider, s.reason]), [[0, "openai", "not-claude"], [1, "openai", "not-claude"], [2, "antigravity", "not-claude"]]);
   assert.equal(r.signin_state, "not-used");
   const view = { activeId: "x", chains: { "odd-role": [{ provider: "openai", model: "gpt-6.1-sol", effort: "high" }] }, from: { "odd-role": "x" } };
   const odd = MR.resolveRole("odd-role", { ...o, chainsView: view, channel: "in-process" });
@@ -117,11 +117,11 @@ test("an overlay ending on a non-Claude entry, or on Fable, is refused before an
 test("cli walk: codex signed out routes a GPT-first role to agy, then to Claude; each skip names its reason", () => {
   const o = shippedOpts();
   const a = MR.resolveRole("beta", { ...o, channel: "cli", signin: known(true, false, true) });
-  assert.deepEqual([a.provider, a.model, a.index, a.signin_state], ["antigravity", "gemini-4-argon-high", 1, "known"]);
-  assert.deepEqual(a.skipped.map((s) => [s.index, s.provider, s.reason]), [[0, "openai", "not-signed-in"]]);
+  assert.deepEqual([a.provider, a.model, a.index, a.signin_state], ["antigravity", "gemini-4-carbon-high", 2, "known"]);
+  assert.deepEqual(a.skipped.map((s) => [s.index, s.provider, s.reason]), [[0, "openai", "not-signed-in"], [1, "openai", "not-signed-in"]]);
   const b = MR.resolveRole("beta", { ...o, channel: "cli", signin: CLAUDE_ONLY });
-  assert.deepEqual([b.provider, b.model, b.effort, b.index], ["claude", "claude-opus-5-5", "high", 2]);
-  assert.equal(b.skipped.length, 2);
+  assert.deepEqual([b.provider, b.model, b.effort, b.index], ["claude", "claude-opus-5-5", "high", 3]);
+  assert.equal(b.skipped.length, 3);
 });
 
 test("cli walk: agy is skipped for a prompt over 32,000 characters and for a call that needs workspace tools", () => {
@@ -140,7 +140,7 @@ test("cli walk: agy is skipped for a prompt over 32,000 characters and for a cal
 
 test("cli walk: every entry skipped -> the chain's last (Claude) entry, marked chain-exhausted", () => {
   const r = MR.resolveRole("beta", { ...shippedOpts(), channel: "cli", signin: known(false, false, false) });
-  assert.deepEqual([r.provider, r.model, r.source, r.skipped.length], ["claude", "claude-opus-5-5", "chain-exhausted", 3]);
+  assert.deepEqual([r.provider, r.model, r.source, r.skipped.length], ["claude", "claude-opus-5-5", "chain-exhausted", 4]);
 });
 
 test("diversity: the fail-closed security lane reports single-family on Claude and multi-family otherwise", () => {
@@ -159,7 +159,7 @@ const goodRecord = (over) => ({
   providers: {
     claude: { signedIn: true, method: "claude.ai", exit: 0 },
     openai: { signedIn: false, method: "codex login status", exit: 1 },
-    antigravity: { signedIn: true, method: "agy models", exit: 0, served: ["gemini-4-argon-high", "gemini-3.8-flash"] },
+    antigravity: { signedIn: true, method: "agy models", exit: 0, served: ["gemini-4-carbon-high", "gemini-3.8-flash"] },
   },
   ...(over || {}),
 });
@@ -174,10 +174,10 @@ test("sign-in unknown (missing/expired record) + a CLI that is not installed -> 
   const noCodex = (p) => p !== "openai";
   const r = betaWith(cacheFile(undefined), noCodex);
   assert.equal(r.signin_state, "unknown");
-  assert.deepEqual([r.provider, r.index], ["antigravity", 1]);
-  assert.deepEqual(r.skipped.map((s) => [s.provider, s.reason]), [["openai", "not-installed"]]);
+  assert.deepEqual([r.provider, r.index], ["antigravity", 2]);
+  assert.deepEqual(r.skipped.map((s) => [s.provider, s.reason]), [["openai", "not-installed"], ["openai", "not-installed"]]);
   const none = betaWith(cacheFile(undefined), (p) => p === "claude");
-  assert.deepEqual([none.provider, none.index], ["claude", 2], "a Claude-only machine reaches Claude even with no sign-in record");
+  assert.deepEqual([none.provider, none.index], ["claude", 3], "a Claude-only machine reaches Claude even with no sign-in record");
   const all = betaWith(cacheFile(undefined), () => true);
   assert.deepEqual([all.provider, all.index, all.skipped.length], ["openai", 0, 0], "installed + unknown keeps the pin");
 });
@@ -208,8 +208,8 @@ test("sign-in GREEN control: a valid stamped record with codex signed out routes
   assert.equal(st.state, "known");
   assert.deepEqual(Object.keys(st.providers.openai), ["signedIn"], "only the boolean is kept");
   const r = betaWith(cacheFile(goodRecord()));
-  assert.deepEqual([r.provider, r.index, r.signin_state], ["antigravity", 1, "known"]);
-  assert.deepEqual(r.skipped.map((s) => [s.provider, s.reason]), [["openai", "not-signed-in"]]);
+  assert.deepEqual([r.provider, r.index, r.signin_state], ["antigravity", 2, "known"]);
+  assert.deepEqual(r.skipped.map((s) => [s.provider, s.reason]), [["openai", "not-signed-in"], ["openai", "not-signed-in"]]);
 });
 
 test("sign-in UNKNOWN per tool (signedIn null: slow, refused or unreadable check) keeps the pin; only a definite false skips", () => {
@@ -219,7 +219,7 @@ test("sign-in UNKNOWN per tool (signedIn null: slow, refused or unreadable check
   assert.equal(st.state, "known");
   assert.equal(st.providers.openai.signedIn, null);
   const r = betaWith(cacheFile(rec));
-  assert.deepEqual([r.provider, r.model, r.index, r.skipped.length], ["openai", "gpt-6.2-sol", 0, 0], "an unknown answer never moves beta off its pin");
+  assert.deepEqual([r.provider, r.model, r.index, r.skipped.length], ["openai", "gpt-6.3-astra", 0, 0], "an unknown answer never moves beta off its pin");
 });
 
 test("sign-in falsifiers: missing, truncated, forged (no writer stamp), foreign writer, bad schema, stale, future, non-boolean -> pin kept", () => {
@@ -239,7 +239,7 @@ test("sign-in falsifiers: missing, truncated, forged (no writer stamp), foreign 
     assert.equal(st.state, "unknown", name);
     assert.ok(st.reason, name);
     const r = betaWith(file);
-    assert.deepEqual([r.provider, r.model, r.index, r.signin_state, r.skipped.length], ["openai", "gpt-6.2-sol", 0, "unknown", 0], name);
+    assert.deepEqual([r.provider, r.model, r.index, r.signin_state, r.skipped.length], ["openai", "gpt-6.3-astra", 0, "unknown", 0], name);
   }
 });
 
@@ -350,9 +350,9 @@ test("spec sync CLI: --check exits 1 and lists the drifted spec; the shipped tre
   assert.match(r.stdout, /DRIFT \.claude\/agents\/zz-gem\.md: model should be claude-opus-5-5/);
 });
 
-test("the shipped tree: effective-pin still reports beta as openai/gpt-6.2-sol after the sync", () => {
+test("the shipped tree: effective-pin still reports beta as openai/gpt-6.3-astra after the sync", () => {
   const pin = require("./effective-pin").effectivePin("beta");
-  assert.deepEqual([pin.provider, pin.model, pin.effort], ["openai", "gpt-6.2-sol", "high"]);
+  assert.deepEqual([pin.provider, pin.model, pin.effort], ["openai", "gpt-6.3-astra", "high"]);
 });
 
 test("save.js: a non-Claude save writes the in-process answer into model/effort (never 'inherit')", () => {

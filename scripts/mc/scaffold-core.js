@@ -52,6 +52,10 @@ function pathsGeneratorRefusals(root, buildScript) {
   return PATHS_GENERATOR_OUTPUTS.map((rel) => outsideRoot(root, path.join(base, rel))).filter(Boolean);
 }
 
+function pathsOutputRefusals(root) {
+  return PATHS_GENERATOR_OUTPUTS.map((rel) => outsideRoot(root, path.join(root, rel))).filter(Boolean);
+}
+
 const SKELETON_DIRS = [
   "_requirements/_audits", "_requirements/_index", "_requirements/_shared",
   "_requirements/_standards", "_requirements/00-canonical",
@@ -77,14 +81,14 @@ function scaffoldProduct({ target, mcRoot, log }) {
   const _regEntries = _registry ? _registry.paths || _registry : null;
   const pathsRefused = refusedLink(TARGET, pathsFile, log);
   if (_regEntries) {
-    const buildScript = path.join(TARGET, "scripts", "paths", "build.js");
+    const buildScript = path.join(MC, "scripts", "paths", "build.js");
     let built = false;
-    const generatorRefused = !pathsRefused && fs.existsSync(buildScript) ? pathsGeneratorRefusals(TARGET, buildScript) : [];
+    const generatorRefused = !pathsRefused && fs.existsSync(buildScript) ? pathsOutputRefusals(TARGET) : [];
     for (const s of generatorRefused) {
       log("warn", `${s} — the paths generator was not run, so nothing is written through the link`);
     }
     if (!pathsRefused && generatorRefused.length === 0 && fs.existsSync(buildScript)) {
-      const r = spawnSync(process.execPath, [buildScript], { cwd: TARGET, encoding: "utf8" });
+      const r = spawnSync(process.execPath, [buildScript, "--root", TARGET], { cwd: TARGET, encoding: "utf8" });
       if (r.status === 0) {
         built = true;
         log("ok", "Generated paths.json via scripts/paths/build.js (canonical generator)");
@@ -178,7 +182,7 @@ function scaffoldProduct({ target, mcRoot, log }) {
   try {
     const rmGen = path.join(MC, "scripts", "mc", "generate-roadmap-scaffold.js");
     if (fs.existsSync(rmGen) && !refusedLink(TARGET, path.join(TARGET, "ROADMAP.md"), log)) {
-      const r = spawnSync("node", [rmGen, TARGET], { encoding: "utf8" });
+      const r = spawnSync(process.execPath, [rmGen, TARGET], { encoding: "utf8" });
       if (r.status === 0) log("ok", "ROADMAP.md scaffold ensured");
       else log("warn", `ROADMAP scaffold skipped: ${(r.stderr || "").trim().slice(0, 80)}`);
     }
@@ -435,6 +439,15 @@ function resolveMcVersion(override) {
   return "0.0.0";
 }
 
+const SHIPPED_PROVIDER_DEFAULTS = Object.freeze({
+  claude: Object.freeze({ default_model: "sonnet" }),
+  openai: Object.freeze({ default_model: "gpt-6.2-sol" }),
+  antigravity: Object.freeze({
+    default_model: "gemini-4-neon-high",
+    syntax: "agy --model {model} --print-timeout 600s -p",
+  }),
+});
+
 function writeProductManifest({ target, interview = {}, stack = "unknown", framework = "unknown", mcVersion, log }) {
   const TARGET = target;
   let installed = 0;
@@ -492,20 +505,20 @@ function writeProductManifest({ target, interview = {}, stack = "unknown", frame
       providers: {
         claude: {
           cli: "claude",
-          default_model: "sonnet",
+          default_model: SHIPPED_PROVIDER_DEFAULTS.claude.default_model,
           invocation: "native",
         },
         openai: {
           cli: "codex",
-          default_model: "gpt-6.1-sol",
+          default_model: SHIPPED_PROVIDER_DEFAULTS.openai.default_model,
           fallback: "claude",
           syntax: "codex exec --sandbox workspace-write -m {model} -",
         },
         antigravity: {
           cli: "agy",
-          default_model: "gemini-4-argon-high",
+          default_model: SHIPPED_PROVIDER_DEFAULTS.antigravity.default_model,
           fallback: "openai",
-          syntax: "agy --model {model} --print-timeout 90s -p",
+          syntax: SHIPPED_PROVIDER_DEFAULTS.antigravity.syntax,
         },
       },
       agentProviders: {},
@@ -1103,10 +1116,12 @@ module.exports = {
   SKELETON_DIRS,
   PATHS_GENERATOR_OUTPUTS,
   pathsGeneratorRefusals,
+  pathsOutputRefusals,
   scaffoldProduct,
   populateMcMirror,
   regenerateMcManifest,
   writeProductManifest,
+  SHIPPED_PROVIDER_DEFAULTS,
   writeAgentStore,
   writeProductSettings,
   ownSettingsNote,
@@ -1137,10 +1152,17 @@ if (require.main === module) {
     process.stderr.write(`target directory does not exist: ${target}\n`);
     process.exit(2);
   }
-  if (!claudeCodeVersionAllowsInstall()) process.exit(1);
   const mcRoot = mcRootArg
     ? path.resolve(mcRootArg)
     : path.resolve(__dirname, "..", "..");
+  {
+    const lines = require("./lib/install-preexisting").gateLines({ target, mcRoot, verbose: argv.includes("--verbose") });
+    if (lines) {
+      for (const l of lines) process.stdout.write(`${l}\n`);
+      process.exit(2);
+    }
+  }
+  if (!claudeCodeVersionAllowsInstall()) process.exit(1);
 
   const TAG = { ok: "[ ok ]", warn: "[warn]", fail: "[fail]", info: "[info]" };
   const log = (status, msg, detail) => {

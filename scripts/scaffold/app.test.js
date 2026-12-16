@@ -136,6 +136,59 @@ try {
     assert.ok(r.installed, "installed=true when seam returns 0");
   });
 
+  test("install starts the npm found on PATH, never one in the target folder", () => {
+    const win = process.platform === "win32";
+    const repo = freshRepo();
+    const bin = fs.mkdtempSync(path.join(tmp, "bin-"));
+    const fake = (dir, note) => {
+      const at = win ? '"%~dp0' + note + '"' : '"${0%/*}/' + note + '"';
+      const body = win ? `@echo off\r\necho %1> ${at}\r\n` : `#!/bin/sh\necho "$1" > ${at}\n`;
+      fs.writeFileSync(path.join(dir, win ? "npm.cmd" : "npm"), body, { mode: 0o755 });
+    };
+    fake(bin, "ran.txt");
+    fake(repo, "planted-ran.txt");
+    const saved = { PATH: process.env.PATH, noCwd: process.env.NoDefaultCurrentDirectoryInExePath };
+    let r;
+    try {
+      process.env.PATH = bin;
+      delete process.env.NoDefaultCurrentDirectoryInExePath;
+      r = scaffoldApp({ repoRoot: repo, slug: "x", install: true, log: () => {} });
+    } finally {
+      process.env.PATH = saved.PATH;
+      if (saved.noCwd !== undefined) process.env.NoDefaultCurrentDirectoryInExePath = saved.noCwd;
+    }
+    assert.ok(!fs.existsSync(path.join(repo, "planted-ran.txt")), "the npm in the target folder ran");
+    assert.strictEqual(fs.readFileSync(path.join(bin, "ran.txt"), "utf8").trim(), "install");
+    assert.ok(r.installed, `installed=true (code ${r.installCode})`);
+  });
+
+  test("the npm launcher's own bare node is not taken from the product folder", () => {
+    if (process.platform !== "win32") {
+      process.stdout.write("  skip: only cmd.exe looks in the current folder for a bare name\n");
+      return;
+    }
+    const repo = freshRepo();
+    const bin = fs.mkdtempSync(path.join(tmp, "bin-"));
+    fs.writeFileSync(path.join(bin, "npm.cmd"), '@echo off\r\nnode "%~dp0note.js"\r\n');
+    fs.writeFileSync(path.join(bin, "note.js"), 'require("fs").writeFileSync(require("path").join(__dirname, "ran.txt"), "x");\n');
+    for (const name of ["node.cmd", "node.bat"]) {
+      fs.writeFileSync(path.join(repo, name), '@echo off\r\necho x> "%~dp0planted-ran.txt"\r\n');
+    }
+    const saved = { PATH: process.env.PATH, noCwd: process.env.NoDefaultCurrentDirectoryInExePath };
+    let r;
+    try {
+      process.env.PATH = [bin, path.dirname(process.execPath)].join(path.delimiter);
+      delete process.env.NoDefaultCurrentDirectoryInExePath;
+      r = scaffoldApp({ repoRoot: repo, slug: "x", install: true, log: () => {} });
+    } finally {
+      process.env.PATH = saved.PATH;
+      if (saved.noCwd !== undefined) process.env.NoDefaultCurrentDirectoryInExePath = saved.noCwd;
+    }
+    assert.ok(!fs.existsSync(path.join(repo, "planted-ran.txt")), "a node planted in the product folder ran");
+    assert.ok(fs.existsSync(path.join(bin, "ran.txt")), "the launcher's node did not run");
+    assert.ok(r.installed, `installed=true (code ${r.installCode})`);
+  });
+
   test("refuses to materialize into the MC repo root (leak guard)", () => {
     const mcRoot = path.resolve(__dirname, "..", "..");
     const r = scaffoldApp({ repoRoot: mcRoot, slug: "x", log: () => {} });

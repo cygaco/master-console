@@ -155,7 +155,7 @@ Removed:
 Backup preserved at: .mc-backup/<timestamp>/
   Safe to delete once you're confident you don't want to reinstall.
 
-If you want to REINSTALL: run the installer again (`node ../master-console/scripts/mc-setup.js .`).
+If you want to REINSTALL: run the installer again (`node ../master-console/scripts/mc-setup.js .`). If it stops and lists files that an earlier Master Console version left here, move them out of the way, then run it again.
 If you want to reinstall in ANOTHER project: your ../master-console/ clone <is still here | has been moved to ../master-console.uninstalled-*>.
 
 Your project is back to its pre-MC state.

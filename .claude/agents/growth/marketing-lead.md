@@ -8,7 +8,7 @@ description: >-
   Inherits the shared manager base + the Director of Growth's domain principles.
 tools: [Read, Grep, Glob]
 provider: openai
-provider_model: gpt-6.2-sol
+provider_model: gpt-6.3-astra
 model: claude-opus-5-5
 provider_reasoning_effort: high
 layer: growth

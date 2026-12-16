@@ -205,19 +205,6 @@ function readYamlMaybe(file) {
   const text = readText(file);
   if (text === null) return null;
   try {
-    const yaml = require("js-yaml");
-    return yaml.load(text);
-  } catch (err) {
-    if (!(err && err.code === "MODULE_NOT_FOUND")) {
-      process.stderr.write(
-        `readYamlMaybe: ${file} — js-yaml rejected this file as malformed ` +
-          `YAML (${err && err.message}). Falling back to JSON/mini-YAML, but ` +
-          `this file should be treated as SUSPECT/CORRUPT, not merely ` +
-          `"needed a different parser".\n`,
-      );
-    }
-  }
-  try {
     return JSON.parse(text);
   } catch {
   }

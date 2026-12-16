@@ -2,11 +2,23 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.7.0
-**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.7.0))
+**Version:** 2.7.3
+**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.7.3))
 **Skills:** 242 slash commands
 **Hooks:** 83 automated hooks
 **License:** [AGPL-3.0](LICENSE)
+
+## New in 2.7.3
+
+A patch release for projects in a folder someone else prepared: the app scaffold, the new-product command and the launch-film command copy only the template files Master Console ships, an install or an update writes nothing through a linked folder above Master Console's own files, and a restore from Master Console's own backups restores and deletes nothing when the backup names a place outside the project or behind a link (the CHANGELOG's [2.7.3] entry lists each fix and the versions it concerns); it carries 2.7.2's installer fix and 2.7.1's model updates, which were not published on their own. Details: [CHANGELOG.md](CHANGELOG.md).
+
+## New in 2.7.2
+
+A patch release that fixes the installer and the update for a project installed, with an installer you obtained from us, into a folder someone else prepared, with the installer's own copy kept outside that folder (the CHANGELOG's [2.7.2] entry says what could happen and in which versions), makes an install stop when a file at one of Master Console's own paths differs from its copy, and carries 2.7.1's model updates, which were not published on their own. Details: [CHANGELOG.md](CHANGELOG.md).
+
+## New in 2.7.1
+
+A patch release that brings the model settings up to date: a Google model that is no longer served is replaced in the default chains and as the Google default; OpenAI's newest model leads the judging and writing roles' chains with the earlier model right behind it, while security reviews stay on the earlier model; the OpenAI default is one model everywhere; the security panel's GPT pass passes its effort in the call; and an update moves your project's provider defaults when they are ones an earlier release shipped (set `"keepProviderDefaults": true` in the manifest's `mc` block to keep yours). Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## New in 2.7.0
 
@@ -14,7 +26,7 @@ A minor release with version 2 of the research tooling: `/growth:research` now w
 
 ## New in 2.6.0
 
-A minor release. A skill that deletes, deploys or spends no longer runs on a name that only sits inside a longer document the app marks as pasted: type its name yourself, or paste the command on its own; a paste the app does not mark still counts as typed. New research tooling: `/growth:research` reads public pages about a type of product and writes a research map into a git-ignored folder, a checker judges the map, and `/roadmap:create` can plan with a map that passes. The map is an internal planning input; using its rows in public copy is not built. Details: [CHANGELOG.md](CHANGELOG.md).
+A minor release. A skill that deletes, deploys or spends no longer runs on a name that only sits inside a longer document the app marks as pasted: type its name yourself, or paste the command on its own; a paste the app does not mark still counts as typed. New research tooling: `/growth:research` reads public pages about a type of product, writes a research map and checks that git ignores the map's file; a checker judges the map, and `/roadmap:create` can plan with a map that passes. The map is an internal planning input; using its rows in public copy is not built. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## New in 2.5.2
 

@@ -152,9 +152,9 @@ Other Alex sessions that ended with open questions or incomplete handoffs.
      node scripts/dispatch-agent.js advisor .claude/runtime/dispatch/discover-orphaned-prompt.txt \
        > .claude/runtime/dispatch/discover-orphaned-output.json 2>&1
      ```
-     `advisor` is the freeform cross-provider consult role (openai/gpt-5.6-sol, no strict
-     envelope — so the synthesis isn't validated as a review envelope). To pin the model
-     explicitly: append `--provider openai --model gpt-5.6-sol`.
+     `advisor` is the freeform cross-provider consult role (`cabinet`: openai/gpt-6.3-astra, then gpt-6.2-sol;
+     no strict envelope — so the synthesis isn't validated as a review envelope). To pin the model
+     explicitly: append `--provider openai --model gpt-6.3-astra`.
    - The model deduplicates cross-lens overlaps, classifies into buckets (see below), and proposes one concrete action per item.
    - The orchestrator (Claude) reads only the parsed JSON envelope — typically 2–10KB — keeping context lean.
 

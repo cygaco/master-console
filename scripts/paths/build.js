@@ -16,13 +16,32 @@
  * Run:
  *   node scripts/paths/build.js                     (regenerate all)
  *   node scripts/paths/build.js --check             (exit 1 if any artifact stale)
+ *   node scripts/paths/build.js --root <dir>        (read the registry from and write the artifacts under <dir>;
+ *                                                    without it, the folder two levels above this script)
+ *
+ * --root is how the installer runs ITS OWN copy of this generator against a project that may already hold a file of
+ * the same name (the install keeps files already there): the program is never taken from the project.
  */
 
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const ROOT = path.resolve(__dirname, "..", "..");
+function rootFromArgs(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--root" || a.startsWith("--root=")) {
+      const v = a === "--root" ? argv[i + 1] : a.slice("--root=".length);
+      if (!v || v.startsWith("--")) {
+        process.stderr.write("paths/build: --root needs a folder\n");
+        process.exit(2);
+      }
+      return path.resolve(v);
+    }
+  }
+  return null;
+}
+const ROOT = rootFromArgs(process.argv.slice(2)) || path.resolve(__dirname, "..", "..");
 const REGISTRY_FILE = path.join(ROOT, "framework", "paths.registry.json");
 const CHECK_MODE = process.argv.includes("--check");
 

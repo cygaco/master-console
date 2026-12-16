@@ -7,7 +7,13 @@ const { spawn } = require("node:child_process");
 const { PROVIDER_LIST, ROLES } = require("./catalog");
 const { buildPanelState } = require("./state");
 const { previewSave, applySave } = require("./save");
-const { listBackups, restoreBackup, createBackup } = require("./backup");
+const {
+  listBackups,
+  restoreBackup,
+  createBackup,
+  entryRefusals,
+  stopLine,
+} = require("./backup");
 const { getActiveRunStatus } = require("./active-run");
 const path = require("node:path");
 
@@ -118,16 +124,19 @@ function buildHandler(token, signalShutdown, lifecycle) {
         if (!id) return send(res, 400, { error: "missing id" });
         const target = listBackups().find((b) => b.id === id);
         if (!target) return send(res, 404, { error: "backup not found" });
+        const bad = entryRefusals(target, PROJECT_ROOT);
+        if (bad.length) return send(res, 409, { error: stopLine(bad), refused: bad });
         const absPaths = target.changedFiles.map((rel) =>
           path.join(PROJECT_ROOT, rel),
         );
         const preBackup = createBackup(absPaths, {
           summary: `pre-revert snapshot before restoring ${id}`,
         });
-        const { restored } = restoreBackup(id);
+        const { restored, refused } = restoreBackup(id);
         return send(res, 200, {
           ok: true,
           restored,
+          refused,
           restoredFromBackup: id,
           preRevertBackupId: preBackup.id,
         });

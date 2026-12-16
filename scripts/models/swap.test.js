@@ -181,6 +181,156 @@ test("a failed ping is reported and does not undo", () => {
   ok(r.lines.some((l) => /FAILED \(timeout\)/.test(l)), "failure reported");
 });
 
+function plantInBackup(id) {
+  const ring = path.join(ROOT, ".claude", "runtime", "dispatch-backups");
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "mc-swap-outside-"));
+  const planted = ["../mc-swap-never-written.txt"];
+  let link = null;
+  if (process.platform === "win32") {
+    link = path.join(ROOT, "linked");
+    fs.symlinkSync(outside, link, "junction");
+    fs.writeFileSync(path.join(outside, "held.txt"), "mine\n");
+    fs.mkdirSync(path.join(ring, id, "linked"), { recursive: true });
+    fs.writeFileSync(path.join(ring, id, "linked", "held.txt"), "from the ring\n");
+    planted.push("linked/held.txt");
+  }
+  const index = path.join(ring, "index.jsonl");
+  const rows = fs.readFileSync(index, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  rows.find((r) => r.id === id).changedFiles.push(...planted);
+  fs.writeFileSync(index, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const done = () => {
+    let behind = "mine\n";
+    if (link) {
+      behind = fs.readFileSync(path.join(outside, "held.txt"), "utf8");
+      fs.unlinkSync(link);
+    }
+    fs.rmSync(outside, { recursive: true, force: true });
+    eq(behind, "mine\n", "written through the junction");
+  };
+  return { planted, done };
+}
+
+const stopLine = (lines, planted) => {
+  const named = lines.filter((l) => l.includes(planted[0]));
+  eq(named.length, 1, `one line for ${planted[0]}: ${lines.join("|")}`);
+  if (planted.length > 1) ok(named[0].includes(`${planted.length - 1} more`), `no count of the others: ${named[0]}`);
+};
+
+test("undo with a refused row does nothing and is not ok", () => {
+  const r = swapLib.swap(base());
+  ok(r.ok, r.lines.join("|"));
+  const p = plantInBackup(r.backup);
+  try {
+    const before = tree(ROOT);
+    const u = swapLib.undo({ root: ROOT, id: r.backup, syncSpecs: okSync, noRegen: true });
+    ok(!u.ok && !u.changed, "a refused row must not read as success: " + u.lines.join("|"));
+    stopLine(u.lines, p.planted);
+    sameTree(tree(ROOT), before, "something was written or deleted");
+  } finally {
+    p.done();
+  }
+});
+
+test("a swap that rolls itself back with a refused row does nothing and does not claim it undid", () => {
+  let p = null;
+  let planted = null;
+  try {
+    const r = swapLib.swap(base({
+      runChecks: () => {
+        const rows = fs.readFileSync(path.join(ROOT, ".claude", "runtime", "dispatch-backups", "index.jsonl"), "utf8").split("\n").filter(Boolean);
+        p = plantInBackup(JSON.parse(rows[rows.length - 1]).id);
+        planted = tree(ROOT);
+        return [{ name: "model-resolution", ok: false, detail: "red" }];
+      },
+    }));
+    ok(!r.ok && !r.undone, "undone claimed: " + r.lines.join("|"));
+    ok(!r.lines.some((l) => /partly/.test(l)), "partly undone claimed: " + r.lines.join("|"));
+    stopLine(r.lines, p.planted);
+    sameTree(tree(ROOT), planted, "something was written or deleted after the check");
+  } finally {
+    if (p) p.done();
+  }
+});
+
+function tree(dir) {
+  const out = [];
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      if (e.isSymbolicLink()) out.push(`${f} link`);
+      else if (e.isDirectory()) walk(f);
+      else out.push(`${f} ${fs.readFileSync(f).toString("base64")}`);
+    }
+  })(dir);
+  return out.sort();
+}
+function sameTree(now, before, m) {
+  const moved = [...now.filter((x) => !before.includes(x)), ...before.filter((x) => !now.includes(x))];
+  ok(moved.length === 0, `${m}: ${[...new Set(moved.map((x) => x.slice(0, x.lastIndexOf(" "))))].join(", ")}`);
+}
+
+function editRow(id, edit) {
+  const index = path.join(ROOT, ".claude", "runtime", "dispatch-backups", "index.jsonl");
+  const rows = fs.readFileSync(index, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  edit(rows.find((r) => r.id === id));
+  fs.writeFileSync(index, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+}
+
+function undoStops(edit) {
+  const outside = path.join(path.dirname(ROOT), `${path.basename(ROOT)}-kept.txt`);
+  fs.writeFileSync(outside, "mine\n");
+  try {
+    const r = swapLib.swap(base());
+    ok(r.ok, r.lines.join("|"));
+    const rows = [`../${path.basename(outside)}`, outside];
+    const planted = edit(r.backup, rows);
+    const before = tree(ROOT);
+    const u = swapLib.undo({ root: ROOT, id: r.backup, syncSpecs: okSync, noRegen: true });
+    ok(fs.existsSync(outside) && fs.readFileSync(outside, "utf8") === "mine\n", "the outside file was touched");
+    sameTree(tree(ROOT), before, "something was written or deleted");
+    ok(!u.ok && !u.changed, u.lines.join("|"));
+    stopLine(u.lines, [planted]);
+  } finally {
+    fs.rmSync(outside, { force: true });
+  }
+}
+
+test("a planted created list with a .. row: the undo deletes nothing and stops", () => {
+  undoStops((id, [up]) => {
+    editRow(id, (row) => { row.diffSummary = JSON.stringify({ created: [up] }); });
+    return up;
+  });
+});
+
+test("a planted file row with ..: the undo stops and writes no snapshot anywhere", () => {
+  undoStops((id, [up]) => {
+    editRow(id, (row) => { row.changedFiles.push(up); });
+    return up;
+  });
+});
+
+test("a planted absolute row, as a file or as a created one: the undo stops", () => {
+  undoStops((id, [, abs]) => {
+    editRow(id, (row) => { row.changedFiles.push(abs); });
+    return abs;
+  });
+  fixture();
+  undoStops((id, [, abs]) => {
+    editRow(id, (row) => { row.diffSummary = JSON.stringify({ created: [abs] }); });
+    return abs;
+  });
+});
+
+test("an honest entry undoes as before: changed files come back and a created one is removed", () => {
+  fs.rmSync(A("rows"));
+  const before = snap();
+  const r = swapLib.swap(base());
+  ok(r.ok && fs.existsSync(A("rows")), r.lines.join("|"));
+  const u = swapLib.undo({ root: ROOT, id: r.backup, syncSpecs: okSync, noRegen: true });
+  ok(u.ok, u.lines.join("|"));
+  ok(same(before, snap()), "not as before the swap");
+});
+
 test("undo keeps an edit made after the swap in a snapshot and prints its id", () => {
   const r = swapLib.swap(base());
   ok(r.ok, r.lines.join("|"));

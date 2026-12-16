@@ -70,8 +70,8 @@ function scratch(t) {
   return { base, dir, env, outside };
 }
 
-function install({ dir, env }) {
-  return spawnSync(process.execPath, [SETUP, dir, "-y", "--skip-manifest-check"], {
+function install({ dir, env }, ...flags) {
+  return spawnSync(process.execPath, [SETUP, dir, "-y", "--skip-manifest-check", ...flags], {
     cwd: dir,
     env,
     encoding: "utf8",
@@ -79,6 +79,12 @@ function install({ dir, env }) {
     windowsHide: true,
     maxBuffer: 1 << 26,
   });
+}
+
+function stoppedAtLinkedClaude(r) {
+  const out = r.stdout + r.stderr;
+  assert.strictEqual(r.status, 2, out.slice(-1500));
+  assert.match(out, /^\s*\.claude: is a link\r?$/m);
 }
 
 function answeredByStandIns({ base, dir }, t) {
@@ -121,19 +127,17 @@ test("a CLAUDE.md that is a link out of the project: the file outside is not wri
   answeredByStandIns({ base, dir }, t);
 });
 
-test("a .claude folder that is a link out of the project: no installer file is written outside", { skip: SKIP, timeout: 600000 }, (t) => {
-  const { base, dir, env, outside } = scratch(t);
+test("a .claude folder that is a link out of the project: the install stops, nothing is written outside", { skip: SKIP, timeout: 600000 }, (t) => {
+  const { dir, env, outside } = scratch(t);
   if (!link(outside, path.join(dir, ".claude"), t)) return;
-  install({ dir, env });
+  stoppedAtLinkedClaude(install({ dir, env }, "--verbose"));
   const walk = (d, p = "") =>
     fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name), p + e.name + "/") : [p + e.name]));
-  const written = walk(outside).filter((f) => f !== "project/events/events.jsonl" && f !== "runtime/model-signin.json");
-  assert.deepStrictEqual(written, []);
-  answeredByStandIns({ base, dir }, t);
+  assert.deepStrictEqual(walk(outside), []);
 });
 
-test("a .claude folder that is a link out of the project: its settings.json is not copied into the backup", { skip: SKIP, timeout: 600000 }, (t) => {
-  const { base, dir, env, outside } = scratch(t);
+test("a .claude folder that is a link out of the project: the install stops, its settings.json is not copied into a backup", { skip: SKIP, timeout: 600000 }, (t) => {
+  const { dir, env, outside } = scratch(t);
   const marker = "OUTSIDE-SETTINGS-MARKER-7f3a";
   fs.writeFileSync(path.join(outside, "settings.json"), JSON.stringify({ note: marker }) + "\n");
   const hash = () => {
@@ -143,12 +147,12 @@ test("a .claude folder that is a link out of the project: its settings.json is n
   };
   const before = hash();
   if (!link(outside, path.join(dir, ".claude"), t)) return;
-  install({ dir, env });
+  stoppedAtLinkedClaude(install({ dir, env }, "--verbose"));
   const walk = (d) =>
     fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])) : [];
   const leaked = walk(path.join(dir, ".mc-backup")).filter((f) => fs.readFileSync(f, "utf8").includes(marker));
   assert.deepStrictEqual(leaked, []);
   assert.strictEqual(fs.readFileSync(path.join(outside, "settings.json"), "utf8").includes(marker), true);
   assert.strictEqual(hash(), before);
-  answeredByStandIns({ base, dir }, t);
+  assert.deepStrictEqual(fs.readdirSync(outside), ["settings.json"]);
 });

@@ -137,13 +137,13 @@ From `manifest.agentProviders` (fresh install) — the ADR-0007 roster:
 
 | Role | Provider | Model | Reasoning |
 |---|---|---|---|
-| `frontend-builder` / `backend-builder` | claude | claude-opus-4-8 | `--effort high` |
-| `frontend-fixer` / `backend-fixer` | claude | claude-opus-4-8 | `--effort high` |
-| `frontend-reviewer` / `backend-reviewer` | openai | gpt-5.6-sol (`OPENAI_FLAGSHIP_MODEL` default) | xhigh |
-| `qa-reviewer` | openai | gpt-5.6-sol (`OPENAI_FLAGSHIP_MODEL` default) | xhigh |
-| `security-reviewer` | gemini | gemini-3.1-pro-preview (pro-preview; `GEMINI_MODEL` to override) | implicit (thinking always-on) |
-| `security-reviewer` (2nd pass) | openai | gpt-5.6-sol (`--provider openai`) | xhigh |
-| `design-quality` / `visual-review` | claude | claude-opus-4-8 (multimodal) | high |
+| `frontend-builder` / `backend-builder` | claude | claude-sonnet-5-5 | `--effort high` |
+| `frontend-fixer` / `backend-fixer` | claude | claude-sonnet-5-5 | `--effort high` |
+| `frontend-reviewer` / `backend-reviewer` | claude | claude-opus-5-5 | high |
+| `qa-reviewer` | claude | claude-opus-5-5 | xhigh |
+| `security-reviewer` | antigravity (agy) | gemini-4-neon-high | none (in the model name) |
+| `security-reviewer` (2nd pass) | openai | gpt-6.2-sol (`--provider openai`) | xhigh, passed in the call |
+| `design-quality` / `visual-review` | claude | claude-opus-5-5 (multimodal) | high |
 | `test-runner` | claude | claude-sonnet-4-6 | medium (mechanical) |
 
 `qa-reviewer` ABSORBS the legacy `qa` + `compliance` + `req-reviewer` scopes

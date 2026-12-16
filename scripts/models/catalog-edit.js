@@ -591,9 +591,12 @@ function edit(o, root) {
     writeReplacing(data.file, p.text);
     if (!p.proof(loadCatalog(root))) throw new Error("the reloaded catalog does not show the change");
   } catch (e) {
-    swapLib.restoreFrom(root, api, entry.id);
-    swapLib.closeBackup(api, entry.id, "rolled-back");
-    return { ok: false, changed: false, undone: true, backup: entry.id, lines: [`undone: ${e.message}`] };
+    const back = swapLib.restoreFrom(root, api, entry.id);
+    const notRestored = swapLib.refusedLines(back);
+    if (!back.stopped) swapLib.closeBackup(api, entry.id, "rolled-back");
+    const whole = notRestored.length === 0;
+    const said = whole ? "undone" : back.stopped ? "not undone" : "only partly undone";
+    return { ok: false, changed: !whole, undone: whole, backup: entry.id, lines: [`${said}: ${e.message}`, ...notRestored] };
   }
   const lines = [`done: ${p.what}`];
   if (p.note) lines.push(`note: ${p.note}`);

@@ -14,7 +14,7 @@
     "mainBranch": "main"
   },
   "mc": {
-    "version": "2.7.0",
+    "version": "2.7.3",
     "installed": true,
     "source": "self",
     "features": [
@@ -88,15 +88,15 @@
     },
     "openai": {
       "cli": "codex",
-      "default_model": "gpt-6.1-sol",
+      "default_model": "gpt-6.2-sol",
       "fallback": "claude",
       "syntax": "codex exec --sandbox workspace-write {reasoning} -m {model} -"
     },
     "antigravity": {
       "cli": "agy",
-      "default_model": "gemini-4-argon-high",
+      "default_model": "gemini-4-neon-high",
       "fallback": "openai",
-      "syntax": "agy {reasoning} --model {model} --print-timeout 90s -p"
+      "syntax": "agy {reasoning} --model {model} --print-timeout 600s -p"
     }
   },
   "_agentProviders_note": "This project's own model pins (the project layer). Empty = every role takes its model from the shipped default preset (.claude/agents/_org/presets/default.json) and its fallback chain. A pin set with `node scripts/dispatch.js set <role> ...` is written here (never into a role spec) and wins over the preset; `set <role> --default` removes it. An in-process (Claude) pin chooses a tier: it rides at spawn time as an alias (opus / sonnet / haiku / fable). This file ships, so the release gate shipped_spec_models requires it to stay empty in the product source.",

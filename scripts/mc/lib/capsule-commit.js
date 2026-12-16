@@ -1,7 +1,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
-const { spawnSync } = require("child_process");
+const { spawnTool } = require("../../hooks/lib/tool-path");
 
 function capsuleNamesCommit(release) {
   const r = release || {};
@@ -11,8 +11,8 @@ function capsuleNamesCommit(release) {
 function gitOut(root, args) {
   const env = { ...process.env };
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"]) delete env[k];
-  const res = spawnSync("git", ["-C", root, ...args], {
-    env, timeout: 15000, maxBuffer: 64 * 1024 * 1024, windowsHide: true, shell: false,
+  const res = spawnTool("git", ["-C", root, ...args], {
+    env, timeout: 15000, maxBuffer: 64 * 1024 * 1024, windowsHide: true,
   });
   if (res.error || res.status !== 0) return null;
   return res.stdout;

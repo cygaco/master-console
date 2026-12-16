@@ -11,7 +11,7 @@ description: >-
 tools: [Read, Grep, Glob]
 model: claude-opus-5-5
 provider: openai
-provider_model: gpt-6.2-sol
+provider_model: gpt-6.3-astra
 provider_reasoning_effort: xhigh
 provider_fallback: claude
 layer: product

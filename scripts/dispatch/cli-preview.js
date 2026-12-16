@@ -63,7 +63,7 @@ function breakdownFor(provider, effort, model, role, reasoningFlag) {
   }
   if (provider === "antigravity") {
     out.push({ flag: `--model ${model}`, meaning: "Model selection (agy display name)" });
-    out.push({ flag: "--print-timeout 90s", meaning: "Explicit headless print timeout" });
+    out.push({ flag: "--print-timeout 600s", meaning: "Explicit headless print timeout" });
     out.push({ flag: "-p", meaning: "Inline prompt (agy has no stdin); thinking always-on" });
     return out;
   }

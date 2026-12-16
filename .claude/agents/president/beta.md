@@ -5,7 +5,7 @@ tools: Read, Grep, Glob
 disallowedTools: Agent, Edit, Write, Bash
 model: claude-opus-5-5
 provider: openai
-provider_model: gpt-6.2-sol
+provider_model: gpt-6.3-astra
 provider_fallback: claude
 maxTurns: 10
 memory: project

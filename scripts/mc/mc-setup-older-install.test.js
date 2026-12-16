@@ -14,7 +14,7 @@ const SKIP = fs.existsSync(SETUP) ? false : "scripts/mc-setup.js is not here (th
 const old = (name) => ({ type: "command", command: `node "$CLAUDE_PROJECT_DIR/scripts/hooks/${name}.js"` });
 const USER = { type: "command", command: "node my-own-hook.js", timeout: 3 };
 
-test("an earlier framework hook kept in settings.local.json is not left next to the same hook in settings.json", { skip: SKIP, timeout: 600000 }, (t) => {
+function olderInstall(t) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "mc-older-install-"));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const home = path.join(base, "home");
@@ -44,8 +44,40 @@ test("an earlier framework hook kept in settings.local.json is not left next to 
   fs.writeFileSync(path.join(dir, ".claude/settings.local.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [old("merge-guard")] }] } }, null, 2));
 
   const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, "AppData", "Roaming"), LOCALAPPDATA: path.join(home, "AppData", "Local"), CLAUDE_PROJECT_DIR: dir };
+  return { base, dir, env, oldDefaults };
+}
+
+test("the installer does not install over an older install's defaults.json: it stops, naming the file, and writes nothing", { skip: SKIP, timeout: 600000 }, (t) => {
+  const { base, dir, env, oldDefaults } = olderInstall(t);
+  const before = fs.readFileSync(path.join(dir, ".claude/settings.json"), "utf8");
+  const beforeLocal = fs.readFileSync(path.join(dir, ".claude/settings.local.json"), "utf8");
   const r = spawnSync(process.execPath, [SETUP, dir, "-y"], { cwd: base, env, encoding: "utf8", timeout: 300000, windowsHide: true, maxBuffer: 1 << 26 });
-  assert.strictEqual(r.status, 0, (r.stdout + r.stderr).slice(-1500));
+  assert.strictEqual(r.status, 2, (r.stdout + r.stderr).slice(-1500));
+  assert.ok(r.stdout.includes("_mc/settings/defaults.json"), r.stdout);
+  assert.ok(oldDefaults.equals(fs.readFileSync(path.join(dir, "_mc/settings/defaults.json"))), "defaults.json was touched");
+  assert.strictEqual(fs.readFileSync(path.join(dir, ".claude/settings.json"), "utf8"), before);
+  assert.strictEqual(fs.readFileSync(path.join(dir, ".claude/settings.local.json"), "utf8"), beforeLocal);
+  assert.ok(!fs.existsSync(path.join(dir, ".mc-backup")), "a backup was made");
+  assert.deepStrictEqual(fs.readdirSync(base).sort(), ["home", "project"]);
+});
+
+test("an earlier framework hook kept in settings.local.json is not left next to the same hook in settings.json", { skip: SKIP, timeout: 600000 }, (t) => {
+  const { base, dir } = olderInstall(t);
+  const core = require("./scaffold-core");
+  const shipManifest = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude", "framework-manifest.json"), "utf8"));
+  const lines = [];
+  const log = (status, msg) => lines.push(`${status} ${msg}`);
+  const carry = core.snapshotSettingsForCarry(dir);
+  try {
+    const warned = new Set();
+    const first = core.writeProductSettings({ target: dir, mcRoot: ROOT, log, carry, warned });
+    assert.ok(!first.settingsLeft, lines.join("\n"));
+    core.populateMcMirror({ target: dir, mcRoot: ROOT, shipManifest, log, priorInstallRecord: null });
+    const late = core.writeProductSettings({ target: dir, mcRoot: ROOT, log, carry, warned, updateLocalHooks: true });
+    assert.ok(!late.settingsLeft, lines.join("\n"));
+  } finally {
+    carry.cleanup();
+  }
 
   const entries = [];
   for (const f of [".claude/settings.json", ".claude/settings.local.json"]) {

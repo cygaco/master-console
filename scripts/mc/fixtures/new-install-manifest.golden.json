@@ -1,0 +1,95 @@
+{
+  "$schema": "mc/manifest/v1",
+  "project": {
+    "name": "example",
+    "slug": "example",
+    "description": "",
+    "techStack": [
+      "unknown"
+    ],
+    "framework": "unknown"
+  },
+  "git": {},
+  "mc": {
+    "version": "9.9.9",
+    "installed": true,
+    "features": [
+      "agents",
+      "hooks",
+      "skills",
+      "memory",
+      "maps",
+      "events"
+    ],
+    "securityClaudeOnlyFallback": true,
+    "sessionClipboard": false,
+    "projectChecks": false
+  },
+  "agents": {
+    "team": {
+      "name": "alex",
+      "identity": "Alex",
+      "members": {
+        "alpha": {
+          "symbol": "α",
+          "role": "orchestrator"
+        },
+        "beta": {
+          "symbol": "β",
+          "role": "judgment"
+        },
+        "gamma": {
+          "symbol": "γ",
+          "role": "adhoc builder"
+        },
+        "delta": {
+          "symbol": "δ",
+          "role": "oneshot builder"
+        }
+      }
+    },
+    "modes": [
+      "adhoc",
+      "oneshot",
+      "solo"
+    ],
+    "build": [
+      "builder",
+      "evaluator",
+      "compliance",
+      "auditor",
+      "qa",
+      "redteam",
+      "fixer"
+    ]
+  },
+  "source_dirs": [],
+  "build": {
+    "features": [],
+    "phases": []
+  },
+  "providers": {
+    "claude": {
+      "cli": "claude",
+      "default_model": "sonnet",
+      "invocation": "native"
+    },
+    "openai": {
+      "cli": "codex",
+      "default_model": "gpt-6.2-sol",
+      "fallback": "claude",
+      "syntax": "codex exec --sandbox workspace-write -m {model} -"
+    },
+    "antigravity": {
+      "cli": "agy",
+      "default_model": "gemini-4-neon-high",
+      "fallback": "openai",
+      "syntax": "agy --model {model} --print-timeout 600s -p"
+    }
+  },
+  "agentProviders": {},
+  "buildCommands": {},
+  "fileOwnership": {
+    "foundation": []
+  }
+}

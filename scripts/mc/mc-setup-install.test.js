@@ -236,8 +236,19 @@ test("a re-run over the same version is not refused", { skip: SKIP, timeout: 600
 test("a folder with no install is not refused", { skip: SKIP, timeout: 600000 }, (t) => {
   const p = scratch(t);
   fs.writeFileSync(path.join(p.dir, "package.json"), JSON.stringify({ name: "mine", version: "0.0.1" }));
-  fs.writeFileSync(path.join(p.dir, "version.json"), JSON.stringify({ version: "1.0.0" }));
   const r = install(p, ["-y"]);
   assert.strictEqual(r.status, 0, (r.stdout + r.stderr).slice(-1500));
   assert.doesNotMatch(r.stdout + r.stderr, /install record \(.*\) says Master Console/);
+});
+
+test("a folder with its own version.json (a path Master Console installs) is refused by the installer's file gate, not by the version guard", { skip: SKIP, timeout: 600000 }, (t) => {
+  const p = scratch(t);
+  fs.writeFileSync(path.join(p.dir, "package.json"), JSON.stringify({ name: "mine", version: "0.0.1" }));
+  fs.writeFileSync(path.join(p.dir, "version.json"), JSON.stringify({ version: "1.0.0" }));
+  const r = install(p, ["-y"]);
+  assert.strictEqual(r.status, 2, (r.stdout + r.stderr).slice(-1500));
+  assert.match(r.stdout, /Not installed: 1 file\(s\) here sit at Master Console's own paths/);
+  assert.ok(r.stdout.includes("version.json"), r.stdout);
+  assert.doesNotMatch(r.stdout + r.stderr, /install record \(.*\) says Master Console/);
+  assert.strictEqual(fs.existsSync(path.join(p.dir, ".claude", "framework-installed.json")), false);
 });

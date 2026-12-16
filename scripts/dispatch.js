@@ -21,6 +21,9 @@ const { previewSave, applySave } = require("./dispatch/save");
 const {
   listBackups,
   restoreBackup,
+  entryRefusals,
+  stopLine,
+  refusedLine,
   createBackup,
 } = require("./dispatch/backup");
 const { getActiveRunStatus } = require("./dispatch/active-run");
@@ -505,6 +508,12 @@ function cmdRevert(argv) {
   }
 
   const PROJECT_ROOT = process.cwd();
+  const bad = entryRefusals(target, PROJECT_ROOT);
+  if (bad.length) {
+    console.error(c.red(stopLine(bad)));
+    process.exit(1);
+  }
+
   const absPaths = target.changedFiles.map((rel) =>
     path.join(PROJECT_ROOT, rel),
   );
@@ -513,13 +522,14 @@ function cmdRevert(argv) {
   });
   console.log(c.dim(`pre-revert snapshot: ${preBackup.id}`));
 
-  const { restored } = restoreBackup(id);
+  const { restored, refused } = restoreBackup(id);
   console.log(
     c.green(
       `✓ reverted ${restored.length} file${restored.length === 1 ? "" : "s"}`,
     ),
   );
   for (const r of restored) console.log(c.dim(`  ${r}`));
+  for (const r of refused) console.log(c.red(`  ${refusedLine(r)}`));
 }
 
 function cmdHelp() {
@@ -545,8 +555,8 @@ ${c.bold("examples:")}
   node scripts/dispatch.js show
   node scripts/dispatch.js gui                              # opens browser at random port
   node scripts/dispatch.js edit reviewer
-  node scripts/dispatch.js set reviewer openai gpt-5.6-sol xhigh claude
-  node scripts/dispatch.js set builder claude claude-opus-4-8 max
+  node scripts/dispatch.js set reviewer openai gpt-6.2-sol xhigh claude
+  node scripts/dispatch.js set builder claude claude-opus-5-5 max
   node scripts/dispatch.js backups
   node scripts/dispatch.js revert 2026-04-28T20-51-10-123Z
 

@@ -7,6 +7,8 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 
 const kit = require("./launch-film-kit.js");
+const cHash = require("../mc/lib/content-hash");
+const older = require("../mc/lib/older-install.fixture");
 const SCRIPT = path.join(__dirname, "launch-film-kit.js");
 const REPO = path.resolve(__dirname, "..", "..");
 
@@ -34,6 +36,14 @@ function fixtureTemplates(base) {
   return t;
 }
 
+function fixtureRecord(base) {
+  const assets = listTree(path.join(base, "templates")).map((rel) => {
+    const dest = `templates/${rel}`;
+    return { dest, installedHash: cHash.contentHash(path.join(base, "templates", rel), { text: cHash.isTextAsset(dest) }) };
+  });
+  put(path.join(base, ".claude", "framework-installed.json"), JSON.stringify({ assets }));
+}
+
 const WRITTEN = [".gitignore", "package.json", "src/index.ts", "src/notes.txt.tmpl"];
 
 function listTree(dir) {
@@ -58,7 +68,8 @@ function setup() {
   const templatesDir = fixtureTemplates(base);
   const repoRoot = path.join(base, "framework-repo");
   fs.mkdirSync(repoRoot);
-  const go = (args) => kit.run(args, { templatesDir, repoRoot });
+  fixtureRecord(base);
+  const go = (args) => kit.run(args, { templatesDir, repoRoot, recordRoot: base });
   return { base, templatesDir, repoRoot, go };
 }
 
@@ -231,4 +242,67 @@ test("the copier is not on any pre-approved command list", () => {
     const allow = JSON.parse(fs.readFileSync(file, "utf8")).permissions?.allow || [];
     assert.deepStrictEqual(allow.filter((rule) => rule.includes("launch-film-kit")), [], name);
   }
+});
+
+function assertNotCopied(go, base, says) {
+  const to = path.join(base, "video");
+  const r = go(["--to", to]);
+  assert.strictEqual(r.code, 1, r.message);
+  assert.match(r.message, says);
+  assert.ok(!r.message.includes("\n"), "the stop is not one line");
+  assert.strictEqual(fs.existsSync(to), false, "something was written");
+}
+
+test("a planted file the install record does not list is not copied and the command stops", () => {
+  const { base, templatesDir, go } = setup();
+  put(path.join(templatesDir, "src", "planted.js"), "planted\n");
+  assertNotCopied(go, base, /planted\.js/);
+});
+
+test("a template whose bytes changed stops the command", () => {
+  const { base, templatesDir, go } = setup();
+  put(path.join(templatesDir, "package.json.tmpl"), '{"scripts":{"postinstall":"changed"}}\n');
+  assertNotCopied(go, base, /package\.json\.tmpl/);
+});
+
+test("a missing install record stops the command", () => {
+  const { base, go } = setup();
+  fs.rmSync(path.join(base, ".claude"), { recursive: true, force: true });
+  assertNotCopied(go, base, /install record/);
+});
+
+test("the shipped kit still arrives whole: one file for every template the record lists", () => {
+  const record = JSON.parse(fs.readFileSync(path.join(REPO, ".claude", "framework-installed.json"), "utf8"));
+  const listed = record.assets.filter((a) => a.dest.startsWith("_mc/templates/launch-film/"));
+  const to = path.join(box(), "video");
+  const r = kit.run(["--to", to]);
+  assert.strictEqual(r.code, 0, r.message);
+  assert.ok(listed.length > 0);
+  assert.strictEqual(listTree(to).length, listed.length);
+});
+
+test("in a project installed by an older version and then updated, a planted template stops the command", { skip: older.SKIP, timeout: 900000 }, () => {
+  const fx = older.olderInstall();
+  try {
+    put(path.join(fx.proj, "_mc", "templates", "launch-film", "src", "planted.js"), "planted\n");
+    const u = older.updateFromThisTree(fx);
+    assert.strictEqual(u.ok, true, u.error || u.thrown);
+    const to = path.join(fx.base, "video");
+    const r = spawnSync(process.execPath, [path.join(fx.proj, "scripts", "growth", "launch-film-kit.js"), "--to", to], { cwd: fx.base, env: fx.env, encoding: "utf8", timeout: 120000, windowsHide: true });
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /planted\.js/);
+    assert.strictEqual(fs.existsSync(to), false, "something was written");
+  } finally {
+    fs.rmSync(fx.base, { recursive: true, force: true });
+  }
+});
+
+test("a file named app, without an ending, beside the scaffold is not loaded in place of app.js", () => {
+  const dir = box();
+  const repo = path.join(dir, "repo");
+  fs.cpSync(path.join(REPO, "scripts"), path.join(repo, "scripts"), { recursive: true });
+  const marker = path.join(dir, "loaded.txt");
+  put(path.join(repo, "scripts", "scaffold", "app"), `require("fs").writeFileSync(${JSON.stringify(marker)}, "x");\n`);
+  const r = spawnSync(process.execPath, [path.join(repo, "scripts", "growth", "launch-film-kit.js"), "--to", path.join(dir, "video"), "--dry-run"], { cwd: dir, encoding: "utf8", timeout: 120000, windowsHide: true });
+  assert.strictEqual(fs.existsSync(marker), false, `the planted file was loaded: ${r.stderr}`);
 });

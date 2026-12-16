@@ -293,15 +293,6 @@ function takeBackup(root, api, files, meta) {
   return { entry, error: null };
 }
 
-function createdIn(entry) {
-  try {
-    const d = JSON.parse(entry.diffSummary);
-    return Array.isArray(d.created) ? d.created : [];
-  } catch (_) {
-    return [];
-  }
-}
-
 function closeBackup(api, id, why) {
   try {
     api.createBackup([], { summary: `${KIND}-closed: ${id}`, diffSummary: why });
@@ -318,19 +309,27 @@ function closedIds(api) {
   return m;
 }
 
+function refusedLines(back) {
+  if (back.stopped) return [back.stopped];
+  return back.refused.length ? back.refused.map(require("../dispatch/backup").refusedLine) : [];
+}
+
 function restoreFrom(root, api, id) {
   const entry = api.listBackups().find((b) => b.id === id);
   if (!entry) throw new Error(`no backup named ${id}`);
+  const ring = require("../dispatch/backup");
+  const bad = ring.entryRefusals(entry, root);
+  if (bad.length) return Object.assign({}, entry, { restoredCount: 0, refused: bad, stopped: ring.stopLine(bad) });
   const res = api.restoreBackup(id) || {};
   let deleted = 0;
-  for (const rel of createdIn(entry)) {
+  for (const rel of ring.createdIn(entry)) {
     if (fs.existsSync(abs(root, rel))) {
       fs.rmSync(abs(root, rel), { force: true });
       deleted++;
     }
   }
   const restored = Array.isArray(res.restored) ? res.restored.length : 0;
-  return Object.assign({}, entry, { restoredCount: restored + deleted });
+  return Object.assign({}, entry, { restoredCount: restored + deleted, refused: Array.isArray(res.refused) ? res.refused : [] });
 }
 
 function fail(reason) {
@@ -413,10 +412,13 @@ function swap(o) {
   const entry = taken.entry;
   const undoCmd = `node scripts/models/models.js undo ${entry.id}`;
   const rollback = (why) => {
-    restoreFrom(root, api, entry.id);
+    const back = restoreFrom(root, api, entry.id);
+    if (back.stopped) return { ok: false, changed: true, undone: false, backup: entry.id, lines: [`not undone: ${why}`, back.stopped] };
+    const notRestored = refusedLines(back);
     closeBackup(api, entry.id, "rolled-back");
     (o.syncSpecs || defaultSync)(root, false);
-    return { ok: false, changed: false, undone: true, backup: entry.id, lines: [`undone: ${why}`] };
+    const whole = notRestored.length === 0;
+    return { ok: false, changed: !whole, undone: whole, backup: entry.id, lines: [`${whole ? "undone" : "only partly undone"}: ${why}`, ...notRestored] };
   };
   try {
     if (newRow) appendRow(root, newRow);
@@ -491,6 +493,9 @@ function undo(o) {
     entry = all.find((b) => !closed.has(b.id));
     if (!entry) return fail("no swap in effect to undo");
   }
+  const ring = require("../dispatch/backup");
+  const bad = ring.entryRefusals(entry, root);
+  if (bad.length) return fail(ring.stopLine(bad));
   const snap = takeBackup(root, api, entry.changedFiles.map((rel) => abs(root, rel)), { summary: `pre-undo snapshot before restoring ${entry.id}` });
   if (snap.error) return fail(snap.error);
   const back = restoreFrom(root, api, entry.id);
@@ -498,7 +503,7 @@ function undo(o) {
   const sync = (o.syncSpecs || defaultSync)(root, false);
   const regen = o.noRegen ? null : (o.regen || defaultRegen)(root);
   return {
-    ok: sync.ok,
+    ok: sync.ok && back.refused.length === 0,
     changed: true,
     backup: entry.id,
     snapshot: snap.entry.id,
@@ -506,8 +511,9 @@ function undo(o) {
       `restored ${back.restoredCount} file${back.restoredCount === 1 ? "" : "s"} from ${entry.id} (${entry.summary})`,
       `what was there before is saved as ${snap.entry.id}`,
       `spec sync ${sync.ok ? "ok" : `FAILED (${sync.detail})`}${regen ? `; regen ${regen.ok ? "ok" : "FAILED"}` : ""}`,
+      ...refusedLines(back),
     ],
   };
 }
 
-module.exports = { swap, undo, KIND, CATALOG_ROWS, usesIn, modelFieldRe, takeBackup, restoreFrom, closeBackup, namedBy };
+module.exports = { swap, undo, KIND, CATALOG_ROWS, usesIn, modelFieldRe, takeBackup, restoreFrom, refusedLines, closeBackup, namedBy };

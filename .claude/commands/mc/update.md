@@ -178,6 +178,12 @@ The tri-pillar above is wired into the engine's `run()` itself. Applying a capsu
                        fast-preflight subset re-run, snapshot hashed
 5. Apply (wrapped)   — applyUpdateDecisions() copies files; any error throws
 6. Migrations        — runMigrations() inside the same try; any failed migration throws
+                       A step may print lines in the closing report.
+                       Every update (not a migration step) also moves provider defaults in `.claude/manifest.json` to today's
+                       when an earlier release shipped them, and prints each line under "Provider defaults:". It moves an older shipped value
+                       that a person chose on purpose too, because the file cannot tell a choice from a leftover; the report names
+                       each moved line and a rollback restores the file.
+                       To keep your provider defaults, set `"mc": { "keepProviderDefaults": true }` in `.claude/manifest.json`; the update then moves none of them.
 7. ON ERROR          — rollbackTransaction() restores backups, unlinks ADDs,
                        writes result.json{outcome:"rolled-back"}, clears lock
 8. ON SUCCESS        — write framework-installed.json, then commitTransaction()

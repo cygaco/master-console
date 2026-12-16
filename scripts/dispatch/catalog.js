@@ -121,7 +121,7 @@ const OPENAI = {
   cliEffortFlagTemplate: "-c model_reasoning_effort={effort}",
   syntaxTemplate: "codex exec --sandbox workspace-write {reasoning} -m {model} -",
   requiresFallback: true,
-  defaultModel: "gpt-6.1-sol",
+  defaultModel: "gpt-6.2-sol",
   models: [
     {
       id: "gpt-5.6-sol",
@@ -200,9 +200,9 @@ const ANTIGRAVITY = {
   label: "Antigravity (Gemini)",
   cli: "agy",
   cliEffortFlagTemplate: "",
-  syntaxTemplate: "agy --model {model} --print-timeout 90s -p '{prompt}'",
+  syntaxTemplate: "agy --model {model} --print-timeout 600s -p '{prompt}'",
   requiresFallback: true,
-  defaultModel: "gemini-4-argon-high",
+  defaultModel: "gemini-4-neon-high",
   models: [
     {
       id: "gemini-4-argon-high",

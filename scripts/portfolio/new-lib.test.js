@@ -212,6 +212,111 @@ try {
     assert.strictEqual(r.code, 4);
     assert.ok(/partial-scaffold/.test(r.error), "names the partial scaffold");
   });
+
+  const older = require("../mc/lib/older-install.fixture");
+  const cHash = require("../mc/lib/content-hash");
+  const { spawnSync } = require("child_process");
+  const ROOT = path.resolve(__dirname, "..", "..");
+  const TEMPLATE_REL = "_mc/templates/portfolio";
+  const SHIPPED = [".claude/paths.json.tmpl", ".gitignore.tmpl", "README.md.tmpl"];
+  const tree = path.join(freshDir(), "tree");
+  fs.cpSync(path.join(ROOT, "scripts"), path.join(tree, "scripts"), { recursive: true });
+  const templates = path.join(tree, ...TEMPLATE_REL.split("/"));
+  const recordFile = path.join(tree, ".claude", "framework-installed.json");
+  function resetTree({ record = true } = {}) {
+    fs.rmSync(path.join(tree, "_mc"), { recursive: true, force: true });
+    fs.rmSync(path.join(tree, ".claude"), { recursive: true, force: true });
+    fs.cpSync(path.join(ROOT, ...TEMPLATE_REL.split("/")), templates, { recursive: true });
+    const assets = SHIPPED.map((rel) => {
+      const dest = `${TEMPLATE_REL}/${rel}`;
+      return { dest, installedHash: cHash.contentHash(path.join(tree, ...dest.split("/")), { text: cHash.isTextAsset(dest) }) };
+    });
+    fs.mkdirSync(path.join(tree, ".claude"), { recursive: true });
+    if (record) fs.writeFileSync(recordFile, JSON.stringify({ assets }));
+  }
+  function createIn(projectRoot, slug) {
+    const base = freshDir();
+    const parent = path.join(base, "products");
+    fs.mkdirSync(parent);
+    const env = {
+      ...older.noToolsEnv(base),
+      MC_PORTFOLIO_REGISTRY: path.join(base, "portfolio.json"),
+      GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid",
+      GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid",
+    };
+    const script =
+      `const r = require(${JSON.stringify(path.join(projectRoot, "scripts", "portfolio", "new-lib.js"))})` +
+      `.createProductRepo({ slug: ${JSON.stringify(slug)}, parentDir: ${JSON.stringify(parent)}, wantNoScaffold: true, log() {}, errorLog() {} });` +
+      `process.stdout.write("RESULT " + JSON.stringify(r));`;
+    const run = spawnSync(process.execPath, ["-e", script], { cwd: base, env, encoding: "utf8", timeout: 120000, windowsHide: true });
+    const at = run.stdout.indexOf("RESULT ");
+    const repo = path.join(parent, slug);
+    const git = (...a) => spawnSync("git", ["-C", repo, ...a], { env, encoding: "utf8", windowsHide: true });
+    return { result: at === -1 ? null : JSON.parse(run.stdout.slice(at + 7)), stderr: run.stderr, repo, git };
+  }
+  function assertStoppedBeforeCreating(c, says) {
+    const commits = fs.existsSync(c.repo) ? c.git("rev-list", "--all", "--count").stdout.trim() : "0";
+    assert.strictEqual(commits, "0", "a commit was made");
+    assert.ok(!fs.existsSync(c.repo), "a repo folder was left");
+    assert.ok(c.result && c.result.ok === false, `no refusal result: ${JSON.stringify(c.result)} ${c.stderr.slice(-400)}`);
+    assert.match(c.result.error, says);
+    assert.ok(!c.result.error.includes("\n"), "the stop is not one line");
+  }
+
+  test("templates (a): a planted file the record does not list stops the command before anything is made", () => {
+    resetTree();
+    fs.writeFileSync(path.join(templates, "planted.js"), "planted\n");
+    assertStoppedBeforeCreating(createIn(tree, "demo"), /planted\.js/);
+  });
+  test("templates (b): a listed file whose bytes differ stops the command", () => {
+    resetTree();
+    fs.appendFileSync(path.join(templates, "README.md.tmpl"), "changed\n");
+    assertStoppedBeforeCreating(createIn(tree, "demo"), /README\.md\.tmpl/);
+  });
+  test("templates (c): a missing install record stops the command", () => {
+    resetTree({ record: false });
+    assertStoppedBeforeCreating(createIn(tree, "demo"), /install record/);
+  });
+  if (process.platform === "win32") {
+    test("templates (d1): a junction among the source entries is refused", () => {
+      resetTree();
+      const elsewhere = freshDir();
+      fs.writeFileSync(path.join(elsewhere, "extra.md"), "not shipped\n");
+      fs.symlinkSync(elsewhere, path.join(templates, "extra"), "junction");
+      assertStoppedBeforeCreating(createIn(tree, "demo"), /link/);
+    });
+    test("templates (d2): a listed file under a linked folder is refused, not followed", () => {
+      resetTree();
+      const elsewhere = path.join(freshDir(), "claude");
+      fs.renameSync(path.join(templates, ".claude"), elsewhere);
+      fs.symlinkSync(elsewhere, path.join(templates, ".claude"), "junction");
+      assertStoppedBeforeCreating(createIn(tree, "demo"), /link/);
+    });
+  } else {
+    console.log("new-lib.test.js: the junction cases are skipped (they need Windows junctions)");
+  }
+  test("templates (e): the three shipped template files still make the product", () => {
+    resetTree();
+    const c = createIn(tree, "demo");
+    assert.match(String(c.result && c.result.error), /No valid MC engine source/, c.stderr.slice(-600));
+    assert.deepStrictEqual(c.git("ls-tree", "-r", "--name-only", "HEAD").stdout.split("\n").filter(Boolean).sort(), [".claude/paths.json", ".gitignore", "README.md"]);
+    const readme = fs.readFileSync(path.join(c.repo, "README.md"), "utf8");
+    assert.ok(readme.includes("demo") && !readme.includes("{{SLUG}}"), readme.slice(0, 200));
+  });
+  if (older.SKIP) console.log(`new-lib.test.js: the updated-project case is skipped: ${older.SKIP}`);
+  else {
+    test("templates (f): in a project installed by an older version and then updated, a planted template stops the command", () => {
+      const fx = older.olderInstall();
+      try {
+        fs.writeFileSync(path.join(fx.proj, ...TEMPLATE_REL.split("/"), "planted.js"), "planted\n");
+        const u = older.updateFromThisTree(fx);
+        assert.strictEqual(u.ok, true, u.error || u.thrown);
+        assertStoppedBeforeCreating(createIn(fx.proj, "demo"), /planted\.js/);
+      } finally {
+        fs.rmSync(fx.base, { recursive: true, force: true });
+      }
+    });
+  }
 } finally {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { }
 }

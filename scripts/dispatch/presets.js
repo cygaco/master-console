@@ -672,13 +672,15 @@ function undoPreset(opts) {
     return { ok: false, code: "backup-missing", error: `backup ${target.row.backup} is no longer in the backup ring` };
   }
   const root = (o.projectRoot) || process.cwd();
+  const bad = backup.entryRefusals(entry, root);
+  if (bad.length) return { ok: false, code: "refused-rows", error: backup.stopLine(bad), refused: bad };
   const make = o.createBackup || backup.createBackup;
   const snap = make(entry.changedFiles.map((rel) => path.join(root, rel)), {
     summary: `pre-revert snapshot before restoring ${entry.id}`,
   });
-  const restored = (o.restoreBackup || backup.restoreBackup)(entry.id).restored;
+  const { restored, refused = [] } = (o.restoreBackup || backup.restoreBackup)(entry.id);
   appendRow({ type: "undo", preset: target.row.preset, backup: entry.id, by: "operator", ts: new Date().toISOString() }, o);
-  return { ok: true, restored, snapshot: snap && snap.id, preset: target.row.preset, clobbered_overrides: clobbered };
+  return { ok: true, restored, refused, snapshot: snap && snap.id, preset: target.row.preset, clobbered_overrides: clobbered };
 }
 
 function recordOverride({ role, from, to, reason }, opts) {
@@ -952,6 +954,7 @@ function main(argv) {
         console.error(`presets: ${r.error}`);
         return;
       }
+      for (const row of r.refused) console.error(`presets: ${require("./backup").refusedLine(row)}`);
       return out(`restored ${r.restored.length} file(s) from the backup of preset ${r.preset}`);
     }
     default:

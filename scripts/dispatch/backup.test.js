@@ -343,7 +343,227 @@ ok("a full ring never deletes a moved backup, and moving deletes none of the rin
   assert.ok(backup.listBackups().some((b) => b.id === "old-kept"), "still listed");
 });
 
+function plantRow(id, rels, text = "from the ring\n") {
+  for (const rel of rels) {
+    const f = path.join(backup.BACKUP_DIR, id, rel);
+    try {
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, text, "utf8");
+    } catch {
+    }
+  }
+  const row = { id, ts: new Date().toISOString(), summary: `planted ${id}`, changedFiles: rels, diffSummary: null };
+  fs.appendFileSync(path.join(backup.BACKUP_DIR, "index.jsonl"), JSON.stringify(row) + "\n", "utf8");
+}
+const OUTSIDE = path.join(os.tmpdir(), `${path.basename(ROOT)}-outside`);
+fs.mkdirSync(OUTSIDE);
+const refusedRels = (r) => (r.refused || []).map((x) => x.rel);
+
+ok("a row with .. is refused and listed; the outside file is not created or changed", () => {
+  const kept = path.join(OUTSIDE, "kept.txt");
+  fs.writeFileSync(kept, "mine\n", "utf8");
+  const up = `../${path.basename(OUTSIDE)}`;
+  const rels = [`${up}/kept.txt`, `${up}/new.txt`, `.claude/../${up}/new.txt`];
+  plantRow("planted-up", rels);
+  const r = backup.restoreBackup("planted-up");
+  assert.strictEqual(fs.readFileSync(kept, "utf8"), "mine\n", "the outside file changed");
+  assert.ok(!fs.existsSync(path.join(OUTSIDE, "new.txt")), "an outside file was created");
+  assert.deepStrictEqual(r.restored, []);
+  assert.deepStrictEqual(refusedRels(r), rels);
+  assert.ok(r.refused.every((x) => x.why), JSON.stringify(r.refused));
+});
+
+ok("an absolute row is refused and listed; nothing is written", () => {
+  const target = path.join(OUTSIDE, "absolute.txt");
+  const rels = [target, "\\\\host\\share\\f.txt", "/rooted.txt", "C:drive-relative.txt"];
+  plantRow("planted-abs", rels.slice(0, 1));
+  fs.appendFileSync(
+    path.join(backup.BACKUP_DIR, "index.jsonl"),
+    JSON.stringify({ id: "planted-abs-forms", ts: new Date().toISOString(), summary: "forms", changedFiles: rels.slice(1), diffSummary: null }) + "\n",
+    "utf8",
+  );
+  const r = backup.restoreBackup("planted-abs");
+  assert.ok(!fs.existsSync(target), "the outside file was written");
+  assert.deepStrictEqual(r.restored, []);
+  assert.deepStrictEqual(refusedRels(r), rels.slice(0, 1));
+  assert.deepStrictEqual(refusedRels(backup.restoreBackup("planted-abs-forms")), rels.slice(1));
+});
+
+if (process.platform === "win32") {
+  ok("a row under a junction is refused and listed; the junction's target is unchanged", () => {
+    const target = path.join(OUTSIDE, "behind");
+    fs.mkdirSync(path.join(target, "deeper"), { recursive: true });
+    fs.writeFileSync(path.join(target, "held.txt"), "mine\n", "utf8");
+    const link = path.join(ROOT, "linked");
+    fs.symlinkSync(target, link, "junction");
+    try {
+      const rels = ["linked/held.txt", "linked/new.txt", "linked/deeper/new.txt"];
+      plantRow("planted-link", rels);
+      const r = backup.restoreBackup("planted-link");
+      assert.strictEqual(fs.readFileSync(path.join(target, "held.txt"), "utf8"), "mine\n", "written through the junction");
+      assert.deepStrictEqual(fs.readdirSync(target).sort(), ["deeper", "held.txt"]);
+      assert.deepStrictEqual(fs.readdirSync(path.join(target, "deeper")), []);
+      assert.deepStrictEqual(r.restored, []);
+      assert.deepStrictEqual(refusedRels(r), rels);
+    } finally {
+      fs.unlinkSync(link);
+    }
+  });
+} else {
+  console.log("  skip a row under a junction (needs Windows junctions)");
+}
+
+ok("a plain backup and restore of the project's own files still restores them, with nothing refused", () => {
+  const own = path.join(ROOT, "own", "nested", "file.txt");
+  fs.mkdirSync(path.dirname(own), { recursive: true });
+  fs.writeFileSync(own, "before\n", "utf8");
+  const made = backup.createBackup([own, path.join(ROOT, "not-there-yet.txt")], { summary: "own" });
+  fs.rmSync(path.join(ROOT, "own"), { recursive: true, force: true });
+  const r = backup.restoreBackup(made.id);
+  assert.deepStrictEqual(r.restored, ["own/nested/file.txt"]);
+  assert.deepStrictEqual(r.refused, [], "a row with no held copy is skipped silently");
+  assert.strictEqual(fs.readFileSync(own, "utf8"), "before\n");
+});
+
+ok("a write that fails is listed with its code", () => {
+  const own = path.join(ROOT, "read-only.txt");
+  fs.writeFileSync(own, "before\n", "utf8");
+  const made = backup.createBackup([own], { summary: "read only" });
+  fs.writeFileSync(own, "after\n", "utf8");
+  fs.chmodSync(own, 0o444);
+  try {
+    const r = backup.restoreBackup(made.id);
+    assert.deepStrictEqual(r.restored, []);
+    assert.deepStrictEqual(refusedRels(r), ["read-only.txt"]);
+    assert.match(r.refused[0].why, /E[A-Z]+/);
+  } finally {
+    fs.chmodSync(own, 0o644);
+  }
+});
+
+ok("entryRefusals names every refused row, of the changed files and of the created list", () => {
+  const abs = path.join(OUTSIDE, "absolute.txt");
+  const entry = {
+    changedFiles: ["own/nested/file.txt", "../up.txt", abs],
+    diffSummary: JSON.stringify({ created: ["new/file.txt", "../made.txt"] }),
+  };
+  const r = backup.entryRefusals(entry, ROOT);
+  assert.deepStrictEqual(r.map((x) => x.rel), ["../up.txt", abs, "../made.txt"]);
+  assert.ok(r.every((x) => x.why), JSON.stringify(r));
+});
+
+ok("entryRefusals refuses nothing for an honest entry, with or without a created list", () => {
+  const entry = { changedFiles: ["own/nested/file.txt", "not-there-yet.txt"], diffSummary: "a note, not a list" };
+  assert.deepStrictEqual(backup.entryRefusals(entry, ROOT), []);
+  assert.deepStrictEqual(backup.entryRefusals({ ...entry, diffSummary: null }, ROOT), []);
+});
+
+ok("every undo form checks the entry before it first backs up, restores or deletes", () => {
+  const SCRIPTS = path.join(__dirname, "..");
+  const forms = [
+    ["models/swap.js", "function restoreFrom(", "\nfunction fail("],
+    ["models/swap.js", "function undo(", "\nmodule.exports"],
+    ["dispatch.js", "function cmdRevert(", "function cmdHelp("],
+    ["dispatch/gui.js", '"/api/revert"', '"/api/shutdown"'],
+    ["dispatch/presets.js", "function undoPreset(", "function recordOverride("],
+  ];
+  for (const [file, from, to] of forms) {
+    const src = fs.readFileSync(path.join(SCRIPTS, file), "utf8").replace(/\r\n/g, "\n");
+    const start = src.indexOf(from);
+    const end = src.indexOf(to, start);
+    assert.ok(start >= 0 && end > start, `${file}: ${from} not found`);
+    const body = src.slice(start, end).replace(/\/\/.*$/gm, "");
+    const check = body.indexOf("entryRefusals(");
+    const first = body.slice(from.length).search(/createBackup|takeBackup\(|restoreBackup|restoreFrom\(root|rmSync\(/) + from.length;
+    assert.ok(check >= 0, `${file} ${from}: the entry is not checked`);
+    assert.ok(first >= from.length && check < first, `${file} ${from}: the entry is checked after the first write`);
+  }
+
+  const rollbacks = [
+    ["models/swap.js", "const rollback = (why) => {", "\n  try {"],
+    ["models/catalog-edit.js", "writeReplacing(data.file, p.text);", "const lines = [`done:"],
+  ];
+  for (const [file, from, to] of rollbacks) {
+    const src = fs.readFileSync(path.join(SCRIPTS, file), "utf8").replace(/\r\n/g, "\n").replace(/\/\/.*$/gm, "");
+    const start = src.indexOf(from);
+    const end = src.indexOf(to, start);
+    assert.ok(start >= 0 && end > start, `${file}: ${from} not found`);
+    const body = src.slice(start + from.length, end);
+    assert.ok(/\brestoreFrom\(root, api, entry\.id\)/.test(body), `${file}: the rollback does not restore through restoreFrom`);
+    assert.doesNotMatch(body, /restoreBackup|rmSync|unlinkSync|copyFileSync|writeFileSync/, `${file}: the rollback restores or deletes on its own`);
+  }
+});
+
+function freshRing(ids) {
+  fs.rmSync(backup.BACKUP_DIR, { recursive: true, force: true });
+  fs.mkdirSync(backup.BACKUP_DIR, { recursive: true });
+  for (const id of ids) {
+    if (/^filler-/.test(id)) {
+      fs.mkdirSync(inRing(id));
+      fs.writeFileSync(path.join(inRing(id), "held.txt"), id, "utf8");
+    }
+  }
+  const rows = ids.map((id) => JSON.stringify({ id, ts: "2000-01-01T00:00:00.000Z", summary: id, changedFiles: [], diffSummary: null }));
+  fs.writeFileSync(path.join(backup.BACKUP_DIR, "index.jsonl"), rows.join("\n") + "\n", "utf8");
+}
+const fillers = (n) => Array.from({ length: n }, (_, i) => `filler-${String(i).padStart(2, "0")}`);
+const victim = (dir) => {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "kept.txt"), "mine\n", "utf8");
+  return path.join(dir, "kept.txt");
+};
+
+ok("a full honest ring still prunes its oldest folder, and prints nothing", () => {
+  freshRing(fillers(50));
+  const { lines } = run(() => backup.createBackup([], { summary: "one more" }));
+  assert.ok(!fs.existsSync(inRing("filler-00")), "the oldest folder is still there");
+  assert.ok(fs.existsSync(inRing("filler-01")));
+  assert.strictEqual(indexLines().length, 50);
+  assert.deepStrictEqual(lines, []);
+});
+
+ok("one backup over a planted ring of 51 rows leaves the folder its oldest row leads out to", () => {
+  const kept = victim(path.join(backup.BACKUP_DIR, "..", "outside"));
+  freshRing(["../outside", ...fillers(50)]);
+  run(() => backup.createBackup([], { summary: "one more" }));
+  assert.ok(fs.existsSync(kept), "the folder outside the ring was deleted");
+});
+
+ok("a row whose id leads out of the ring removes nothing and is named in one line", () => {
+  const beside = victim(path.join(backup.BACKUP_DIR, "..", "outside"));
+  const away = victim(path.join(OUTSIDE, "victim"));
+  const out = path.relative(backup.BACKUP_DIR, path.join(OUTSIDE, "victim")).split(path.sep).join("/");
+  const bad = ["../outside", out, path.join(OUTSIDE, "victim"), ".", ".."];
+  freshRing([...bad, ...fillers(51 - bad.length)]);
+  const lines = [];
+  for (let i = 0; i < bad.length; i++) {
+    lines.push(...run(() => backup.createBackup([], { summary: `push ${i}` })).lines);
+  }
+  assert.ok(fs.existsSync(beside), "the folder beside the ring was deleted");
+  assert.ok(fs.existsSync(away), "the folder outside the project was deleted");
+  assert.ok(fs.existsSync(inRing("filler-45")), "the ring lost its newer folders");
+  assert.strictEqual(lines.length, bad.length, lines.join("|"));
+  bad.forEach((id, i) => assert.ok(lines[i].startsWith(`not pruned: ${id} (`), lines[i]));
+});
+
+if (process.platform === "win32") {
+  ok("a row naming a junction in the ring removes nothing and is named", () => {
+    const behind = victim(path.join(OUTSIDE, "behind-ring"));
+    freshRing(["linked-row", ...fillers(49)]);
+    fs.symlinkSync(path.dirname(behind), inRing("linked-row"), "junction");
+    const { lines } = run(() => backup.createBackup([], { summary: "one more" }));
+    assert.ok(fs.lstatSync(inRing("linked-row")).isSymbolicLink(), "the junction was removed");
+    assert.ok(fs.existsSync(behind), "the junction's target was emptied");
+    assert.strictEqual(lines.length, 1, lines.join("|"));
+    assert.ok(lines[0].startsWith("not pruned: linked-row ("), lines[0]);
+    fs.unlinkSync(inRing("linked-row"));
+  });
+} else {
+  console.log("  skip a row naming a junction in the ring (needs Windows junctions)");
+}
+
 process.chdir(os.tmpdir());
 fs.rmSync(ROOT, { recursive: true, force: true });
+fs.rmSync(OUTSIDE, { recursive: true, force: true });
 console.log(`\nbackup: ${pass}/${pass + fail} pass`);
 process.exit(fail ? 1 : 0);

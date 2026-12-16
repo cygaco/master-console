@@ -106,22 +106,15 @@ function templatesDirFor(io, repoRoot) {
   }
 }
 
-function listTemplates(io, dir, prefix = "") {
-  const files = [];
-  for (const name of io.readdirSync(path.join(dir, prefix)).sort()) {
-    const relName = prefix ? `${prefix}/${name}` : name;
-    const from = path.join(dir, relName);
-    const stat = io.lstatSync(from);
-    if (stat.isSymbolicLink()) throw new Refusal(1, `the kit itself contains a link, which is not copied: ${from}`);
-    if (stat.isDirectory()) {
-      files.push(...listTemplates(io, dir, relName));
-      continue;
-    }
-    let rel = relName.endsWith(".tmpl") ? relName.slice(0, -".tmpl".length) : relName;
+function listTemplates(recordRoot, dir) {
+  const { loadShippedTemplates } = require("../scaffold/app.js");
+  const shipped = loadShippedTemplates(recordRoot, dir, { closed: true });
+  if (!shipped.ok) throw new Refusal(1, `the kit was not copied: ${shipped.error}`);
+  return shipped.files.map(({ relInSrc, buf }) => {
+    let rel = relInSrc.endsWith(".tmpl") ? relInSrc.slice(0, -".tmpl".length) : relInSrc;
     if (rel === "gitignore") rel = ".gitignore";
-    files.push({ from, rel });
-  }
-  return files;
+    return { buf, rel };
+  });
 }
 
 function findConflicts(io, target, files) {
@@ -166,8 +159,7 @@ function copy(opts, deps) {
   }
   if (existing.path === target) refuseLinksInside(io, target);
 
-  const files = listTemplates(io, deps.templatesDir || templatesDirFor(io, repoRoot));
-  if (!files.length) throw new Refusal(1, "the kit has no files to copy");
+  const files = listTemplates(deps.recordRoot || repoRoot, deps.templatesDir || templatesDirFor(io, repoRoot));
   for (const f of files) {
     f.to = path.join(target, f.rel);
     if (!insideTarget(target, f.to)) throw new Refusal(1, `a kit file would land outside the folder: ${f.rel}`);
@@ -188,7 +180,7 @@ function copy(opts, deps) {
       for (const f of files) {
         io.mkdirSync(path.dirname(f.to), { recursive: true });
         walkAncestors(io, path.dirname(f.to));
-        io.writeFileSync(f.to, io.readFileSync(f.from), { flag: "wx" });
+        io.writeFileSync(f.to, f.buf, { flag: "wx" });
         written.push(f.rel);
       }
     } catch (err) {

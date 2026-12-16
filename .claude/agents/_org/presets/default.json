@@ -20,8 +20,9 @@
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "high" }
     ],
     "beta": [
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "high" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "high" },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "high" }
     ],
     "gamma": [
@@ -34,18 +35,21 @@
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "xhigh" }
     ],
     "director-of-product": [
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "high" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "high" },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "high" }
     ],
     "product-lead": [
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "xhigh" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "xhigh" },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "xhigh" }
     ],
     "design-lead": [
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "xhigh" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "xhigh" },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "xhigh" }
     ],
     "quality-lead": [
@@ -104,7 +108,7 @@
     ],
     "security-reviewer": [
       { "provider": "antigravity", "model": "gemini-4-neon-high", "effort": null },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "high" },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "high" }
     ],
@@ -116,34 +120,39 @@
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "high" }
     ],
     "director-of-growth": [
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "high" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "high" },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "high" }
     ],
     "research-lead": [
       { "provider": "antigravity", "model": "gemini-4-neon-high", "effort": null },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "high" },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "high" }
     ],
     "copy-lead": [
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "xhigh" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "xhigh" },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "xhigh" }
     ],
     "conversion-lead": [
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "xhigh" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "xhigh" },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "xhigh" }
     ],
     "marketing-lead": [
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "high" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "high" },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "high" }
     ],
     "ops-analyst": [
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "xhigh" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "xhigh" },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "xhigh" }
     ],
     "skeleton-builder": [
@@ -151,8 +160,9 @@
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "high" }
     ],
     "cabinet": [
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "xhigh" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "xhigh" },
-      { "provider": "antigravity", "model": "gemini-4-argon-high", "effort": null },
+      { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "xhigh" }
     ]
   }

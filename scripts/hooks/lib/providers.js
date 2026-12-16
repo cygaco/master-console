@@ -218,7 +218,7 @@ function suggestFallbackProvider(failedProvider, cfg) {
   return target;
 }
 
-const OPENAI_FLAGSHIP = process.env.OPENAI_FLAGSHIP_MODEL || "gpt-5.6-sol";
+const OPENAI_DEFAULT = process.env.OPENAI_FLAGSHIP_MODEL || "gpt-6.2-sol";
 const OPENAI_MINI = process.env.OPENAI_MINI_MODEL || "gpt-5.6-luna";
 
 function readReasoningEnv(canonical, legacy, fallback) {
@@ -274,8 +274,8 @@ function getReasoningEffort(role) {
 }
 
 const LEGACY_OPENAI_ALIAS_PIN = Object.freeze({
-  reviewer: () => OPENAI_FLAGSHIP,
-  compliance: () => OPENAI_FLAGSHIP,
+  reviewer: () => OPENAI_DEFAULT,
+  compliance: () => OPENAI_DEFAULT,
   qa: () => OPENAI_MINI,
 });
 function legacyAliasPin(role, providerName) {
@@ -292,17 +292,17 @@ const DEFAULT_PROVIDERS = {
   },
   openai: {
     cli: "codex",
-    default_model: OPENAI_FLAGSHIP,
-    flagship: OPENAI_FLAGSHIP,
+    default_model: OPENAI_DEFAULT,
+    flagship: OPENAI_DEFAULT,
     mini: OPENAI_MINI,
     fallback: "claude",
     syntax: `codex exec --sandbox workspace-write {reasoning} -m {model} -`,
   },
   antigravity: {
     cli: "agy",
-    default_model: process.env.ANTIGRAVITY_MODEL || "gemini-4-argon-high",
+    default_model: process.env.ANTIGRAVITY_MODEL || "gemini-4-neon-high",
     fallback: "openai",
-    syntax: `agy {reasoning} --model {model} --print-timeout 90s -p`,
+    syntax: `agy {reasoning} --model {model} --print-timeout 600s -p`,
   },
 };
 
@@ -491,20 +491,21 @@ function buildProviderArgv(providerName, model, reasoningArgs = [], opts = {}) {
     const agyModel = require("../../dispatch/catalog").agyModelName(model);
     const agyTimeoutRaw = mcEnv.readEnv("AGY_PRINT_TIMEOUT");
     const grammar = /^[0-9]+(ms|s|m|h)?$/;
-    let agyTimeout = "90s";
+    let agyTimeout;
     let printTimeoutNote = null;
     if (agyTimeoutRaw && grammar.test(agyTimeoutRaw)) {
       agyTimeout = agyTimeoutRaw;
-    } else if (opts.role === "security-reviewer") {
+    } else {
       const { foregroundAwareTimeout, WRAPPER_DEFAULTS } = require("../../dispatch/timeout-policy");
       const wrapperMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
         ? opts.timeoutMs
         : foregroundAwareTimeout(WRAPPER_DEFAULTS["run-provider"], opts);
-      const wantMs = 600 * 1000;
+      const wantSeconds = 600;
+      const wantMs = wantSeconds * 1000;
       const ceilingMs = Math.max(30 * 1000, wrapperMs - 30 * 1000);
       const useMs = Math.min(wantMs, ceilingMs);
       agyTimeout = `${Math.floor(useMs / 1000)}s`;
-      if (useMs < wantMs) printTimeoutNote = `print timeout clamped to ${agyTimeout} (wrapper bound ${Math.floor(wrapperMs / 1000)}s minus a 30s margin; set MC_DISPATCH_BACKGROUND=1 for the full 600s)`;
+      if (useMs < wantMs) printTimeoutNote = `print timeout clamped to ${agyTimeout} (wrapper bound ${Math.floor(wrapperMs / 1000)}s minus a 30s margin; set MC_DISPATCH_BACKGROUND=1 for the full ${wantSeconds}s)`;
     }
     const writes = (!opts.sandbox || opts.sandbox === "workspace-write") && roleWritesFiles(opts.role, opts);
     const toolArgs = writes ? [] : require("../../dispatch/safe-spawn").AGY_NO_TOOLS_ARGS;

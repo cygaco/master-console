@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Bash
 disallowedTools: Agent, Edit, Write
 model: claude-opus-5-5
 provider: openai
-provider_model: gpt-6.2-sol
+provider_model: gpt-6.3-astra
 provider_fallback: claude
 provider_reasoning_effort: xhigh
 maxTurns: 20

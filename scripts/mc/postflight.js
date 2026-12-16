@@ -72,10 +72,7 @@ function runBuiltinCheck(name, targetRoot) {
       evidence: {},
     };
   }
-  const candidates = [
-    path.join(__dirname, "..", "..", rel),
-    path.join(targetRoot, rel),
-  ];
+  const candidates = [path.join(__dirname, "..", "..", rel)];
   let scriptAbs = null;
   for (const c of candidates) {
     if (fs.existsSync(c)) {
@@ -87,7 +84,7 @@ function runBuiltinCheck(name, targetRoot) {
     return {
       name,
       status: "degraded",
-      reason: `script not found: ${rel}`,
+      reason: `not run: ${rel} is not part of this version`,
       durationMs: Date.now() - start,
       evidence: { searched: candidates },
     };
@@ -117,37 +114,12 @@ function runBuiltinCheck(name, targetRoot) {
 
 function runWarpHealthRollup(targetRoot) {
   const start = Date.now();
-  const candidates = [
-    path.join(__dirname, "..", "check", "mc-health.js"),
-    path.join(targetRoot, "scripts", "check", "mc-health.js"),
-    path.join(__dirname, "..", "..", "scripts", "check", "mc-health.js"),
-  ];
-  let scriptAbs = null;
-  for (const c of candidates) {
-    if (fs.existsSync(c)) {
-      scriptAbs = c;
-      break;
-    }
-  }
-  if (!scriptAbs) {
-    return {
-      name: "mc-health",
-      status: "degraded",
-      reason: "/mc:health rollup script not present yet",
-      durationMs: Date.now() - start,
-      evidence: { searched: candidates },
-    };
-  }
-  const r = runNodeCheck(scriptAbs, ["--json"], targetRoot);
   return {
     name: "mc-health",
-    status: r.status === 0 ? "green" : "red",
-    reason: `exit code ${r.status}`,
+    status: "degraded",
+    reason: "not run: no health rollup script is part of this version",
     durationMs: Date.now() - start,
-    evidence: {
-      stdout: (r.stdout || "").slice(0, 4096),
-      stderr: (r.stderr || "").slice(0, 4096),
-    },
+    evidence: {},
   };
 }
 

@@ -55,6 +55,10 @@ function createProductRepo(opts) {
   const refusal = _existingDirRefusal(repoPath);
   if (refusal) return refusal;
 
+  const { loadShippedTemplates } = require("../scaffold/app");
+  const templates = loadShippedTemplates(MC_ROOT, TEMPLATES_DIR, { closed: true });
+  if (!templates.ok) return { ok: false, code: 4, error: `${slug} not created: ${templates.error}` };
+
   log(`scaffolding ${slug} at ${repoPath}... running /mc:setup... done.`);
   fs.mkdirSync(repoPath, { recursive: true });
 
@@ -65,7 +69,7 @@ function createProductRepo(opts) {
   }
 
   _seedGitIdentity(repoPath);
-  _copyTemplates(TEMPLATES_DIR, repoPath, slug);
+  _copyTemplates(templates.files, repoPath, slug);
 
   const gitAdd = spawnSync("git", ["add", "-A"], { cwd: repoPath, encoding: "utf8" });
   if (gitAdd.status !== 0) return { ok: false, code: 4, error: `git add failed: ${gitAdd.stderr}` };
@@ -166,21 +170,13 @@ function _existingDirRefusal(repoPath) {
   return { ok: false, code: 4, error: `Directory already exists: ${repoPath}. Remove it first or use /portfolio:register.` };
 }
 
-function _copyTemplates(srcDir, destDir, slugVal) {
-  if (!fs.existsSync(srcDir)) return;
-  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
-  for (const entry of entries) {
-    const srcPath = path.join(srcDir, entry.name);
-    const destName = entry.name.endsWith(".tmpl") ? entry.name.slice(0, -5) : entry.name;
-    const destPath = path.join(destDir, destName);
-    if (entry.isDirectory()) {
-      fs.mkdirSync(destPath, { recursive: true });
-      _copyTemplates(srcPath, destPath, slugVal);
-    } else {
-      let content = fs.readFileSync(srcPath, "utf8");
-      content = content.replace(/\{\{SLUG\}\}/g, slugVal);
-      fs.writeFileSync(destPath, content, "utf8");
-    }
+function _copyTemplates(files, destDir, slugVal) {
+  for (const f of files) {
+    const parts = f.relInSrc.split("/");
+    const name = parts.pop();
+    const destPath = path.join(destDir, ...parts, name.endsWith(".tmpl") ? name.slice(0, -5) : name);
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    fs.writeFileSync(destPath, f.buf.toString("utf8").replace(/\{\{SLUG\}\}/g, slugVal), "utf8");
   }
 }
 

@@ -18,11 +18,11 @@ function test(name, fn) {
   try { fn(); passed++; } catch (e) { failures.push(`${name}: ${e.message}`); }
 }
 
-test("getProviderConfig(antigravity) → cli agy, gemini-4-argon-high, cross-family openai fallback", () => {
+test("getProviderConfig(antigravity) → cli agy, gemini-4-neon-high, cross-family openai fallback", () => {
   const cfg = getProviderConfig("antigravity");
   assert.ok(cfg, "antigravity config missing");
   assert.equal(cfg.cli, "agy");
-  assert.equal(cfg.default_model, "gemini-4-argon-high");
+  assert.equal(cfg.default_model, "gemini-4-neon-high");
   assert.equal(cfg.fallback, "openai");
   assert.ok(/agy/.test(cfg.syntax) && /-p/.test(cfg.syntax), "syntax must name agy + -p");
 });
@@ -108,34 +108,46 @@ test("buildProviderArgv(antigravity) → agy --model translates slug→display, 
   const timeoutOf = (built) => built.argv[built.argv.indexOf("--print-timeout") + 1];
   const agy = (opts) => buildProviderArgv("antigravity", "gemini-4-argon-high", [], { prompt: "p", ...opts });
 
-  test("agy print timeout: any other role keeps the 90s default", () => {
+  test("agy print timeout: every role defaults to 600s when the wrapper may run that long (background)", () => {
     withEnv({}, () => {
-      assert.equal(timeoutOf(agy({ role: "backend-reviewer" })), "90s");
-      assert.equal(timeoutOf(agy({})), "90s");
+      for (const role of ["backend-reviewer", "security-reviewer", undefined]) {
+        const b = agy({ role, background: true, timeoutMs: 900000 });
+        assert.equal(timeoutOf(b), "600s");
+        assert.equal(b.printTimeoutNote, undefined);
+        assert.ok(assertArgs("agy", b.argv).ok);
+      }
+      assert.equal(timeoutOf(agy({ role: "backend-reviewer", background: true })), "600s");
     });
   });
-  test("agy print timeout: the security reviewer's Google pass defaults to 600s when the wrapper may run that long (background)", () => {
+  test("agy print timeout CLAMP: a foreground wrapper bound of 540s pulls any role to 510s and says so", () => {
     withEnv({}, () => {
-      const b = agy({ role: "security-reviewer", background: true, timeoutMs: 900000 });
-      assert.equal(timeoutOf(b), "600s");
-      assert.equal(b.printTimeoutNote, undefined);
-      assert.ok(assertArgs("agy", b.argv).ok);
-    });
-  });
-  test("agy print timeout CLAMP: a foreground wrapper (540s) pulls the security default to 510s and says so", () => {
-    withEnv({}, () => {
-      for (const opts of [{ role: "security-reviewer" }, { role: "security-reviewer", timeoutMs: 540000 }]) {
-        const b = agy(opts);
-        assert.equal(timeoutOf(b), "510s", JSON.stringify(opts));
+      for (const role of ["backend-reviewer", "security-reviewer", undefined]) {
+        const b = agy({ role, timeoutMs: 540000 });
+        assert.equal(timeoutOf(b), "510s", String(role));
         assert.match(b.printTimeoutNote, /clamped to 510s/);
         assert.ok(assertArgs("agy", b.argv).ok);
       }
     });
   });
-  test("agy print timeout CLAMP: always below the wrapper bound, with a floor of 30s", () => {
+  test("agy print timeout CLAMP: with no wrapper bound given, a foreground call is clamped to 510s with the note", () => {
     withEnv({}, () => {
-      assert.equal(timeoutOf(agy({ role: "security-reviewer", timeoutMs: 300000 })), "270s");
-      assert.equal(timeoutOf(agy({ role: "security-reviewer", timeoutMs: 20000 })), "30s");
+      for (const role of ["backend-reviewer", "security-reviewer", undefined]) {
+        const b = agy({ role });
+        assert.equal(timeoutOf(b), "510s", String(role));
+        assert.match(b.printTimeoutNote, /clamped to 510s/);
+      }
+    });
+  });
+  test("agy print timeout CLAMP: always below the wrapper bound minus 30s, with a floor of 30s", () => {
+    withEnv({}, () => {
+      for (const role of ["backend-reviewer", "security-reviewer", undefined]) {
+        assert.equal(timeoutOf(agy({ role, timeoutMs: 330000 })), "300s");
+        assert.equal(timeoutOf(agy({ role, timeoutMs: 329000 })), "299s");
+        const b = agy({ role, timeoutMs: 120000 });
+        assert.equal(timeoutOf(b), "90s");
+        assert.match(b.printTimeoutNote, /clamped to 90s/);
+        assert.equal(timeoutOf(agy({ role, timeoutMs: 20000 })), "30s");
+      }
     });
   });
   test("agy print timeout: an explicit env value wins (for the security role too, not clamped)", () => {
@@ -145,9 +157,9 @@ test("buildProviderArgv(antigravity) → agy --model translates slug→display, 
       withEnv({ [key]: "120s" }, () => assert.equal(timeoutOf(agy({ role: "backend-reviewer" })), "120s", key));
     }
   });
-  test("agy print timeout: a malformed env value falls back to the role's default (never reaches argv)", () => {
+  test("agy print timeout: a malformed env value falls back to the default (never reaches argv)", () => {
     withEnv({ MC_AGY_PRINT_TIMEOUT: "ten minutes; rm -rf" }, () => {
-      assert.equal(timeoutOf(agy({ role: "backend-reviewer" })), "90s");
+      assert.equal(timeoutOf(agy({ role: "backend-reviewer" })), "510s");
       assert.equal(timeoutOf(agy({ role: "security-reviewer" })), "510s");
     });
   });
@@ -159,7 +171,7 @@ test("catalog.agyModelName: slug→display for antigravity, UNCHANGED otherwise"
   assert.ok(m, "antigravity model entry present");
   assert.equal(m.agyModelName, "Gemini 3.1 Pro (High)", "agyModelName field present + exact display name");
   assert.equal(catalog.agyModelName("gemini-3.1-pro-high"), "Gemini 3.1 Pro (High)");
-  assert.equal(catalog.agyModelName("gemini-4-argon-high"), "Gemini 4 Argon (High)", "the live default resolves to its display name");
+  assert.equal(catalog.agyModelName("gemini-4-neon-high"), "Gemini 4 Neon (High)", "the live default resolves to its display name");
   assert.equal(catalog.agyModelName("gpt-5.6-sol"), "gpt-5.6-sol", "non-antigravity id unchanged (zero blast radius)");
   assert.equal(catalog.agyModelName("some-unmapped-id"), "some-unmapped-id", "unmapped id unchanged");
 });

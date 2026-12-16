@@ -35,7 +35,7 @@ t("shipped rows are merged and valid", () => {
     assert.ok(ids.includes(id), id);
   }
   assert.strictEqual(new Set(ids).size, ids.length, "no duplicate ids");
-  assert.strictEqual(catalog.PROVIDERS.antigravity.defaultModel, "gemini-4-argon-high");
+  assert.strictEqual(catalog.PROVIDERS.antigravity.defaultModel, "gemini-4-neon-high");
 });
 
 t("shipped openai rows merge and validate", () => {
@@ -45,7 +45,7 @@ t("shipped openai rows merge and validate", () => {
     assert.strictEqual(m.displayName, id);
     assert.strictEqual(catalog.validateTuple("openai", id), null);
   }
-  assert.strictEqual(catalog.PROVIDERS.openai.defaultModel, "gpt-6.1-sol");
+  assert.strictEqual(catalog.PROVIDERS.openai.defaultModel, "gpt-6.2-sol");
 });
 
 t("validateTuple accepts a data row", () => {

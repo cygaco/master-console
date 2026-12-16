@@ -4,6 +4,7 @@
   "_note_plain_router_removal": "The last six literals are the old skill router, its catalog generator and its phrase checks, removed by design when the plain-language hooks took over routing. Only historical records still cite them (CHANGELOG.md, trackers/ epics and the roadmap archive), which are not rewritten.",
   "_note_install_time": "Exact literals the setup and scaffold steps write into a project: .claude/framework-installed.json, PROJECT.md, _mc/MANIFEST.json, and the optional _mc/settings/defaults.json that bootstrap copies when its layout carries one. They are absent from a source checkout and from the product tree before setup, so a doc that cites them is correct. Exact paths only, never a prefix.",
   "_note_install_absent": "The installAbsent class lists framework-source files that an installed product never carries (the public-tree and codemod tooling, the installer and a few framework-only scripts), plus two archive files a product creates later. It is honoured only when the repo-role resolver reads consumer from files in the tree, never from the role environment variable, and never in the framework repo. The live test checks every entry exists in the framework repo and none is a file the install ships.",
+  "_note_older_backup_folder": "The literal .claude/agents/.system is how the checker reads the older backup folder .claude/agents/.system/dispatch-backups (it takes .system for a file ending). Earlier versions' backup tool made that folder in a person's project; it is not in the source tree, and the release notes name it among the folders where a link stops an install or an update.",
   "pathPrefixes": [
     "runtime/",
     "framework/releases/",
@@ -51,7 +52,8 @@
     "scripts/generate-skill-catalog.js",
     "scripts/checks/skill-says-lint.js",
     "scripts/checks/skill-catalog-says.test.js",
-    "scripts/checks/voice-router-fixtures.js"
+    "scripts/checks/voice-router-fixtures.js",
+    ".claude/agents/.system"
   ],
   "installAbsent": {
     "pathPrefixes": [

@@ -151,7 +151,69 @@ needsGit("T2 session-stop.js: a clip.exe planted in the project never runs; the 
 
 const SCRIPTS = path.join(ROOT, "scripts");
 function stripComments(src) {
-  return src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).split("\n").map((l) => (/^\s*\/\//.test(l) ? "" : l)).join("\n");
+  let out = "";
+  let i = 0;
+  let quote = null;
+  const stack = [];
+  while (i < src.length) {
+    const c = src[i];
+    const d = src[i + 1];
+    if (quote !== null) {
+      if (c === "\\") { out += src.slice(i, i + 2); i += 2; continue; }
+      if (c === quote || c === "\n") quote = null;
+      out += c; i++; continue;
+    }
+    if (stack.length > 0 && stack[stack.length - 1] === "T") {
+      if (c === "\\") { out += src.slice(i, i + 2); i += 2; continue; }
+      if (c === "`") stack.pop();
+      else if (c === "$" && d === "{") { stack.push(0); out += "${"; i += 2; continue; }
+      out += c; i++; continue;
+    }
+    if (c === "/" && d === "*") {
+      const end = src.indexOf("*/", i + 2);
+      const stop = end === -1 ? src.length : end + 2;
+      out += src.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop; continue;
+    }
+    if (c === "/" && d === "/") {
+      const nl = src.indexOf("\n", i);
+      const stop = nl === -1 ? src.length : nl;
+      const lineStart = out.slice(out.lastIndexOf("\n") + 1);
+      out += /^\s*$/.test(lineStart) ? " ".repeat(stop - i) : src.slice(i, stop);
+      i = stop; continue;
+    }
+    if (c === "/") {
+      const before = out.replace(/\s+$/, "");
+      const prev = before.slice(-1);
+      const word = (/([A-Za-z_$][\w$]*)$/.exec(before) || [])[1];
+      const startsValue = before === "" || "(,=:[!&|?{};+-*%<>~^".includes(prev) || /^(return|typeof|case|in|of|delete|void|throw|else|do)$/.test(word || "");
+      if (startsValue) {
+        let k = i + 1;
+        let inClass = false;
+        while (k < src.length && src[k] !== "\n") {
+          if (src[k] === "\\") { k += 2; continue; }
+          if (src[k] === "[") inClass = true;
+          else if (src[k] === "]") inClass = false;
+          else if (src[k] === "/" && !inClass) break;
+          k++;
+        }
+        if (k < src.length && src[k] === "/") {
+          out += src.slice(i, k + 1);
+          i = k + 1;
+          continue;
+        }
+      }
+    }
+    if (c === '"' || c === "'") quote = c;
+    else if (c === "`") stack.push("T");
+    else if (stack.length > 0 && c === "{") stack[stack.length - 1]++;
+    else if (stack.length > 0 && c === "}") {
+      if (stack[stack.length - 1] === 0) stack.pop();
+      else stack[stack.length - 1]--;
+    }
+    out += c; i++;
+  }
+  return out;
 }
 function resolveScript(base, spec) {
   for (const c of [spec, spec + ".js", path.join(spec, "index.js")]) {
@@ -177,8 +239,11 @@ function hookSeeds() {
   return seeds;
 }
 function reachedFiles() {
+  return reachedFrom([...hookSeeds(), path.join(SCRIPTS, "mc", "providers-status.js")]);
+}
+function reachedFrom(seeds) {
   const seen = new Set();
-  const queue = [...hookSeeds(), path.join(SCRIPTS, "mc", "providers-status.js")];
+  const queue = [...seeds];
   while (queue.length) {
     const f = queue.pop();
     if (seen.has(f) || !f.startsWith(SCRIPTS)) continue;
@@ -233,6 +298,7 @@ function startsIn(src) {
   return out;
 }
 const ALLOWED_VARIABLE = {
+  "scripts/hooks/lib/tool-path.js": ["l.file"],
   "scripts/hooks/format.js": ["taskkill"],
   "scripts/dispatch-claude.js": ["BIN", "tk"],
   "scripts/dispatch/reap-orphans.js": ["powershellExe", "tk"],
@@ -280,6 +346,79 @@ ok("T3 no file a hook reaches starts a program by a bare name, a relative path o
     for (const h of offences(r, fs.readFileSync(f, "utf8"))) bad.push(`${r}: ${h}`);
   }
   assert.deepStrictEqual(bad, [], "bare-name starts:\n      " + bad.join("\n      "));
+});
+
+ok("T3 a /* inside a string no longer hides the code after it: a bare spawnSync behind one is reported", () => {
+  const head = 'const { spawnSync } = require("child_process");\n';
+  const hidden = head + 'const s = "_requirements/*, _docs/";\nspawnSync("node", [rmGen]);\nconst t = "*/";\n';
+  assert.ok(offences("x.js", hidden).length > 0, "the scan did not see the bare node after a string holding /*");
+  const inTemplate = head + "const s = `a/* ${x} b`;\nspawnSync(\"git\", []);\nconst t = `*/`;\n";
+  assert.ok(offences("x.js", inTemplate).length > 0, "the scan did not see the bare git after a template holding /*");
+  assert.deepStrictEqual(offences("x.js", head + '/* spawnSync("git", []) */\nconst a = 1;\n'), []);
+  assert.deepStrictEqual(offences("x.js", head + '// spawnSync("git", [])\nconst a = 1;\n'), []);
+});
+
+const SETUP_FILE = path.join(SCRIPTS, "mc-setup.js");
+const UPDATE_FILE = path.join(SCRIPTS, "mc", "update.js");
+const installerReached = () => reachedFrom([SETUP_FILE]);
+const updateReached = () => reachedFrom([UPDATE_FILE]);
+
+ok("T3 the set of files the installer reaches includes mc-setup.js, the scaffold core and the helper", () => {
+  const set = installerReached().map(rel);
+  for (const must of ["scripts/mc-setup.js", "scripts/mc/scaffold-core.js", "scripts/hooks/lib/tool-path.js", "scripts/mc/lib/install-preexisting.js"]) {
+    assert.ok(set.includes(must), must + " is not in the reached set");
+  }
+});
+
+ok("T3 no file the installer reaches starts a program by a bare name, a relative path or a shell string", () => {
+  const bad = [];
+  for (const f of installerReached()) {
+    const r = rel(f);
+    for (const h of offences(r, fs.readFileSync(f, "utf8"))) bad.push(`${r}: ${h}`);
+  }
+  assert.deepStrictEqual(bad, [], "bare-name starts:\n      " + bad.join("\n      "));
+});
+
+ok("T3 the set of files the update reaches includes update.js and the capsule commit", () => {
+  const set = updateReached().map(rel);
+  for (const must of ["scripts/mc/update.js", "scripts/mc/lib/capsule-commit.js", "scripts/mc/preflight.js", "scripts/mc/postflight.js"]) {
+    assert.ok(set.includes(must), must + " is not in the reached set");
+  }
+});
+
+ok("T3 no file the update reaches starts a program by a bare name, a relative path or a shell string", () => {
+  const bad = [];
+  for (const f of updateReached()) {
+    const r = rel(f);
+    for (const h of offences(r, fs.readFileSync(f, "utf8"))) bad.push(`${r}: ${h}`);
+  }
+  assert.deepStrictEqual(bad, [], "bare-name starts:\n      " + bad.join("\n      "));
+});
+
+const BUILTINS = new Set(require("module").builtinModules);
+function bareRequires(src) {
+  const out = [];
+  for (const m of stripComments(src).matchAll(/\brequire\(\s*["'`]([^"'`]+)["'`]\s*\)/g)) {
+    const name = m[1];
+    if (name.startsWith(".") || path.isAbsolute(name)) continue;
+    if (!name.startsWith("node:") && !BUILTINS.has(name)) out.push(name);
+  }
+  return out;
+}
+
+ok("T3 the bare-require scan sees a package by name and lets Node's own modules and relative paths through", () => {
+  assert.deepStrictEqual(bareRequires('const y = require("js-yaml");'), ["js-yaml"]);
+  assert.deepStrictEqual(bareRequires('try { return require("left-pad"); } catch {}'), ["left-pad"]);
+  assert.deepStrictEqual(bareRequires('require("fs"); require("node:path"); require("child_process"); require("./a"); require("../b/c.js")'), []);
+  assert.deepStrictEqual(bareRequires('const s = "x/*"; require("yaml");'), ["yaml"]);
+  assert.deepStrictEqual(bareRequires('// require("yaml")\n/* require("yaml") */'), []);
+});
+
+ok("T3 no file the hooks, the installer or the update reach loads a package by its bare name", () => {
+  const files = new Set([...reachedFiles(), ...installerReached(), ...updateReached()]);
+  const bad = [];
+  for (const f of files) for (const name of bareRequires(fs.readFileSync(f, "utf8"))) bad.push(`${rel(f)}: require("${name}")`);
+  assert.deepStrictEqual(bad, [], "packages loaded by name:\n      " + bad.join("\n      "));
 });
 
 function withEnv(project, pathDirs, fn) {

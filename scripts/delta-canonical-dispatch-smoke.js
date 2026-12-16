@@ -87,16 +87,16 @@ const providers = {
   claude: {
     cmd: "claude",
     test() {
-      const top = claudeServeCanary("claude-opus-5");
-      const fb = claudeServeCanary("claude-opus-4-8");
+      const top = claudeServeCanary("claude-opus-5-5");
+      const fb = claudeServeCanary("claude-sonnet-5-5");
       const ok = top.ok && fb.ok;
-      return { exit: ok ? 0 : 1, stdout: `opus-5:${top.stdout} · opus-4-8:${fb.stdout}`, stderr: "", ok };
+      return { exit: ok ? 0 : 1, stdout: `opus-5-5:${top.stdout} · sonnet-5-5:${fb.stdout}`, stderr: "", ok };
     },
   },
   openai: {
     cmd: "codex",
     test() {
-      const model = process.env.OPENAI_FLAGSHIP_MODEL || "gpt-5.6-sol";
+      const model = process.env.OPENAI_FLAGSHIP_MODEL || "gpt-6.2-sol";
       if (!isSafeModelId(model)) {
         return { exit: -1, stdout: "", stderr: `refused: OPENAI_FLAGSHIP_MODEL is not a valid model id (${JSON.stringify(String(model).slice(0, 40))})`, ok: false };
       }

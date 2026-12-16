@@ -196,23 +196,23 @@ agree — keep them in sync.
 |---------|----------|-----|
 | alpha, beta, gamma, delta | claude | orchestration / judgment |
 | builder, fixer, skeleton-builder | claude | code authoring |
-| reviewer | openai | gpt-5.6-sol xhigh — different lens on Claude's output |
-| compliance | openai | gpt-5.6-sol xhigh — cross-provider audit |
+| reviewer | openai | gpt-6.2-sol xhigh (the OpenAI default; legacy name) — different lens on Claude's output |
+| compliance | openai | gpt-6.2-sol xhigh (the OpenAI default; legacy name) — cross-provider audit |
 | qa | openai | independent failure-mode pass |
-| ops-analyst | openai | cross-run synthesis (formerly `learner`) |
+| ops-analyst | openai | gpt-6.3-astra xhigh, then gpt-6.2-sol — cross-run synthesis (formerly `learner`) |
 | redteam | openai | superseded by `security-reviewer` (antigravity/agy); back-compat FLOOR = openai, the verifiable GPT lane (the individual gemini CLI is SUNSET) |
-| design-lead | openai | gpt-6.1-sol xhigh — product design/UX/flows (ADR-0007) |
-| director-of-product | openai | gpt-6.1-sol high — product strategy/sequencing/JTBD |
-| product-lead | openai | gpt-6.1-sol xhigh — requirement authoring PRD/stories/AC |
-| director-of-growth | openai | gpt-6.1-sol high — go-to-market/message judgment |
-| copy-lead | openai | gpt-6.1-sol xhigh — direct-response copy |
-| conversion-lead | openai | gpt-6.1-sol xhigh — conversion copy + landing page |
-| marketing-lead | openai | gpt-6.1-sol high — paid media / campaigns / EQ scoring |
-| research-lead | antigravity | gemini-4-argon-high (agy "Gemini 4 Argon (High)") — audience research, thinking-on |
+| design-lead | openai | gpt-6.3-astra xhigh, then gpt-6.2-sol — product design/UX/flows (ADR-0007) |
+| director-of-product | openai | gpt-6.3-astra high, then gpt-6.2-sol — product strategy/sequencing/JTBD |
+| product-lead | openai | gpt-6.3-astra xhigh, then gpt-6.2-sol — requirement authoring PRD/stories/AC |
+| director-of-growth | openai | gpt-6.3-astra high, then gpt-6.2-sol — go-to-market/message judgment |
+| copy-lead | openai | gpt-6.3-astra xhigh, then gpt-6.2-sol — direct-response copy |
+| conversion-lead | openai | gpt-6.3-astra xhigh, then gpt-6.2-sol — conversion copy + landing page |
+| marketing-lead | openai | gpt-6.3-astra high, then gpt-6.2-sol — paid media / campaigns / EQ scoring |
+| research-lead | antigravity | gemini-4-neon-high (agy "Gemini 4 Neon (High)"), then gemini-4-carbon-high in the role's model list — audience research, thinking-on |
 | frontend-reviewer | claude | claude-opus-5-5 high — code-quality review of the Claude FE builder (see CROSS-PROVIDER FALLBACK note below) |
 | backend-reviewer | claude | claude-opus-5-5 high — code-quality review of the Claude BE builder (see CROSS-PROVIDER FALLBACK note below) |
 | qa-reviewer | claude | claude-opus-5-5 xhigh — traceability + integrity + functional (see CROSS-PROVIDER FALLBACK note below) |
-| security-reviewer | antigravity | gemini-4-neon-high via agy (Gemini lab; individual gemini CLI sunset); gemini-4-argon-high is next in the role's model list, but this role never moves down that list by itself (the single dispatch refuses instead) — 3-lab panel: + gpt-6.2-sol hunter + claude-opus-5-5@max in-process hunter + claude-opus-5-5 planner/judge (ADR-0016) |
+| security-reviewer | antigravity | gemini-4-neon-high via agy (Gemini lab; individual gemini CLI sunset); gemini-4-carbon-high is next in the role's model list, but this role never moves down that list by itself (the single dispatch refuses instead) — 3-lab panel: + gpt-6.2-sol hunter (the registry's `second_pass`) + claude-opus-5-5@max in-process hunter + claude-opus-5-5 planner/judge (ADR-0016) |
 | cabinet | openai | freeform cross-provider consult / second opinion — NO strict output schema (formerly `advisor`/`consult`) |
 
 > **CROSS-PROVIDER FALLBACK — reduces independence.** When a provider's circuit breaker is tripped (for example
@@ -255,14 +255,14 @@ reviewer.
 
 **Security runs as a 3-lab panel.** `security-reviewer` (which supersedes `redteam`)
 fires the Gemini lab via Antigravity `agy` (primary, corpus-diverse — the individual
-`gemini` CLI is SUNSET, so the Gemini lab routes through agy), then a `gpt-5.6-sol`
-jailbreak pass, then a `claude-opus-5-5` in-process hunter (last, so it never displaces
+`gemini` CLI is SUNSET, so the Gemini lab routes through agy), then a `gpt-6.2-sol`
+jailbreak pass (xhigh, passed in the call), then a `claude-opus-5-5` in-process hunter (last, so it never displaces
 the cross-family coverage; ADR-0016). A second GPT pass via the `--provider openai`
 override keeps two-model-family coverage if the agy lane is unavailable — the verifiable
 GPT floor is where the binding default sits (ADR-0031).
 
 ```bash
-node scripts/dispatch-agent.js security-reviewer <prompt-file> --provider openai --model gpt-5.6-sol
+node scripts/dispatch-agent.js security-reviewer <prompt-file> --provider openai --model gpt-6.2-sol
 ```
 
 `--provider <claude|openai|gemini>` and `--model <id>` override the manifest

@@ -76,7 +76,7 @@ console.log("(1) resolveRoute derives the route from registry fields:");
   const claudeOnly = { state: "known", providers: { claude: { signedIn: true }, openai: { signedIn: false }, antigravity: { signedIn: false } } };
   const allIn = { state: "known", providers: { claude: { signedIn: true }, openai: { signedIn: true }, antigravity: { signedIn: true } } };
   const walked = rt.resolveRoute("beta", liveRoles, true, { signin: claudeOnly, projectRoot: path.resolve(__dirname, "..", "..") });
-  ok("claude-only: beta walks to Claude -> claude-agent on the walked model", walked.route === rt.ROUTE.CLAUDE_AGENT && walked.provider === "claude" && /^claude-/.test(walked.model) && walked.chain_walk.skipped.length === 2);
+  ok("claude-only: beta walks to Claude -> claude-agent on the walked model", walked.route === rt.ROUTE.CLAUDE_AGENT && walked.provider === "claude" && /^claude-/.test(walked.model) && walked.chain_walk.skipped.length === 3);
   ok("all signed in: beta stays on dispatch-agent", rt.resolveRoute("beta", liveRoles, true, { signin: allIn, projectRoot: path.resolve(__dirname, "..", "..") }).route === rt.ROUTE.DISPATCH_AGENT);
   ok("claude-only: the security panel role is NOT re-routed (its own rule decides)", rt.resolveRoute("security-reviewer", liveRoles, true, { signin: claudeOnly, projectRoot: path.resolve(__dirname, "..", "..") }).route === rt.ROUTE.DISPATCH_AGENT);
 }

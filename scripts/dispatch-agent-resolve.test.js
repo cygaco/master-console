@@ -30,14 +30,14 @@ const pick = (role, extra) => dispatchTarget({ role, providerOverride: null, mod
 test("codex signed out: beta lands on the next chain entry (agy) and the record fields name the skip", () => {
   const t = pick("beta", { seams: { signin: known(true, false, true), resolveOpts: resolveOpts() } });
   assert.strictEqual(t.ok, true);
-  assert.deepStrictEqual(t.runOpts, { provider: "antigravity", model: "gemini-4-argon-high", effort: null });
-  assert.strictEqual(t.recordFields.chain_index, 1);
+  assert.deepStrictEqual(t.runOpts, { provider: "antigravity", model: "gemini-4-carbon-high", effort: null });
+  assert.strictEqual(t.recordFields.chain_index, 2);
   assert.strictEqual(t.recordFields.signin_state, "known");
-  assert.deepStrictEqual(t.recordFields.skipped.map((s) => [s.index, s.provider, s.reason]), [[0, "openai", "not-signed-in"]]);
+  assert.deepStrictEqual(t.recordFields.skipped.map((s) => [s.index, s.provider, s.reason]), [[0, "openai", "not-signed-in"], [1, "openai", "not-signed-in"]]);
 });
 test("all signed in: beta runs its pin with the pin's effort passed explicitly", () => {
   const t = pick("beta", { seams: { signin: known(true, true, true), resolveOpts: resolveOpts() } });
-  assert.deepStrictEqual(t.runOpts, { provider: "openai", model: "gpt-6.2-sol", effort: "high" });
+  assert.deepStrictEqual(t.runOpts, { provider: "openai", model: "gpt-6.3-astra", effort: "high" });
   assert.strictEqual(t.recordFields.chain_index, 0);
 });
 test("a prompt over 32,000 characters moves research-lead off agy to codex", () => {
@@ -77,11 +77,11 @@ test("a resolver failure falls back to the pin; an unreadable pin still fails cl
   assert.match(closed.error, /manifest unreadable/);
 });
 test("a role the resolver does not know keeps the old pin path", () => {
-  const t = pick("reviewer", { seams: { signin: known(true, true, true), resolveOpts: resolveOpts(), providerForRoleStrict: () => "openai" } });
+  const t = pick("no-such-role", { seams: { signin: known(true, true, true), resolveOpts: resolveOpts(), providerForRoleStrict: () => "openai" } });
   assert.deepStrictEqual([t.provider, t.recordFields.resolve_source], ["openai", "pin-unknown-role"]);
 });
 
-test("CLI --resolve-only: a stamped record with Codex signed out routes beta to agy (entry 1) and names the skip", () => {
+test("CLI --resolve-only: a stamped record with Codex signed out routes beta to agy (entry 2) and names the skip", () => {
   const proj = fs.mkdtempSync(path.join(os.tmpdir(), "da-res-proj-"));
   const cp = (rel) => {
     const to = path.join(proj, rel);
@@ -104,7 +104,7 @@ test("CLI --resolve-only: a stamped record with Codex signed out routes beta to 
     providers: {
       claude: { signedIn: true, method: "claude.ai", exit: 0 },
       openai: { signedIn: false, method: "codex login status", exit: 1 },
-      antigravity: { signedIn: true, method: "agy models", exit: 0, served: ["gemini-4-argon-high"] },
+      antigravity: { signedIn: true, method: "agy models", exit: 0, served: ["gemini-4-carbon-high"] },
     },
   }));
   const promptFile = path.join(proj, "p.md");
@@ -113,8 +113,8 @@ test("CLI --resolve-only: a stamped record with Codex signed out routes beta to 
   const line = r.stdout.split("\n").map((l) => l.trim()).find((l) => l.startsWith("{"));
   assert.ok(line, r.stdout + r.stderr);
   const out = JSON.parse(line);
-  assert.deepStrictEqual([out.provider, out.model, out.chain_index, out.signin_state], ["antigravity", "gemini-4-argon-high", 1, "known"]);
-  assert.deepStrictEqual(out.skipped.map((s) => [s.provider, s.reason]), [["openai", "not-signed-in"]]);
+  assert.deepStrictEqual([out.provider, out.model, out.chain_index, out.signin_state], ["antigravity", "gemini-4-carbon-high", 2, "known"]);
+  assert.deepStrictEqual(out.skipped.map((s) => [s.provider, s.reason]), [["openai", "not-signed-in"], ["openai", "not-signed-in"]]);
   assert.strictEqual(r.status, 0);
 });
 
@@ -304,6 +304,32 @@ test("an id the runner named whose lab stopped early cannot be filled in later: 
   const after = pv.selectPanelInvocation([start, stopped, later], { panelRunId: "panel-stop-2", verify });
   assert.strictEqual(after.ok, false, "a later record carrying the named id refuses the run");
   assert.match(after.reason, /two signed records carry one dispatch id the runner start names/);
+});
+
+test("the retired role name \"reviewer\" is refused by name, with the names to use instead", () => {
+  const t = pick("reviewer", { seams: { signin: known(true, true, true), resolveOpts: resolveOpts() } });
+  assert.strictEqual(t.ok, false);
+  assert.strictEqual(t.code, "retired-role-name");
+  assert.match(t.error, /"reviewer" is a retired role name/);
+  assert.match(t.error, /backend-reviewer/);
+  const forced = pick("reviewer", { providerOverride: "openai", modelOverride: "gpt-6.2-sol", seams: { signin: known(true, true, true), resolveOpts: resolveOpts() } });
+  assert.strictEqual(forced.ok, false);
+  assert.strictEqual(forced.code, "retired-role-name");
+});
+test("the real command refuses \"reviewer\" and prints no provider/model pair", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "da-ret-"));
+  try {
+    const prompt = path.join(dir, "p.txt");
+    fs.writeFileSync(prompt, "hi\n");
+    const r = spawnSync(process.execPath, [path.join(ROOT, "dispatch-agent.js"), "reviewer", prompt, "--resolve-only"], { encoding: "utf8" });
+    assert.notStrictEqual(r.status, 0);
+    const out = JSON.parse(r.stdout.trim().split("\n").pop());
+    assert.strictEqual(out.ok, false);
+    assert.strictEqual(out.code, "retired-role-name");
+    assert.ok(!("provider" in out) && !("model" in out), r.stdout);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 if (failures.length) {

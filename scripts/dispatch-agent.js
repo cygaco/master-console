@@ -84,7 +84,38 @@ function resolveModelRunOpts({ providerOverride, modelOverride, roleModel }) {
   return runOpts;
 }
 
+const OVERRIDE_EFFORT_WORD = /^(minimal|low|medium|high|xhigh|max|ultra)$/;
+function overridePassEffort(role, provider, modelOverride, seams) {
+  if (!provider) return null;
+  const s = seams || {};
+  try {
+    const providers = require("./hooks/lib/providers");
+    const own = (s.getReasoningEffort || providers.getReasoningEffort)(role);
+    if (own != null && own !== "") return null;
+    const canonical = require("./hooks/lib/role-aliases").normalizeRole(role);
+    const passes = (s.passesOf || require("./dispatch/registry-roles").passesOf)(canonical) || [];
+    const usable = passes.filter(
+      (p) => p && !p.blocked && p.provider === provider && typeof p.effort === "string" && OVERRIDE_EFFORT_WORD.test(p.effort),
+    );
+    const hit = (modelOverride && usable.find((p) => p.model === modelOverride)) || usable[0];
+    return hit ? hit.effort : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+const RETIRED_ROLE_NAMES = Object.freeze({
+  reviewer: "frontend-reviewer, backend-reviewer, qa-reviewer or security-reviewer",
+});
+
 function dispatchTarget({ role, providerOverride, modelOverride, prompt, needsWorkspace, seams }) {
+  if (Object.prototype.hasOwnProperty.call(RETIRED_ROLE_NAMES, role)) {
+    return {
+      ok: false,
+      code: "retired-role-name",
+      error: `"${role}" is a retired role name and is not dispatched. Use ${RETIRED_ROLE_NAMES[role]}.`,
+    };
+  }
   providerOverride = typeof providerOverride === "string" && providerOverride.trim() ? providerOverride.trim() : null;
   modelOverride = typeof modelOverride === "string" && modelOverride.trim() ? modelOverride.trim() : null;
   const s = seams || {};
@@ -99,11 +130,14 @@ function dispatchTarget({ role, providerOverride, modelOverride, prompt, needsWo
         return { ok: false, error: e && e.message };
       }
     }
+    const runOpts = resolveModelRunOpts({ providerOverride, modelOverride, roleModel: getRoleModel(role) });
+    const passEffort = overridePassEffort(role, provider, modelOverride, s);
+    if (passEffort) runOpts.effort = passEffort;
     return {
       ok: true,
       provider,
       resolution: null,
-      runOpts: resolveModelRunOpts({ providerOverride, modelOverride, roleModel: getRoleModel(role) }),
+      runOpts,
       recordFields: { ...base, resolve_source: "override" },
     };
   }
@@ -649,6 +683,7 @@ if (require.main !== module) {
     agyRunEvidenceFields,
     resolveModelRunOpts,
     dispatchTarget,
+    overridePassEffort,
     getRoleModel,
     detectMode,
     readModeFromProjectRoot,
@@ -806,8 +841,10 @@ if (target.resolverError) {
 if (!target.ok) {
   console.log(JSON.stringify({
     ok: false,
-    code: "provider-pin-unreadable",
-    error: `provider resolution failed for role "${role}" — REFUSING dispatch (no silent Claude substitution): ${target.error}`,
+    code: target.code || "provider-pin-unreadable",
+    error: target.code
+      ? target.error
+      : `provider resolution failed for role "${role}" — REFUSING dispatch (no silent Claude substitution): ${target.error}`,
   }));
   process.exit(1);
 }
@@ -816,7 +853,7 @@ presetStop.provider = provider;
 const resolution = target.resolution;
 const resolutionFields = target.recordFields;
 if (resolveOnly) {
-  console.log(JSON.stringify({ ok: true, resolve_only: true, role, provider, model: target.runOpts.model || null, effort: resolution ? resolution.effort : null, ...resolutionFields, source: resolution ? resolution.source : "pin" }));
+  console.log(JSON.stringify({ ok: true, resolve_only: true, role, provider, model: target.runOpts.model || null, effort: resolution ? resolution.effort : target.runOpts.effort || null, ...resolutionFields, source: resolution ? resolution.source : "pin" }));
   process.exit(0);
 }
 const promptBytes = Buffer.byteLength(prompt, "utf8");

@@ -166,13 +166,13 @@ rm -f "$PROMPT_FILE"
 
 | Role | Provider | Model | Reasoning |
 |---|---|---|---|
-| `frontend-builder` / `backend-builder` / `security-builder` | claude | claude-opus-4-8 | `--effort high` |
-| `frontend-fixer` / `backend-fixer` / `security-fixer` | claude | claude-opus-4-8 | `--effort high` |
-| `frontend-reviewer` / `backend-reviewer` | openai | gpt-5.6-sol (`OPENAI_FLAGSHIP_MODEL` default) | `-c model_reasoning_effort=xhigh` |
-| `qa-reviewer` | openai | gpt-5.6-sol (`OPENAI_FLAGSHIP_MODEL` default) | xhigh |
-| `learner` | openai | gpt-5.6-sol (`OPENAI_FLAGSHIP_MODEL` default) | xhigh |
-| `security-reviewer` | gemini | gemini-3.1-pro-preview (`GEMINI_MODEL` to override) | implicit (thinking always-on) |
-| `security-reviewer` (2nd pass) | openai | gpt-5.6-sol (`--provider openai`) | xhigh |
+| `frontend-builder` / `backend-builder` / `security-builder` | claude | claude-sonnet-5-5 | `--effort high` |
+| `frontend-fixer` / `backend-fixer` / `security-fixer` | claude | claude-sonnet-5-5 | `--effort high` |
+| `frontend-reviewer` / `backend-reviewer` | claude | claude-opus-5-5 | high |
+| `qa-reviewer` | claude | claude-opus-5-5 | xhigh |
+| `ops-analyst` (formerly `learner`) | openai | gpt-6.3-astra, then gpt-6.2-sol | `-c model_reasoning_effort=xhigh` |
+| `security-reviewer` | antigravity (agy) | gemini-4-neon-high | none (in the model name) |
+| `security-reviewer` (2nd pass) | openai | gpt-6.2-sol (`--provider openai`) | xhigh, passed in the call |
 
 `qa-reviewer` ABSORBS legacy `qa` + `compliance` + `req-reviewer`; `security-reviewer`
 REPLACES `redteam` (2nd-GPT pass internal). Why: same-model review is blind to shared
