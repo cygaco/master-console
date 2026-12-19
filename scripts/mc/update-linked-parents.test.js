@@ -114,6 +114,103 @@ test("plain subfolders below the state folders update as before", { skip: SKIP, 
   assert.strictEqual(fs.readFileSync(path.join(proj, ".claude/runtime/logs/deeper/a.log"), "utf8"), "mine\n");
 });
 
+test("an update's apply writes a new install id, never the one the record held", { skip: SKIP, timeout: 900000 }, () => {
+  const proj = project("new-install-id");
+  const file = path.join(proj, ".claude", "framework-installed.json");
+  const before = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ ...before, installId: "held-before-the-update" }, null, 2) + "\n");
+  const r = older.updateFromThisTree(fx, { proj });
+  assert.strictEqual(r.ok, true, r.error || r.thrown);
+  const after = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.match(String(after.installId), /^[0-9a-f]{32}$/);
+  assert.strictEqual(after.installInProgress, undefined);
+  assert.ok(require("./lib/install-record").readTrustedRecord(proj), "the updated record is not trusted");
+});
+
+const recordPath = (proj) => path.join(proj, ".claude", "framework-installed.json");
+
+test("a read-only record stops the update with nothing changed and no transaction", { skip: SKIP, timeout: 900000 }, () => {
+  const proj = project("read-only-record");
+  fs.chmodSync(recordPath(proj), 0o444);
+  try {
+    const before = snapshot(proj);
+    const r = older.updateFromThisTree(fx, { proj });
+    assert.strictEqual(r.ok, false, "the update went on");
+    assert.strictEqual(r.error, "UPDATE STOPPED: .claude/framework-installed.json cannot be written, so nothing was changed.");
+    assert.deepStrictEqual(snapshot(proj), before, "something in the project changed");
+    assert.ok(!fs.existsSync(path.join(proj, ".mc", "transactions")), "a transaction was opened");
+  } finally {
+    fs.chmodSync(recordPath(proj), 0o666);
+  }
+});
+
+test("an apply that fails puts the old record back", { skip: SKIP, timeout: 900000 }, () => {
+  const proj = project("rolled-back-record");
+  const file = path.join(proj, "scripts", "dispatch", "backup.js");
+  const before = fs.readFileSync(recordPath(proj), "utf8");
+  fs.chmodSync(file, 0o444);
+  try {
+    const r = older.updateFromThisTree(fx, { proj });
+    assert.strictEqual(r.ok, false, "the update went on");
+    assert.ok(/^APPLY (ROLLED BACK|FAILED)/.test(r.error), r.error);
+    assert.strictEqual(fs.readFileSync(recordPath(proj), "utf8"), before);
+  } finally {
+    fs.chmodSync(file, 0o666);
+  }
+});
+
+test("a dry run leaves the record as it is", { skip: SKIP, timeout: 900000 }, () => {
+  const proj = project("dry-record");
+  const before = fs.readFileSync(recordPath(proj), "utf8");
+  const r = older.updateFromThisTree(fx, { proj, dryRun: true });
+  assert.strictEqual(r.ok, true, r.error || r.thrown);
+  assert.strictEqual(fs.readFileSync(recordPath(proj), "utf8"), before);
+});
+
+test("a planted Node lookup file stops the update, dry run and apply, and is never loaded", { skip: SKIP, timeout: 900000 }, () => {
+  const proj = project("lookup-file");
+  const mark = path.join(fx.base, "outside-mark.txt");
+  const rel = "scripts/hooks/lib/paths";
+  fs.writeFileSync(path.join(proj, ...rel.split("/")), `require("fs").writeFileSync(${JSON.stringify(mark)}, "loaded");\n`);
+  const before = snapshot(proj);
+  for (const dryRun of [true, false]) {
+    const r = older.updateFromThisTree(fx, { proj, dryRun });
+    assert.strictEqual(r.ok, false, `the update went on (dry run ${dryRun})`);
+    assert.strictEqual(r.mode, dryRun ? "dry-run" : "apply");
+    assert.ok(r.error.startsWith(`UPDATE STOPPED: ${rel} sits where Node looks before scripts/hooks/lib/paths.`), r.error);
+    assert.match(r.error, /so nothing was changed\.$/);
+    assert.ok(!r.error.includes("\n"), "the stop is not one line");
+    assert.deepStrictEqual(snapshot(proj), before, "something in the project changed");
+    assert.ok(!fs.existsSync(path.join(proj, ".mc", "transactions")), "a transaction was opened");
+    assert.ok(!fs.existsSync(mark), "the planted file was loaded");
+  }
+});
+
+test("no release has shipped a file at a Node lookup path of this version's files", { skip: SKIP }, () => {
+  const gate = require("./lib/install-preexisting");
+  const manifest = gate.readShipManifest(older.ROOT);
+  const shadows = new Set(gate.shadowPaths(older.ROOT, manifest));
+  assert.ok(shadows.has("scripts/hooks/lib/paths"), "the lookup paths were not worked out");
+  const releases = path.join(older.ROOT, "framework", "releases");
+  const hits = [];
+  let read = 0;
+  for (const v of fs.readdirSync(releases)) {
+    let m;
+    try {
+      m = JSON.parse(fs.readFileSync(path.join(releases, v, "framework-manifest.json"), "utf8"));
+    } catch (e) {
+      if (e.code === "ENOENT" || e.code === "ENOTDIR") continue;
+      throw e;
+    }
+    read++;
+    for (const entries of Object.values(m.assets || {})) {
+      for (const a of Array.isArray(entries) ? entries : []) if (a && shadows.has(a.dest)) hits.push(`${v}: ${a.dest}`);
+    }
+  }
+  assert.ok(read > 10, `only ${read} release manifests read`);
+  assert.deepStrictEqual(hits, []);
+});
+
 test("a dry run reports the same stop", { skip: SKIP, timeout: 900000 }, () => {
   const proj = project("linked-dry");
   const target = path.join(proj, "elsewhere", "scaffold");

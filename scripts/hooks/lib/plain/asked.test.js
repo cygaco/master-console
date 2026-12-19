@@ -135,7 +135,7 @@ test('F3: a read error on ACTOR_KIND means "not the person"', () => {
   assert.strictEqual(asked.isPerson({}, 'run /a', () => { throw new Error('boom'); }), false);
 });
 
-test('F4: the record-folder checks fail closed for their own folder when the shared checker throws', () => {
+test('the record-folder checks fail closed for their own folder when the shared checker throws', () => {
   const dir = proj();
   const boom = () => { throw new Error('cannot load'); };
   const rec = path.join(dir, '.claude', 'runtime', 'plain', 'asked', 'abc.json');

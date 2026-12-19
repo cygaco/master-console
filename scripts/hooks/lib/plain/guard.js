@@ -56,9 +56,18 @@ const oneLine = (s, max) => {
   return t.length > max ? `${t.slice(0, max)}...` : t;
 };
 
-function reasonFor(call, because, pastedOnly) {
+const WALK_AWAY = /^(session:)?turbo$/i;
+
+function reasonFor(call, because, pastedOnly, nobody) {
   const named = call && call.name;
   const args = named ? oneLine(call.args, ARGS_SHOWN) : '';
+  if (named && nobody && WALK_AWAY.test(call.name)) {
+    return [
+      `Plain-language guard: blocked /${call.name}: the walk-away mode cannot be switched on in a session with nobody at the keyboard.`,
+      'Do not retry it or start another such skill instead.',
+      'Tell the person: it can only be switched on in a session they are typing into.',
+    ].join(' ');
+  }
   if (pastedOnly && named) {
     return [
       `Plain-language guard: blocked /${call.name}: it appears only inside pasted text.`,
@@ -340,8 +349,10 @@ function judge(root, event, opts = {}) {
   if (call.bad) return refuse(null, 'call', call.bad);
   let named = false;
   let pasted = false;
+  let nobody = false;
   try {
     const asked = require('./asked');
+    nobody = asked.interactiveWhy().yes === false;
     const record = asked.read(root, event.session_id, opts.now || Date.now());
     named = asked.allows(record, call.name) === true;
     pasted = !named && asked.inPasted(record, call.name) === true;
@@ -349,6 +360,9 @@ function judge(root, event, opts = {}) {
   if (named) return { deny: false };
   const home = opts.home || os.homedir();
   const verdict = judgeUnnamed(root, call, home);
+  if (verdict.deny && nobody && !pasted && WALK_AWAY.test(call.name)) {
+    return { deny: true, kind: verdict.kind, reason: reasonFor(call, null, false, true) };
+  }
   if (!verdict.deny || !pasted) return verdict;
   if (flagOnly(root, call.name, home)) return { deny: false };
   return { deny: true, kind: verdict.kind, reason: reasonFor(call, null, true) };

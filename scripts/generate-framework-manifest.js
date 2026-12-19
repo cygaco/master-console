@@ -163,6 +163,7 @@ const ASSET_DIRS = [
   { src: "scripts/bootstrap", kind: "bootstrap_tool" },
   { src: "scripts/canon", kind: "canon_tool" },
   { src: "scripts/scaffold", kind: "scaffold_tool" },
+  { src: "scripts/first-build", kind: "first_build_tool" },
   { src: "scripts/arbitration", kind: "arbitration_tool" },
   { src: "scripts/guides", kind: "guides_tool" },
   { src: "scripts/contracts", kind: "contract_tool" },
@@ -175,6 +176,7 @@ const ASSET_DIRS = [
   { src: "migrations", kind: "migration" },
   { src: "framework/releases", kind: "release_capsule" },
   { src: "framework/paths.registry.json", kind: "paths_registry" },
+  { src: "framework/state-table.json", kind: "state_table" },
   { src: "_mc/templates", kind: "template" },
   { src: "trackers/templates", kind: "template" },
   { src: "framework/hooks.registry.json", kind: "hooks_registry" },
@@ -374,7 +376,7 @@ function collectAssets() {
 
 const RUNTIME_JSONL_PATTERN = /(^|[\\/])(events|tools|skill-usage)\.jsonl$/i;
 
-module.exports = { isExcluded, RUNTIME_JSONL_PATTERN };
+module.exports = { isExcluded, RUNTIME_JSONL_PATTERN, ASSET_DIRS, TOP_LEVEL_SCRIPTS };
 
 if (require.main === module) {
   const assets = collectAssets();

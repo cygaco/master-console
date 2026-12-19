@@ -44,7 +44,7 @@ npm test                                    # node --test "scripts/**/*.test.js"
 node --test scripts/checks/<name>.test.js   # one suite
 ```
 
-The full suite is large (well over two hundred files) and a few tests exercise provider CLIs; run the suites next to what you touched, and the full run before you open a PR. A test that passes when the thing it guards is broken is a bug — every enforcer here ships with a planted-failure fixture that must go red.
+The full suite is large (well over two hundred files) and a few tests exercise provider CLIs; run the suites next to what you touched, and the full run before you open a PR. In a clone of this repository a few tests fail before any change: they read files the published copy leaves out (the publishing tools' own files, earlier releases' files, tests and modules that are not published, code comments), and one hook-speed test can fail on a busy machine. Note which fail before you start; a change is ready when the full run fails nothing more. A test that passes when the thing it guards is broken is a bug — every enforcer here ships with a planted-failure fixture that must go red.
 
 ## The gates
 
@@ -63,7 +63,7 @@ If you edit anything hash-tracked (`scripts/**`, `.claude/commands/**`, `ROADMAP
 
 ## Branches, commits, pull requests
 
-- `main` is always shippable. Nothing lands on it without a green gauntlet; direct pushes are fenced by a reference-transaction hook.
+- The private upstream's `main` is always shippable. Nothing lands on it without a green gauntlet; direct pushes are fenced by a reference-transaction hook.
 - Branch per change: `feat/<topic>`, `fix/<topic>`, `spike/<topic>`, or `sprint/<id>` for lifecycle work.
 - Commit messages: `type(scope): what and why` — `feat`, `fix`, `docs`, `chore`, `refactor`, `test`. The body states what was verified and how (a test run, a diff, a fixture that went red).
 - One PR per change. The description says what the change enforces, which gate proves it, and what it deliberately does not do. Never claim done without proof.

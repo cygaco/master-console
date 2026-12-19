@@ -53,12 +53,6 @@ if (NETWORK_SOURCE) {
   emit({ status: "red", reason: REFUSAL_MESSAGE("--source"), evidence: {} });
 }
 
-function refused(where) {
-  process.stderr.write(`${REFUSAL_MESSAGE(where)}
-`);
-  return null;
-}
-
 function compareSemverDir(a, b) {
   const pa = String(a).split(".").map((n) => parseInt(n, 10) || 0);
   const pb = String(b).split(".").map((n) => parseInt(n, 10) || 0);
@@ -82,59 +76,10 @@ function listAvailableVersions(releasesDir) {
   }
 }
 
-function manifestSource() {
-  const file = path.join(TARGET_ROOT, ".claude", "manifest.json");
-  if (!fs.existsSync(file)) return null;
-  try {
-    const m = JSON.parse(fs.readFileSync(file, "utf8"));
-    const src = m && m.mc && m.mc.source;
-    if (!src) return null;
-    if (isNetworkPath(src)) return refused(".claude/manifest.json mc.source");
-    if (/^https?:\/\//.test(src)) return null;
-    return path.resolve(src);
-  } catch {
-    return null;
-  }
-}
-
-function installedSource() {
-  const file = path.join(TARGET_ROOT, ".claude", "framework-installed.json");
-  if (!fs.existsSync(file)) return null;
-  try {
-    const j = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (!j || !j.source) return null;
-    if (isNetworkPath(j.source)) return refused(".claude/framework-installed.json source");
-    if (/^https?:\/\//.test(j.source)) return null;
-    let s = path.resolve(j.source);
-    if (s.includes(`${path.sep}framework${path.sep}`)) {
-      s = s.split(`${path.sep}framework${path.sep}`)[0];
-    }
-    return s;
-  } catch {
-    return null;
-  }
-}
-
 function searchLocations() {
   const list = [];
   if (SOURCE_ROOT) list.push({ kind: "explicit-source", root: SOURCE_ROOT });
   list.push({ kind: "self", root: TARGET_ROOT });
-  list.push({
-    kind: "sibling-master-console",
-    root: path.resolve(TARGET_ROOT, "..", "master-console"),
-  });
-  list.push({
-    kind: "sibling-MC",
-    root: path.resolve(TARGET_ROOT, "..", "MC"),
-  });
-  list.push({
-    kind: "sibling-mc",
-    root: path.resolve(TARGET_ROOT, "..", "mc"),
-  });
-  const ms = manifestSource();
-  if (ms) list.push({ kind: "manifest.mc.source", root: ms });
-  const is = installedSource();
-  if (is) list.push({ kind: "framework-installed.source", root: is });
   const seen = new Set();
   return list.filter((l) => {
     const k = l.root.toLowerCase();
@@ -212,7 +157,7 @@ const remediation = [
   availableLines,
   `  1. Use one of the available versions above:`,
   `       /mc:update --to <available-v> --apply`,
-  `  2. Or point --source at a canonical clone explicitly:`,
+  `  2. Or pass the Master Console folder that holds it with --source:`,
   `       /mc:update --to ${VERSION} --source /abs/path/to/MC --apply`,
   `  3. If the capsule was never built, build it in canonical:`,
   `       node scripts/mc/release-build.js ${VERSION}`,

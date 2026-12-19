@@ -26,6 +26,16 @@ const spec = path.join(ROOT, ".claude", "agents", "engineering", "builder.md");
 fs.mkdirSync(path.dirname(spec), { recursive: true });
 fs.writeFileSync(spec, "---\nmodel: original\n---\n", "utf8");
 
+const RECORD = path.join(ROOT, ".claude", "framework-installed.json");
+const INSTALL = "backup-test-install";
+function record(value) {
+  if (value === null) return fs.rmSync(RECORD, { force: true });
+  fs.mkdirSync(path.dirname(RECORD), { recursive: true });
+  fs.writeFileSync(RECORD, JSON.stringify({ assets: [], ...value }) + "\n", "utf8");
+}
+record({ installId: INSTALL });
+const older = (lines = []) => ({ olderEntry: true, onPreview: (l) => lines.push(...l) });
+
 ok("the ring lives under .claude/runtime/dispatch-backups", () => {
   assert.strictEqual(path.resolve(backup.BACKUP_DIR), path.resolve(ROOT, ".claude", "runtime", "dispatch-backups"));
 });
@@ -117,7 +127,8 @@ ok("a moved backup is listed with its old summary and can be restored", () => {
   assert.strictEqual(e.summary, "old old-a");
   assert.deepStrictEqual(e.changedFiles, [REL]);
   assert.deepStrictEqual(backup.listBackups().find((b) => b.id === "old-b").changedFiles, [REL]);
-  assert.deepStrictEqual(backup.restoreBackup("old-a").restored, [REL]);
+  assert.deepStrictEqual(backup.restoreBackup("old-a").restored, [], "a moved entry was restored without the option");
+  assert.deepStrictEqual(backup.restoreBackup("old-a", older()).restored, [REL]);
   assert.strictEqual(read(spec), OLD_SPEC);
 });
 
@@ -134,7 +145,7 @@ ok("a taken name gets -moved, then -moved-2, and no copy is overwritten", () => 
   assert.strictEqual(read(held("old-a")), OLD_SPEC);
   assert.strictEqual(read(held("old-a-moved")), "again\n");
   assert.strictEqual(read(held("old-a-moved-2")), "third\n");
-  assert.deepStrictEqual(backup.restoreBackup("old-a-moved-2").restored, [REL]);
+  assert.deepStrictEqual(backup.restoreBackup("old-a-moved-2", older()).restored, [REL]);
   assert.strictEqual(read(spec), "third\n");
 });
 
@@ -352,7 +363,7 @@ function plantRow(id, rels, text = "from the ring\n") {
     } catch {
     }
   }
-  const row = { id, ts: new Date().toISOString(), summary: `planted ${id}`, changedFiles: rels, diffSummary: null };
+  const row = { id, ts: new Date().toISOString(), summary: `planted ${id}`, changedFiles: rels, diffSummary: null, install: INSTALL };
   fs.appendFileSync(path.join(backup.BACKUP_DIR, "index.jsonl"), JSON.stringify(row) + "\n", "utf8");
 }
 const OUTSIDE = path.join(os.tmpdir(), `${path.basename(ROOT)}-outside`);
@@ -379,7 +390,7 @@ ok("an absolute row is refused and listed; nothing is written", () => {
   plantRow("planted-abs", rels.slice(0, 1));
   fs.appendFileSync(
     path.join(backup.BACKUP_DIR, "index.jsonl"),
-    JSON.stringify({ id: "planted-abs-forms", ts: new Date().toISOString(), summary: "forms", changedFiles: rels.slice(1), diffSummary: null }) + "\n",
+    JSON.stringify({ id: "planted-abs-forms", ts: new Date().toISOString(), summary: "forms", changedFiles: rels.slice(1), diffSummary: null, install: INSTALL }) + "\n",
     "utf8",
   );
   const r = backup.restoreBackup("planted-abs");
@@ -561,6 +572,181 @@ if (process.platform === "win32") {
 } else {
   console.log("  skip a row naming a junction in the ring (needs Windows junctions)");
 }
+
+const OWN = path.join(ROOT, "bound.txt");
+function freshStore() {
+  wipeOld();
+  fs.rmSync(backup.BACKUP_DIR, { recursive: true, force: true });
+  fs.mkdirSync(backup.BACKUP_DIR, { recursive: true });
+  record({ installId: INSTALL });
+}
+function foreign(id, rels, extra) {
+  for (const rel of rels) {
+    const f = path.join(backup.BACKUP_DIR, id, ...rel.split("/"));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, "planted\n", "utf8");
+  }
+  const row = { id, ts: new Date().toISOString(), summary: `planted ${id}`, changedFiles: rels, diffSummary: null, ...extra };
+  fs.appendFileSync(path.join(backup.BACKUP_DIR, "index.jsonl"), JSON.stringify(row) + "\n", "utf8");
+  return row;
+}
+const listed = (id) => backup.listBackups().find((b) => b.id === id);
+
+ok("createBackup stamps the record's install id, or null when there is none", () => {
+  freshStore();
+  assert.strictEqual(backup.createBackup([], { summary: "a" }).install, INSTALL);
+  for (const value of [null, {}, { installId: 7 }]) {
+    record(value);
+    assert.strictEqual(backup.createBackup([], { summary: "b" }).install, null, JSON.stringify(value));
+  }
+});
+
+ok("only an entry stamped with the record's own id is from this install", () => {
+  freshStore();
+  for (const [id, extra] of [["none", {}], ["empty", { install: "" }], ["number", { install: 7 }], ["other", { install: "x" }]]) {
+    assert.strictEqual(backup.fromThisInstall(foreign(id, ["bound.txt"], extra)), false, id);
+  }
+  const mine = foreign("mine", ["bound.txt"], { install: INSTALL });
+  assert.strictEqual(backup.fromThisInstall(mine), true);
+  for (const value of [null, {}, { installId: "" }, { installId: "x2" }]) {
+    record(value);
+    assert.strictEqual(backup.fromThisInstall(mine), false, JSON.stringify(value));
+    assert.strictEqual(backup.fromThisInstall({ ...mine, install: undefined }), false, JSON.stringify(value));
+  }
+  record({ installId: 7 });
+  assert.strictEqual(backup.fromThisInstall({ ...mine, install: 7 }), false, "a number as the record's id");
+});
+
+ok("an entry of no install is refused whole, with one line naming it and the option", () => {
+  freshStore();
+  fs.writeFileSync(OWN, "mine\n", "utf8");
+  foreign("planted", ["bound.txt"]);
+  for (const opts of [undefined, {}, { olderEntry: true }, { onPreview: () => {} }, { olderEntry: "yes", onPreview: () => {} }]) {
+    const r = backup.restoreBackup("planted", opts);
+    assert.strictEqual(read(OWN), "mine\n", JSON.stringify(opts));
+    assert.deepStrictEqual(r.restored, []);
+    assert.ok(r.stopped && !r.stopped.includes("\n") && r.stopped.includes("planted") && r.stopped.includes("--older-entry"), r.stopped);
+  }
+});
+
+ok("with the option the paths are given first, ten at most and escaped, then it writes", () => {
+  freshStore();
+  fs.writeFileSync(OWN, "mine\n", "utf8");
+  const rels = ["bound.txt", "with space.txt", ...Array.from({ length: 11 }, (_, i) => `many/${i}.txt`)];
+  foreign("long", rels);
+  const lines = [];
+  let atPreview = null;
+  const r = backup.restoreBackup("long", { olderEntry: true, onPreview: (l) => { atPreview = read(OWN); lines.push(...l); } });
+  assert.strictEqual(atPreview, "mine\n", "written before the paths were given");
+  assert.strictEqual(read(OWN), "planted\n");
+  assert.strictEqual(r.restored.length, rels.length);
+  assert.strictEqual(lines.length, 12, lines.join("|"));
+  assert.strictEqual(lines[0], "bound.txt");
+  assert.strictEqual(lines[1], '"with space.txt"');
+  assert.strictEqual(lines[10], "and 3 more");
+  assert.strictEqual(lines[11], "These files were not written by this install of Master Console.");
+});
+
+ok("a change of this run can still be rolled back where the record has no id", () => {
+  freshStore();
+  record(null);
+  fs.writeFileSync(OWN, "before\n", "utf8");
+  const made = backup.createBackup([OWN], { summary: "own run" });
+  fs.writeFileSync(OWN, "after\n", "utf8");
+  assert.deepStrictEqual(backup.restoreBackup(made.id).restored, [], "restored without being asked as a rollback");
+  assert.deepStrictEqual(backup.restoreBackup(made.id, { ownChange: true }).restored, ["bound.txt"]);
+  assert.strictEqual(read(OWN), "before\n");
+  foreign("not-made-here", ["bound.txt"]);
+  assert.deepStrictEqual(backup.restoreBackup("not-made-here", { ownChange: true }).restored, [], "a planted row passed as this run's own");
+});
+
+function door(args) {
+  const env = { ...process.env };
+  delete env.CLAUDE_PROJECT_DIR;
+  return require("child_process").spawnSync(process.execPath, args, { cwd: ROOT, env, encoding: "utf8", windowsHide: true, timeout: 60000 });
+}
+const DISPATCH = path.join(__dirname, "..", "dispatch.js");
+function plantedForDoor() {
+  freshStore();
+  fs.writeFileSync(OWN, "mine\n", "utf8");
+  foreign("planted", ["bound.txt"]);
+}
+
+ok("the dispatch command's revert: a planted entry restores nothing; the option without an id is refused", () => {
+  plantedForDoor();
+  const plain = door([DISPATCH, "revert", "planted"]);
+  assert.strictEqual(read(OWN), "mine\n");
+  assert.notStrictEqual(plain.status, 0, plain.stdout + plain.stderr);
+  assert.match(plain.stdout + plain.stderr, /--older-entry/);
+  assert.strictEqual(listed("planted") && backup.listBackups().length, 1, "a snapshot was taken for a refused revert");
+  const noId = door([DISPATCH, "revert", "--older-entry"]);
+  assert.strictEqual(noId.status, 2, noId.stdout + noId.stderr);
+  assert.match(noId.stderr, /--older-entry needs a backup id/);
+  assert.strictEqual(read(OWN), "mine\n");
+  const asked = door([DISPATCH, "revert", "planted", "--older-entry"]);
+  assert.strictEqual(asked.status, 0, asked.stdout + asked.stderr);
+  assert.match(asked.stdout, /bound\.txt[\s\S]*were not written by this install of Master Console[\s\S]*reverted 1 file/);
+  assert.strictEqual(read(OWN), "planted\n");
+});
+
+ok("the console's revert: a planted entry restores nothing, lists its paths and names the command line", () => {
+  plantedForDoor();
+  const script =
+    `const { startGui } = require(${JSON.stringify(path.join(__dirname, "gui.js"))});` +
+    `const real = console.log;` +
+    `console.log = async (s) => {` +
+    `  const m = /(http:\\/\\/127\\.0\\.0\\.1:\\d+\\/[0-9a-f]+)\\//.exec(String(s)); if (!m) return;` +
+    `  const out = [];` +
+    `  const post = (body) => new Promise((done) => {` +
+    `    const req = require("http").request(m[1] + "/api/revert", { method: "POST", agent: false }, (res) => {` +
+    `      let text = ""; res.on("data", (d) => (text += d)); res.on("end", () => done({ status: res.statusCode, body: JSON.parse(text) }));` +
+    `    });` +
+    `    req.end(JSON.stringify(body));` +
+    `  });` +
+    `  for (const body of [{ id: "planted" }, { id: "planted", olderEntry: true }, { olderEntry: true }, { id: "x; echo hi" }]) out.push(await post(body));` +
+    `  real(JSON.stringify(out)); process.exit(0);` +
+    `};` +
+    `startGui({ openBrowser: false });`;
+  foreign("x; echo hi", ["bound.txt"]);
+  const r = door(["-e", script]);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  const [plain, withOption, noId, shellText] = JSON.parse(r.stdout.trim().split("\n").pop());
+  assert.strictEqual(read(OWN), "mine\n");
+  for (const x of [plain, withOption]) {
+    assert.strictEqual(x.status, 409, JSON.stringify(x));
+    assert.match(x.body.error, /bound\.txt.*were not written by this install of Master Console.*command line/);
+    assert.match(x.body.error, /: node scripts\/dispatch\.js revert planted --older-entry$/);
+  }
+  assert.strictEqual(noId.status, 400, JSON.stringify(noId));
+  assert.strictEqual(shellText.status, 409, JSON.stringify(shellText));
+  assert.match(shellText.body.error, /: node scripts\/dispatch\.js revert <id> --older-entry$/);
+});
+
+ok("the preset undo: a planted entry restores nothing and says so; the option is refused", () => {
+  plantedForDoor();
+  const P = require("./presets");
+  const dir = path.join(ROOT, "preset-door");
+  fs.mkdirSync(dir, { recursive: true });
+  const opts = {
+    projectRoot: ROOT,
+    presetsDir: dir,
+    logPath: path.join(dir, "log.jsonl"),
+    registryPath: path.join(dir, "registry.json"),
+    manifestPath: path.join(dir, "manifest.json"),
+  };
+  fs.writeFileSync(opts.registryPath, '{"roles":{}}\n', "utf8");
+  fs.writeFileSync(opts.manifestPath, "{}\n", "utf8");
+  fs.writeFileSync(opts.logPath, JSON.stringify({ type: "apply", preset: "p", roles_changed: [], backup: "planted", ts: "t" }) + "\n", "utf8");
+  const r = P.undoPreset(opts);
+  assert.strictEqual(read(OWN), "mine\n");
+  assert.strictEqual(r.ok, false, JSON.stringify(r));
+  assert.match(r.error, /no backup made since Master Console was last installed or updated here.*planted.*--older-entry/);
+  assert.strictEqual(backup.listBackups().length, 1, "a snapshot was taken for a refused undo");
+  const asked = P.undoPreset({ ...opts, olderEntry: true });
+  assert.strictEqual(asked.ok, false);
+  assert.match(asked.error, /--older-entry/);
+  assert.strictEqual(read(OWN), "mine\n");
+});
 
 process.chdir(os.tmpdir());
 fs.rmSync(ROOT, { recursive: true, force: true });

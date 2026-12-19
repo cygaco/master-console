@@ -5,7 +5,10 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const assert = require("assert");
-const { scaffoldApp, ensureGitignore } = require("./app");
+const app = require("./app");
+const { ensureGitignore } = app;
+const { srcDir, recordRoot } = require("./record.fixture").templateSource();
+const scaffoldApp = (opts) => app.scaffoldApp({ srcDir, recordRoot, ...opts });
 
 let passed = 0;
 const failures = [];

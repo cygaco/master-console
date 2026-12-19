@@ -417,7 +417,7 @@ function checkDocsTokens() {
     return /\.md$/.test(f) && isJudged(rel);
   };
 
-  const TOKEN_RE = /(?<![A-Za-z0-9_./])paths\.([a-zA-Z][a-zA-Z0-9]*)/g;
+  const TOKEN_RE = /(?<![A-Za-z0-9_./-])paths\.([a-zA-Z][a-zA-Z0-9]*)/g;
 
   const findings = [];
   const files = walk(ROOT, accept);

@@ -58,7 +58,7 @@ Usage:
 
 Flags:
   --root <dir>           target directory to bootstrap (default: cwd)
-  --source <dir>         explicit source canonical-clone (default: discover)
+  --source <dir>         the Master Console folder to copy from (required)
   --force                overwrite existing _mc/ (default: refuse)
   --dry-run              print plan, write nothing
   --json                 emit summary as JSON
@@ -122,52 +122,20 @@ function readJsonSafe(p) {
   }
 }
 
-function discoverSource(root, explicit) {
+function discoverSource(explicit) {
   if (isNetworkPath(explicit)) {
     return { ok: false, reason: REFUSAL_MESSAGE("--source") };
   }
-  if (explicit) {
-    if (!fs.existsSync(explicit)) {
-      return {
-        ok: false,
-        reason: `--source ${explicit} does not exist`,
-      };
-    }
-    return { ok: true, source: explicit, via: "--source flag" };
+  if (!explicit) {
+    return { ok: false, reason: "pass the Master Console folder to copy from: --source <folder>." };
   }
-  const fi = readJsonSafe(
-    path.join(root, ".claude", "framework-installed.json"),
-  );
-  if (fi && isNetworkPath(fi.source)) {
-    process.stderr.write(`${REFUSAL_MESSAGE(".claude/framework-installed.json source")}\n`);
-  } else if (fi && typeof fi.source === "string" && fs.existsSync(fi.source)) {
+  if (!fs.existsSync(explicit)) {
     return {
-      ok: true,
-      source: path.resolve(fi.source),
-      via: "framework-installed.json#source",
+      ok: false,
+      reason: `--source ${explicit} does not exist`,
     };
   }
-  const parent = path.dirname(root);
-  const candidates = ["master-console", "MC", "mc", "Warpos"];
-  for (const c of candidates) {
-    const cand = path.join(parent, c);
-    if (
-      fs.existsSync(cand) &&
-      (fs.existsSync(path.join(cand, "framework")) ||
-        fs.existsSync(path.join(cand, "_mc")))
-    ) {
-      return {
-        ok: true,
-        source: cand,
-        via: `sibling-clone heuristic (${c})`,
-      };
-    }
-  }
-  return {
-    ok: false,
-    reason:
-      `no --source flag, no framework-installed.json#source, no sibling clone found (tried ${candidates.map((c) => `../${c}`).join(", ")})`,
-  };
+  return { ok: true, source: explicit, via: "--source flag" };
 }
 
 function resolveSourceLayout(source) {
@@ -454,7 +422,7 @@ function main(argv) {
   if (detect.mode === "product-bootstrapped" && opts.force) {
   }
 
-  const src = discoverSource(opts.root, opts.source);
+  const src = discoverSource(opts.source);
   if (!src.ok) {
     process.stderr.write(`bootstrap: ${src.reason}\n`);
     return 3;

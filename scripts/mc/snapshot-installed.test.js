@@ -15,6 +15,7 @@ const DEPS = [
   "scripts/hooks/lib/mc-env.js",
   "scripts/hooks/lib/split-brain-core.js",
   "scripts/hooks/lib/tool-path.js",
+  "scripts/mc/lib/install-record.js",
 ];
 
 function write(root, rel, body) {
@@ -103,6 +104,20 @@ test("the framework repo's own snapshot records source self: no record yet, or a
       const r = runSnapshot(root);
       assert.strictEqual(r.status, 0, r.stderr || r.stdout);
       assert.strictEqual(readRecord(root).source, "self");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("a rewrite keeps the install id of a finished record only", () => {
+  const finished = { ...installRecord("C:\\src\\mc"), installId: "kept-install-id" };
+  for (const [record, kept] of [[finished, "kept-install-id"], [{ ...finished, installInProgress: true }, undefined]]) {
+    const root = product({ record });
+    try {
+      const r = runSnapshot(root);
+      assert.strictEqual(r.status, 0, r.stderr || r.stdout);
+      assert.strictEqual(readRecord(root).installId, kept);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

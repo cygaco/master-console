@@ -9,6 +9,8 @@ Creates a fresh product repo as a sibling directory to MC on disk, installs the 
 
 > **Why local-only is the default.** You work in each product's *own* session, not *through* MC. And the agent is gated from pushing to a brand-new remote in auto mode (the harness flags an agent push to a new repo as data-exfiltration — operator approval relayed in chat does not clear it). Keeping the default local means new-product creation runs entirely within agent autonomy; creating the remote is a one-line operator step, when you're ready.
 
+> **Since 2.7.3 this command stops before it creates anything when it runs from a clone of Master Console**, which carries no install record. To start a new product instead, make its folder, run the installer in it (see the README), then the guided setup.
+
 ## Usage
 
 ```

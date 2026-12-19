@@ -152,7 +152,90 @@ function isSubsequence(oldLines, newLines) {
 
 const INTAKE = ["--name", "Newcomer App", "--what", "a small tool that greets people", "--who", "people learning to code"];
 
-function walkProject(label, projDir, pubTree, env) {
+const FIRST_BUILD_REQUEST = "Build a paid web app called Lexbox: freelance translators keep private client glossaries, encrypted in the browser with a passphrase only they know. Sign-up, glossary list, term import from a pasted CSV, delete a glossary, and pricing with a 14-day trial at $5/month. Use Next.js.";
+const MERGED_DOCS = ["AGENT-STRUCTURE.md", "AGENTS.md", "ANTIGRAVITY.md", "CLAUDE.md", "CODEX.md"];
+function askGate(label, projDir, env) {
+  const gate = spawnSync(process.execPath, [path.join(projDir, "scripts", "first-build", "start.js"), "--gate"], {
+    cwd: projDir,
+    env: withoutGitVars({ ...env, CLAUDE_PROJECT_DIR: projDir, CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }),
+    encoding: "utf8",
+    timeout: 60_000,
+    windowsHide: true,
+  });
+  let answer = null;
+  try { answer = JSON.parse(gate.stdout); } catch { }
+  if (gate.status !== 0 || !answer || !Array.isArray(answer.entries)) {
+    problem(`${label}: the start's gate gave no answer (exit ${gate.status}): ${lastLines(gate.stderr || gate.stdout)}`);
+    return false;
+  }
+  const uncovered = answer.entries.filter((e) => !e.by).map((e) => `${e.name} (${e.kind})`);
+  const exempt = Array.isArray(answer.kept_exempt) ? answer.kept_exempt.slice().sort() : null;
+  process.stderr.write(`${label}: the start's gate: would_start=${answer.would_start}${answer.why ? ` why="${answer.why}"` : ""}; kept=${answer.kept_count}; differing by design=${exempt ? exempt.join(",") : "none"}; ${answer.entries.map((e) => `${e.name}:${e.by || "NONE"}`).join(" ")}\n`);
+  if (!answer.would_start) problem(`${label}: the start's gate would not start on a real install: ${answer.why}`);
+  if (uncovered.length) problem(`${label}: top-level entries on no list of the start's gate: ${uncovered.join(", ")}`);
+  if (answer.kept_count !== 0) problem(`${label}: the install record shows ${answer.kept_count} kept asset(s): ${(answer.kept || []).slice(0, 5).join(", ")}`);
+  if (!exempt || exempt.join(",") !== MERGED_DOCS.join(",")) problem(`${label}: the assets differing from what was shipped are not exactly the five merged documents: ${exempt ? exempt.join(", ") || "none" : "no list"}`);
+  return answer.would_start && !uncovered.length && answer.kept_count === 0 && Boolean(exempt) && exempt.join(",") === MERGED_DOCS.join(",");
+}
+
+function askGateFirstSession(label, projDir, pubTree, env) {
+  const setup = run(process.execPath, [path.join(pubTree, "scripts", "mc-setup.js"), projDir, "--yes"], { cwd: projDir, env });
+  if (setup.status !== 0 || crashed(setup)) return problem(`${label}: the installer from the public tree failed (exit ${setup.status}): ${lastLines(setup.stderr || setup.stdout)}`);
+  let settings = null;
+  try { settings = JSON.parse(fs.readFileSync(path.join(projDir, ".claude", "settings.json"), "utf8")); } catch { }
+  if (!settings || !settings.hooks) return problem(`${label}: the install left no readable hook settings`);
+  const henv = withoutGitVars({ ...env, CLAUDE_PROJECT_DIR: projDir, CLAUDE_CODE_ENTRYPOINT: "cli" });
+  let ran = 0;
+  for (const [ev, extra] of [["SessionStart", { source: "startup" }], ["UserPromptSubmit", { prompt: FIRST_BUILD_REQUEST }]]) {
+    for (const g of settings.hooks[ev] || []) {
+      for (const h of (g && g.hooks) || []) {
+        const args = (Array.isArray(h.args) ? h.args : []).map((a) => String(a).split("${CLAUDE_PROJECT_DIR}").join(projDir));
+        const file = args[0] ? path.resolve(args[0]) : "";
+        if (h.command !== "node" || !file.startsWith(projDir + path.sep) || /plain-prompt\.js$/.test(file)) continue;
+        const r = spawnSync(process.execPath, args, { cwd: projDir, env: henv, input: JSON.stringify({ hook_event_name: ev, session_id: "newcomer-first-session", cwd: projDir, ...extra }), encoding: "utf8", timeout: 60_000, windowsHide: true, maxBuffer: 1 << 26 });
+        if (crashed(r)) problem(`${label}: the ${ev} hook ${path.basename(file)} crashed: ${lastLines(r.stderr)}`);
+        ran++;
+      }
+    }
+  }
+  if (!ran) return problem(`${label}: no SessionStart or prompt hook ran`);
+  notes.push(`${label}: ${ran} hook(s) ran before the gate`);
+  askGate(label, projDir, env);
+}
+
+function firstBuildStep(label, projDir, env) {
+  const hook = path.join(projDir, "scripts", "hooks", "plain-prompt.js");
+  if (!fs.existsSync(hook)) {
+    problem(`${label}: the install did not leave the prompt hook in the project`);
+    return;
+  }
+  if (!askGate(label, projDir, env)) return;
+  const event = { hook_event_name: "UserPromptSubmit", session_id: "newcomer-first-build", cwd: projDir, prompt: FIRST_BUILD_REQUEST };
+  const r = spawnSync(process.execPath, [hook], {
+    cwd: projDir,
+    env: withoutGitVars({ ...env, CLAUDE_PROJECT_DIR: projDir, CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }),
+    input: JSON.stringify(event),
+    encoding: "utf8",
+    timeout: 120_000,
+    windowsHide: true,
+    maxBuffer: 1 << 26,
+  });
+  if (r.status !== 0 || crashed(r)) {
+    problem(`${label}: the prompt hook exited ${r.status} on a build request: ${lastLines(r.stderr || r.stdout)}`);
+    return;
+  }
+  const missing = [".claude/runtime/mode.json", "TRACKER.md", ".mc/first-build.json", "_docs/briefs/first-build.md", "package.json"].filter((rel) => !fs.existsSync(path.join(projDir, ...rel.split("/"))));
+  if (missing.length) {
+    problem(`${label}: the first-build start left out ${missing.join(", ")}`);
+    return;
+  }
+  let mode = null;
+  try { mode = JSON.parse(fs.readFileSync(path.join(projDir, ".claude", "runtime", "mode.json"), "utf8")); } catch { }
+  if (!mode || mode.mode !== "solo" || mode.activeBuild !== "first-build") problem(`${label}: the mode file does not say solo with the first-build active`);
+  else notes.push(`${label}: first-build start wrote its five files`);
+}
+
+function walkProject(label, projDir, pubTree, env, opts) {
   const setup = run(process.execPath, [path.join(pubTree, "scripts", "mc-setup.js"), projDir, "--yes"], { cwd: projDir, env });
   if (setup.status !== 0 || crashed(setup)) problem(`${label}: the installer from the public tree failed (exit ${setup.status}): ${lastLines(setup.stderr || setup.stdout)}`);
   else notes.push(`${label}: installer exit 0`);
@@ -167,6 +250,7 @@ function walkProject(label, projDir, pubTree, env) {
     if (r.status !== 0 || crashed(r)) problem(`${label}: the ${step} step exited ${r.status}: ${lastLines(r.stdout || r.stderr)}`);
     else notes.push(`${label}: ${step} exit 0`);
   }
+  if (opts && opts.firstBuild) firstBuildStep(label, projDir, env);
   const chain = run(process.execPath, [driver, "--resume", "--json", "--in-place", ...INTAKE], { cwd: projDir, env });
   if (crashed(chain)) problem(`${label}: the spin-up driver crashed: ${lastLines(chain.stderr)}`);
   else if (chain.status !== 3) problem(`${label}: the spin-up driver should stop at its first model hand-off (exit 3) but exited ${chain.status}: ${lastLines(chain.stdout || chain.stderr)}`);
@@ -242,7 +326,12 @@ function main() {
 
     const projA = path.join(root, "proj-a");
     git(projA, env, "init", "-q");
-    walkProject("new project", projA, pubTree, env);
+    walkProject("new project", projA, pubTree, env, { firstBuild: true });
+
+    const projC = path.join(root, "proj-c");
+    fs.mkdirSync(projC, { recursive: true });
+    git(projC, env, "init", "-q");
+    askGateFirstSession("new project, first session", projC, pubTree, env);
 
     const projB = path.join(root, "proj-b");
     makeExistingProject(projB, env);

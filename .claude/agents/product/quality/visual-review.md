@@ -53,7 +53,7 @@ curl -fs -o /dev/null -w "%{http_code}" http://localhost:3000/ 2>/dev/null
 If the dev server is not running, BAIL — visual review needs a live server:
 
 ```json
-{"verdict":"FAIL","bail":"no-dev-server","reason":"start with: PORT=3000 npm run dev"}
+{"verdict":"FAIL","bail":"no-dev-server","reason":"run the walkthrough with: node scripts/first-build/serve.js -- <command>"}
 ```
 
 If branch mismatch, BAIL same as test-runner.

@@ -232,7 +232,7 @@ try {
       return { dest, installedHash: cHash.contentHash(path.join(tree, ...dest.split("/")), { text: cHash.isTextAsset(dest) }) };
     });
     fs.mkdirSync(path.join(tree, ".claude"), { recursive: true });
-    if (record) fs.writeFileSync(recordFile, JSON.stringify({ assets }));
+    if (record) fs.writeFileSync(recordFile, JSON.stringify({ installId: "new-product-test-install", assets }));
   }
   function createIn(projectRoot, slug) {
     const base = freshDir();

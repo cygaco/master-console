@@ -5,7 +5,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawnSync } = require("child_process");
+const { spawnTool } = require("../hooks/lib/tool-path");
 
 const TRUSTED_REPO_LABEL = "**Trusted repo**";
 const ACCOUNT_RE = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -37,10 +37,11 @@ function repoFromRemote(url) {
 
 function originUrl(cwd) {
   try {
-    const r = spawnSync("git", ["-C", cwd, "remote", "get-url", "origin"], {
+    const r = spawnTool("git", ["-C", cwd, "remote", "get-url", "origin"], {
       encoding: "utf8",
       windowsHide: true,
       stdio: ["ignore", "pipe", "ignore"],
+      avoid: [cwd],
     });
     return r.status === 0 ? r.stdout : null;
   } catch {

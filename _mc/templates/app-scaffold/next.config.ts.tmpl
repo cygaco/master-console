@@ -22,6 +22,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Do not advertise the framework in a response header.
+  poweredByHeader: false,
   // Pin the file-tracing root to THIS app's directory. MC scaffolds
   // products as sibling repos under a portfolio parent; if a lockfile exists
   // above this app, Next.js silently infers that parent as the workspace root

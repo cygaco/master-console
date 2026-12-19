@@ -7,7 +7,7 @@ const path = require("path");
 const { EventEmitter } = require("events");
 
 const ep = require("./lib/existing-project");
-const setup = require("./phases/setup");
+const setup = require(path.join(require("../scaffold/record.fixture").checkout(), "scripts", "bootstrap", "phases", "setup.js"));
 const paint = require("./phases/paint");
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mc-existing-test-"));

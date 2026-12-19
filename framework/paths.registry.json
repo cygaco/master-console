@@ -775,6 +775,15 @@
       "docsToken": "paths.sprintSprints",
       "_note": "Sprint Workflow v0.2 — directory containing per-sprint subdirs (sprints/<SP-id>/current.yaml + progress.yaml)."
     },
+    "sprintRecords": {
+      "path": ".mc/sprint",
+      "kind": "dir",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.8.0",
+      "docsToken": "paths.sprintRecords",
+      "_note": "Records of a sprint's design step and rendered check."
+    },
     "sprintHistory": {
       "path": ".claude/project/sprint/history",
       "kind": "dir",

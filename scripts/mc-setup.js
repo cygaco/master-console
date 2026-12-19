@@ -227,7 +227,7 @@ function backupExisting() {
       return false;
     }
   })();
-  const installedBefore = fs.existsSync(path.join(TARGET, ".claude", "framework-installed.json"));
+  const installedBefore = recordedBefore;
   const preInstall = !earlier && !installedBefore;
   fs.writeFileSync(
     manifestFile,
@@ -434,6 +434,31 @@ const hookTools = {
   eslint: detectTool("eslint"),
 };
 
+const installedSnapshotPath = path.join(TARGET, ".claude", "framework-installed.json");
+let priorInstallRecord = null;
+const recordedBefore = fs.existsSync(installedSnapshotPath);
+if (recordedBefore) {
+  try {
+    priorInstallRecord = JSON.parse(fs.readFileSync(installedSnapshotPath, "utf8"));
+  } catch {
+    priorInstallRecord = null;
+  }
+}
+const installId = require("crypto").randomBytes(16).toString("hex");
+if (!DRY_RUN) {
+  try {
+    if (refusedLink(TARGET, installedSnapshotPath, log)) throw new Error("a link leads out of the project");
+    fs.mkdirSync(path.dirname(installedSnapshotPath), { recursive: true });
+    fs.writeFileSync(installedSnapshotPath, JSON.stringify({ $schema: "mc/framework-installed/v2", installId, installInProgress: true }, null, 2) + "\n");
+  } catch (e) {
+    console.log(
+      `Not installed: .claude/framework-installed.json cannot be written (${e.code || e.message}), so nothing was installed. ` +
+        "Make it writable or move it out of the project, then run the installer line again.",
+    );
+    process.exit(2);
+  }
+}
+
 console.log(`\n${HEADER}  BACKUP${RESET}`);
 let backupPath = null;
 if (DRY_RUN) {
@@ -499,22 +524,15 @@ log(
   `Using ship-manifest v${shipManifest.version} (${shipManifest.total} assets + ${shipManifest.generated_files.length} generated)`,
 );
 
-const installedSnapshotPath = path.join(
-  TARGET,
-  ".claude",
-  "framework-installed.json",
-);
 const currentAssetPaths = new Set();
 for (const entries of Object.values(shipManifest.assets)) {
   for (const e of entries) currentAssetPaths.add(e.dest);
 }
 let ghostList = [];
 let ghostCounted = 0;
-let priorInstallRecord = null;
-if (fs.existsSync(installedSnapshotPath)) {
+if (priorInstallRecord) {
   try {
-    const prior = JSON.parse(fs.readFileSync(installedSnapshotPath, "utf8"));
-    priorInstallRecord = prior;
+    const prior = priorInstallRecord;
     const priorPaths = Array.isArray(prior.installed_files) ? prior.installed_files : [];
     const isGitSeg = (seg) => {
       const t = seg.replace(/[. ]+$/, "").toLowerCase();
@@ -690,7 +708,7 @@ if (existingKept > 0) {
   });
   installed += installedDelta;
   if (projectChecksNotOff) {
-    log("fail", "Stopped before the install record: .claude/manifest.json could not be set to project checks off (see the line above). Fix or remove that file and run the installer again. The framework files copied so far stay; without an install record the hooks never run this project's own scripts.");
+    log("fail", "Stopped before the install record: .claude/manifest.json could not be set to project checks off (see the line above). Fix or remove that file and run the installer again. The framework files copied so far stay; until an install finishes, the hooks never run this project's own scripts.");
     process.exit(1);
   }
 }
@@ -968,36 +986,28 @@ try {
     installedVersion: shipManifest.version,
     installedCommit,
     installedAt: new Date().toISOString(),
+    installId,
     source: interview.mcSource || "https://github.com/cygaco/master-console.git",
     counts: shipManifest.counts,
     installed_files: installedFiles.sort(),
     assets: perAsset.sort((a, b) => a.dest.localeCompare(b.dest)),
     generated: generated.sort((a, b) => a.dest.localeCompare(b.dest)),
   };
-  let keepPrior = false;
-  let refusedRecord = false;
-  if (priorInstallRecord && priorInstallRecord.installedAt) {
-    const priorText = JSON.stringify(priorInstallRecord, null, 2) + "\n";
-    const sameText = JSON.stringify({ ...snapshot, installedAt: priorInstallRecord.installedAt }, null, 2) + "\n";
-    keepPrior = priorText === sameText;
-  }
-  if (refusedLink(TARGET, installedSnapshotPath, log)) {
-    keepPrior = true;
-    refusedRecord = true;
-  } else if (!keepPrior) {
-    fs.writeFileSync(
-      installedSnapshotPath,
-      JSON.stringify(snapshot, null, 2) + "\n",
-    );
-  }
-  if (!refusedRecord) {
-    log(
-      "ok",
-      `${keepPrior ? "Kept" : "Wrote"} .claude/framework-installed.json (schema v2: ${perAsset.length} assets + ${generated.length} generated)`,
-    );
-  }
+  if (refusedLink(TARGET, installedSnapshotPath, log)) throw new Error("a link leads out of the project");
+  fs.writeFileSync(
+    installedSnapshotPath,
+    JSON.stringify(snapshot, null, 2) + "\n",
+  );
+  log(
+    "ok",
+    `Wrote .claude/framework-installed.json (schema v2: ${perAsset.length} assets + ${generated.length} generated)`,
+  );
 } catch (e) {
-  log("warn", `Could not write framework-installed.json: ${e.message}`);
+  log(
+    "fail",
+    `The install did not finish: .claude/framework-installed.json could not be written (${e.message}), and it is left marked in progress. Fix that, then run the installer line again.`,
+  );
+  process.exit(1);
 }
 
 {

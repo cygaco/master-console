@@ -6,6 +6,7 @@ const path = require("path");
 const { readCanonicalStack } = require("../canon/tech-stack");
 const { renderFoundersChecklist } = require("./founders-checklist");
 const cHash = require("../mc/lib/content-hash");
+const { readTrustedRecord } = require("../mc/lib/install-record");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
@@ -37,6 +38,30 @@ const GITIGNORE_BLOCK = [
   ".DS_Store",
   "# --- end MC app-scaffold ---",
 ];
+
+const PROFILES = ["full", "base"];
+const BASE_FILES = new Set([
+  "package.json", "tsconfig.json", "next.config.ts", "postcss.config.mjs", "components.json",
+  "playwright.config.ts", "DESIGN_SYSTEM.md", "README.scaffold.md",
+  "src/app/globals.css", "src/app/layout.tsx", "src/app/page.tsx", "src/app/not-found.tsx",
+  "src/components/ui/button.tsx", "src/components/ui/card.tsx", "src/components/ui/dialog.tsx",
+  "src/components/ui/input.tsx", "src/components/ui/label.tsx", "src/components/ui/textarea.tsx",
+  "src/lib/utils.ts",
+  "src/lib/telemetry/chain.ts", "src/lib/telemetry/events.ts", "src/lib/telemetry/sink.ts", "src/lib/telemetry/track.ts",
+  "tests/smoke.spec.ts",
+]);
+const BASE_DROP_DEPS = [/^@supabase\//, /^pg$/, /^vitest$/];
+const BASE_DROP_SCRIPTS = ["test:unit", "test:auth-hardblock", "test:auth-redirect", "verify:auth", "check:auth-seam"];
+
+function basePackageJson(text) {
+  const pkg = JSON.parse(text);
+  for (const k of ["dependencies", "devDependencies"]) {
+    if (!pkg[k]) continue;
+    for (const d of Object.keys(pkg[k])) if (BASE_DROP_DEPS.some((re) => re.test(d))) delete pkg[k][d];
+  }
+  for (const s of BASE_DROP_SCRIPTS) delete pkg.scripts[s];
+  return JSON.stringify(pkg, null, 2) + "\n";
+}
 
 function defaultSlug(repoRoot) {
   const base = path.basename(path.resolve(repoRoot));
@@ -127,9 +152,12 @@ function loadShippedTemplates(recordRoot, srcDir, opts) {
       if (fs.lstatSync(p).isSymbolicLink()) return fail("the install record cannot be used (a link): nothing was written");
     }
     if (!fs.lstatSync(recFile).isFile()) return fail("the install record cannot be used (not a file): nothing was written");
-    record = JSON.parse(fs.readFileSync(recFile, "utf8"));
+    record = readTrustedRecord(recordRoot);
   } catch {
-    return fail("no readable install record (.claude/framework-installed.json): which template files are shipped cannot be told, so nothing was written");
+    record = null;
+  }
+  if (!record) {
+    return fail("no readable install record (.claude/framework-installed.json), or one left unfinished: which template files are shipped cannot be told, so nothing was written");
   }
   const rows = (Array.isArray(record && record.assets) ? record.assets : []).filter(
     (a) => a && typeof a.dest === "string" && typeof a.installedHash === "string" && a.dest.startsWith(prefixRel + "/"),
@@ -193,13 +221,14 @@ function unlistedEntry(srcDir, listed) {
   return null;
 }
 
-function materialize(files, destRoot, ctx, created, skipped, refused) {
+function materialize(files, destRoot, ctx, created, skipped, refused, filter, transform) {
   if (!Array.isArray(refused)) throw new TypeError("materialize: the refused list is required");
   for (const f of files) {
     const relParts = f.relInSrc.split("/");
     const last = relParts.length - 1;
     if (relParts[last].endsWith(".tmpl")) relParts[last] = relParts[last].slice(0, -5);
     const rel = relParts.join("/");
+    if (filter && !filter(rel)) continue;
     const dirRel = relParts.slice(0, last).join("/");
     const v = safeDestination(destRoot, rel);
     if (!v.ok) {
@@ -217,31 +246,60 @@ function materialize(files, destRoot, ctx, created, skipped, refused) {
         continue;
       }
     }
-    fs.writeFileSync(v.abs, renderTemplate(f.buf.toString("utf8"), ctx), { encoding: "utf8", flag: "wx" });
+    let content = renderTemplate(f.buf.toString("utf8"), ctx);
+    if (transform) content = transform(rel, content);
+    fs.writeFileSync(v.abs, content, { encoding: "utf8", flag: "wx" });
     created.push(rel);
   }
 }
 
+const GITIGNORE_STORAGE_BLOCK = [
+  "# --- MC app-scaffold local storage (managed) ---",
+  ".env",
+  ".env.*",
+  "!.env*.example",
+  "!.env*.sample",
+  "!.env*.template",
+  "*.db",
+  "*.db-*",
+  "*.sqlite*",
+  "/.data/",
+  "# --- end MC app-scaffold local storage ---",
+];
+
 function ensureGitignore(repoRoot, refused) {
-  const v = safeDestination(repoRoot, ".gitignore");
-  if (!v.ok) {
-    if (Array.isArray(refused)) refused.push({ rel: ".gitignore", why: v.why });
+  const refuse = (why) => {
+    if (Array.isArray(refused)) refused.push({ rel: ".gitignore", why });
     return false;
-  }
+  };
+  const v = safeDestination(repoRoot, ".gitignore");
+  if (!v.ok) return refuse(v.why);
   const gi = v.abs;
-  const marker = "MC app-scaffold (managed)";
-  let body = "";
+  let bytes = Buffer.alloc(0);
   try {
-    body = lstatOrNull(gi) ? fs.readFileSync(gi, "utf8") : "";
+    if (lstatOrNull(gi)) bytes = fs.readFileSync(gi);
   } catch (e) {
-    if (e.code !== "ENOENT" && e.code !== "ENOTDIR") {
-      if (Array.isArray(refused)) refused.push({ rel: ".gitignore", why: "cannot be read" });
-      return false;
+    if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return refuse("cannot be read");
+  }
+  let body;
+  try {
+    body = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return refuse("is not UTF-8");
+  }
+  const have = new Set(body.split(/\r?\n/));
+  const missing = [];
+  for (const block of [GITIGNORE_BLOCK, GITIGNORE_STORAGE_BLOCK]) {
+    if (!have.has(block[0])) missing.push(block);
+    else {
+      const rules = block.slice(1).filter((l) => !have.has(l));
+      if (rules.length) missing.push([block[0], ...rules]);
     }
   }
-  if (body.includes(marker)) return false;
+  if (missing.length === 0) return false;
   const sep = body && !body.endsWith("\n") ? "\n" : "";
-  fs.writeFileSync(gi, body + sep + (body ? "\n" : "") + GITIGNORE_BLOCK.join("\n") + "\n", "utf8");
+  const added = missing.map((block) => block.join("\n") + "\n").join("\n");
+  fs.appendFileSync(gi, sep + (body ? "\n" : "") + added, "utf8");
   return true;
 }
 
@@ -259,6 +317,10 @@ function scaffoldApp(opts) {
   }
   if (fs.existsSync(path.join(repoRoot, "scripts", "mc-setup.js"))) {
     return { ok: false, error: "refusing to scaffold into the MC repo root itself (scripts/mc-setup.js is present: this is the framework source checkout) — target a product repo, not canonical" };
+  }
+  const profile = o.profile || "full";
+  if (!PROFILES.includes(profile)) {
+    return { ok: false, error: `unknown profile: ${profile} (use ${PROFILES.join(" or ")})` };
   }
   const slug = o.slug || defaultSlug(repoRoot);
   const srcDir = o.srcDir || templatesDir();
@@ -279,14 +341,19 @@ function scaffoldApp(opts) {
     const recordRoot = o.recordRoot || REPO_ROOT;
     const shipped = loadShippedTemplates(recordRoot, srcDir);
     if (!shipped.ok) return { ok: false, error: shipped.error, refused, created, skipped };
-    materialize(shipped.files, repoRoot, templateContext(repoRoot, slug), created, skipped, refused);
+    const isBase = profile === "base";
+    materialize(
+      shipped.files, repoRoot, templateContext(repoRoot, slug), created, skipped, refused,
+      isBase ? (rel) => BASE_FILES.has(rel) : null,
+      isBase ? (rel, text) => (rel === "package.json" ? basePackageJson(text) : text) : null,
+    );
     log(`scaffold: ${created.length} file(s) created, ${skipped.length} preserved`);
   } else {
     log("scaffold: package.json present — already scaffolded (use --force to re-materialize)");
   }
 
   const gitignoreUpdated = ensureGitignore(repoRoot, refused);
-  if (refused.length) log(`scaffold: ${refused.length} destination(s) refused (a link, a hard link, outside the project or unreadable)`);
+  if (refused.length) log(`scaffold: ${refused.length} destination(s) refused (a link, a hard link, outside the project or unreadable): ${refused.map((x) => x.rel).join(", ")}`);
 
   let installed = false;
   let installCode;
@@ -307,6 +374,7 @@ function scaffoldApp(opts) {
     refused,
     repoRoot,
     slug,
+    profile,
     alreadyPresent,
     created,
     skipped,
@@ -325,18 +393,21 @@ if (require.main === module) {
   };
   const positional = argv.filter((a, i) => {
     if (a.startsWith("--")) return false;
-    const slugIdx = argv.indexOf("--slug");
-    if (slugIdx !== -1 && i === slugIdx + 1) return false;
+    for (const f of ["--slug", "--profile"]) {
+      const fi = argv.indexOf(f);
+      if (fi !== -1 && i === fi + 1) return false;
+    }
     return true;
   });
   const target = positional[0];
   if (!target) {
-    process.stderr.write("Usage: node scripts/scaffold/app.js <repoRoot> [--slug <name>] [--install] [--force] [--json]\n");
+    process.stderr.write("Usage: node scripts/scaffold/app.js <repoRoot> [--slug <name>] [--profile full|base] [--install] [--force] [--json]\n");
     process.exit(2);
   }
   const result = scaffoldApp({
     repoRoot: path.resolve(target),
     slug: flag("--slug") || undefined,
+    profile: flag("--profile") || undefined,
     install: argv.includes("--install"),
     force: argv.includes("--force"),
     log: (m) => process.stdout.write(m + "\n"),
@@ -352,4 +423,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { scaffoldApp, ensureGitignore, safeDestination, ensureDirs, loadShippedTemplates, materialize, defaultSlug, templatesDir, GITIGNORE_BLOCK };
+module.exports = { scaffoldApp, PROFILES, BASE_FILES, ensureGitignore, safeDestination, ensureDirs, loadShippedTemplates, materialize, defaultSlug, templatesDir, GITIGNORE_BLOCK, GITIGNORE_STORAGE_BLOCK };

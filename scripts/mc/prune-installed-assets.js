@@ -2,6 +2,17 @@
 
 const fs = require("fs");
 const path = require("path");
+const { readPriorRecord } = require("./lib/install-record");
+const { assertInside } = require("../hooks/lib/plain/safefs");
+
+function insideTarget(target, dest) {
+  if (typeof dest !== "string" || path.isAbsolute(dest) || /^[A-Za-z]:/.test(dest) || dest.split(/[\\/]/).includes("..")) return null;
+  try {
+    return assertInside(target, dest);
+  } catch {
+    return null;
+  }
+}
 
 function parseArgs(argv) {
   const get = (flag) => {
@@ -23,7 +34,11 @@ function main() {
     console.error(`framework-installed.json missing at ${fi}`);
     process.exit(2);
   }
-  const installed = JSON.parse(fs.readFileSync(fi, "utf8"));
+  const installed = readPriorRecord(target);
+  if (!installed) {
+    console.error(`framework-installed.json at ${fi} is a link, cannot be read, or was left unfinished; nothing was written`);
+    process.exit(2);
+  }
   const assets = installed.assets || [];
 
   const filter = opts.filter ? new RegExp(opts.filter) : null;
@@ -31,9 +46,13 @@ function main() {
   const dropped = [];
 
   for (const a of assets) {
-    const abs = path.join(target, a.dest);
-    const exists = fs.existsSync(abs);
-    if (exists) {
+    const abs = insideTarget(target, a.dest);
+    if (!abs) {
+      console.error(`skipped ${JSON.stringify(a.dest)}: not a plain path inside the target; its entry is kept`);
+      kept.push(a);
+      continue;
+    }
+    if (fs.existsSync(abs)) {
       kept.push(a);
       continue;
     }

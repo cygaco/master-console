@@ -152,13 +152,62 @@ function planSteps(args, state, order) {
   return { steps: seq.slice() };
 }
 
+const CARRY_KEYS = ["repoRoot", "product", "platform", "stack", "intentFile", "existingProject"];
+
 function seedCarry(state) {
   const carry = {};
   for (const step of STEPS) {
     const d = state.phases[step] && state.phases[step].data;
-    if (d) Object.assign(carry, d);
+    if (!d) continue;
+    for (const k of CARRY_KEYS) if (Object.prototype.hasOwnProperty.call(d, k)) carry[k] = d[k];
   }
   return carry;
+}
+
+const CONTROL_CHARS = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
+const shown = (v) => String(v).replace(CONTROL_CHARS, " ").slice(0, MAX_ANSWER);
+const oneLine = (v) => typeof v === "string" && v.length <= MAX_ANSWER && v.search(CONTROL_CHARS) === -1;
+
+function isProjectBrief(root, file) {
+  if (typeof file !== "string" || file.search(CONTROL_CHARS) !== -1 || !/\.md$/i.test(file)) return false;
+  let base = path.resolve(root);
+  let abs = path.resolve(base, file);
+  try {
+    abs = fs.realpathSync(abs);
+    base = fs.realpathSync(base);
+  } catch { }
+  const rel = path.relative(base, abs);
+  return !!rel && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+function dropUntrusted(args, carry) {
+  const root = path.resolve(args.repoRoot);
+  const has = (k) => Object.prototype.hasOwnProperty.call(carry, k) && carry[k] != null;
+  const lines = [];
+
+  if (has("repoRoot") && !(typeof carry.repoRoot === "string" && sameFolder(carry.repoRoot, root))) {
+    lines.push(`spinup: the saved state names another folder (${shown(carry.repoRoot)}); this run uses ${root}`);
+  }
+  delete carry.repoRoot;
+
+  if (has("product") && !oneLine(carry.product)) {
+    lines.push("spinup: the saved product name is not one short line of text and is ignored; pass --name");
+    delete carry.product;
+  }
+  if (has("product") && !args.name && !args.product && loadPhase("setup").wouldCreate({ repoRoot: root, product: carry.product })) {
+    lines.push(`spinup: the saved product name (${shown(carry.product)}) does not create a new project; pass --name`);
+    delete carry.product;
+  }
+  if (has("intentFile") && !args.intent && !isProjectBrief(root, carry.intentFile)) {
+    lines.push(`spinup: the saved brief (${shown(carry.intentFile)}) is not a .md file in this folder and is ignored; pass --intent`);
+    delete carry.intentFile;
+  }
+  if (carry.existingProject === false && !fs.existsSync(path.join(root, "package.json")) &&
+      require("./lib/existing-project").isExistingProject(root)) {
+    lines.push("spinup: the saved state calls this a new project, but it already holds one; no app is added to it");
+    delete carry.existingProject;
+  }
+  return lines;
 }
 
 function buildCtx(args, research, carry) {
@@ -318,6 +367,7 @@ async function main() {
   const { mode: research, source: researchSource } = resolveResearch(args);
   const state = loadState(args);
   const carry = seedCarry(state);
+  for (const line of dropUntrusted(args, carry)) process.stderr.write(line + "\n");
   const creating = !args.step && wouldCreate(args, carry);
   const plan = planSteps(args, state, creating ? CREATE_ORDER : STEPS);
   if (plan.error) {

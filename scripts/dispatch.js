@@ -25,6 +25,8 @@ const {
   stopLine,
   refusedLine,
   createBackup,
+  fromThisInstall,
+  olderLine,
 } = require("./dispatch/backup");
 const { getActiveRunStatus } = require("./dispatch/active-run");
 const path = require("node:path");
@@ -496,15 +498,20 @@ function cmdBackups() {
 }
 
 function cmdRevert(argv) {
-  const id = argv[0];
+  const olderEntry = argv.includes("--older-entry");
+  const id = argv.find((a) => !a.startsWith("--"));
   if (!id) {
-    console.error(c.red("usage: dispatch.js revert <backup-id>"));
+    console.error(c.red(olderEntry ? "--older-entry needs a backup id: dispatch.js revert <backup-id> --older-entry" : "usage: dispatch.js revert <backup-id> [--older-entry]"));
     process.exit(2);
   }
   const target = listBackups().find((b) => b.id === id);
   if (!target) {
     console.error(c.red(`backup not found: ${id}`));
     process.exit(2);
+  }
+  if (!olderEntry && !fromThisInstall(target)) {
+    console.error(c.red(olderLine(target.id)));
+    process.exit(1);
   }
 
   const PROJECT_ROOT = process.cwd();
@@ -522,7 +529,14 @@ function cmdRevert(argv) {
   });
   console.log(c.dim(`pre-revert snapshot: ${preBackup.id}`));
 
-  const { restored, refused } = restoreBackup(id);
+  const { restored, refused, stopped } = restoreBackup(
+    id,
+    olderEntry ? { olderEntry: true, onPreview: (lines) => lines.forEach((l) => console.log(l)) } : {},
+  );
+  if (stopped) {
+    console.error(c.red(stopped));
+    process.exit(1);
+  }
   console.log(
     c.green(
       `✓ reverted ${restored.length} file${restored.length === 1 ? "" : "s"}`,
@@ -547,7 +561,7 @@ ${c.bold("commands:")}
                                           non-interactive set
   ${c.cyan("presets")} <list|show|status|snapshot|apply|unapply|undo>  named pin bundles with a reason
   ${c.cyan("backups")}                                 list saved backups
-  ${c.cyan("revert")} <backup-id>                      restore a backup
+  ${c.cyan("revert")} <backup-id> [--older-entry]      restore a backup (--older-entry: one made before the last install or update)
   ${c.cyan("help")}                                    show this message
 
 ${c.bold("examples:")}

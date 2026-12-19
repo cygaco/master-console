@@ -22,6 +22,7 @@ const heartbeat = require("./heartbeat");
 const hookPoints = require("./hook-points");
 const hookConsult = require("./hook-consult");
 const epsilonRuntime = require("./epsilon-runtime");
+const budget = require("./profile");
 
 const PHASE_TO_HOOK_STEPS = Object.freeze({
   plan: ["plan"],
@@ -41,7 +42,8 @@ function sprintComposition(sprintId) {
     }
   } catch {
   }
-  return hookPoints.compositionFromTickets(tickets);
+  const composition = hookPoints.compositionFromTickets(tickets);
+  return budget.recordedProfile(sprintId) === "light" ? { ...composition, profile: "light" } : composition;
 }
 
 const gauntletDecision = require("./gauntlet-decision");
@@ -177,13 +179,14 @@ function emitPhaseConsults(sprintId, phase, opts = {}) {
           if (conducted && typeof conducted.head === "function") gauntletStartHead = conducted.head();
           if (opts.gauntletPackage === "full") {
             process.stderr.write(`[full.js] gauntlet-package: "full" escape hatch — skipping the lean selector, forcing the verified FULL package (sprint ${sprintId}).\n`);
-            const forced = gauntletDecision.resolveGauntletDecision(sprintId, composition, { root: opts.root, packageMode: "full" });
+            const { profile: _light, ...wide } = composition;
+            const forced = gauntletDecision.resolveGauntletDecision(sprintId, wide, { root: opts.root, packageMode: "full" });
             if (!forced.decision) {
               const kind = `gauntlet_resolution_refused:${forced.halt_reason || "selection_threw"}`;
               return { ok: false, halt_reason: kind, message: forced.error || kind, ...(forced.next_step ? { next_human_action: forced.next_step } : {}), findings: [{ kind: forced.halt_reason || "selection_threw", detail: forced.error || kind, override: "full" }] };
             }
             (typeof opts.emit === "function" ? opts.emit : emit)("gauntlet-package-full-override", { sprint: sprintId, package: forced.decision.package, roles: rosterRoles(forced.decision) });
-            gauntletResult = epsilonRuntime.conductStep(step, composition, sprintId, { dispatch: !!opts.epsilonDispatch, gauntletDecision: forced.decision, ...securityHandoffOpt(opts) });
+            gauntletResult = epsilonRuntime.conductStep(step, wide, sprintId, { dispatch: !!opts.epsilonDispatch, gauntletDecision: forced.decision, ...securityHandoffOpt(opts) });
             continue;
           }
           const { decision, error } = resolveGauntletDecision(sprintId, composition, { root: opts.root });
@@ -384,6 +387,7 @@ function parseArgs(argv) {
     else if (a === "--evidence") out.evidence = value();
     else if (a === "--autonomy") out.autonomy = argv[++i];
     else if (a === "--scope") out.scope = argv[++i];
+    else if (a === "--profile") out.profile = value();
     else if (a === "--documentation-scale") out.documentationScale = argv[++i];
     else if (a === "--mode") out.mode = argv[++i];
     else if (a === "--sprint") out.sprint = argv[++i];
@@ -439,7 +443,9 @@ Flags:
   --autonomy <preset>           conservative | moderate (default) | aggressive
   --scope <variant>             minimal_safe | recommended (default) | expanded
   --documentation-scale <s>     auto (default) | xs | s | m | l | xl
-  --mode <m>                    solo | adhoc (default: current session mode)
+  --profile <p>                 light | full: the budget. Without it, a first sprint (none has ended yet)
+                                is light and any later one is full
+  --mode <m>                 solo | adhoc (default: current session mode)
   --sprint <SP-id>              target a specific sprint (default: new sprint)
   --resume                      resume an in-progress run; requires --sprint
   --close-on-main <sha>         close a sprint whose work is already on origin/main: no phases
@@ -1299,6 +1305,12 @@ function phase1Plan(state, args) {
       "current.yaml",
     ),
   );
+
+  const choice = budget.decideForSprint(state.sprintId, { explicit: args.profile, planned: !!(state.resuming && current && current.plan_contract) });
+  state.profile = choice.profile;
+  state.firstSprint = choice.firstSprint;
+  process.stdout.write(`[sprint:full] ${choice.line}\n`);
+
   if (state.resuming && current && current.plan_contract) {
     state.planContractId = path.basename(current.plan_contract, ".yaml");
     state.sprintTitle = current.title;
@@ -1433,6 +1445,13 @@ function deriveDocScale(state) {
   return map[state.planContractScope || "m"] || "m";
 }
 
+const DIRECTION_REL = "_requirements/01-design-system/DIRECTION.md";
+
+function hasScreens(sprintId) {
+  if (["src/app", "app"].some((d) => fs.existsSync(path.join(REPO_ROOT, d)))) return true;
+  return sprintComposition(sprintId).unit_types.includes("ui");
+}
+
 function phase2Design(state) {
   state.currentPhase = "design";
   mcEnv.setEnv("PHASE_ID", state.currentPhase);
@@ -1486,6 +1505,15 @@ function phase2Design(state) {
   });
   const startTs = Date.now();
   const scale = deriveDocScale(state);
+  if (hasScreens(state.sprintId)) {
+    const look = runHelper("scripts/first-build/design.js", ["--sprint", state.sprintId]);
+    const said = String((look.code === 0 ? look.stdout : look.stderr || look.stdout) || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() || "";
+    process.stdout.write(
+      look.code === 0
+        ? `[sprint:full] ${said || "design: the step ran"}\n`
+        : `[sprint:full] design: the direction step did not run (exit ${look.code}${said ? `: ${said.slice(0, 200)}` : ""}); the sprint goes on.\n`,
+    );
+  }
   const res = runHelper("scripts/sprint/design.js", [
     "--sprint",
     state.sprintId,
@@ -1644,6 +1672,21 @@ function phase3Execute(state) {
       notes: `resume: ${done.length} done, ${deferred.length} deferred — advancing`,
     });
     return { ok: true };
+  }
+
+  const uiReady = ready.filter((id) => {
+    const t = readYamlMaybe(path.join(SPRINT.tickets, `${id}.yaml`));
+    return !!t && String(t.unit_type || "").toLowerCase() === "ui";
+  });
+  if (uiReady.length && !fs.existsSync(path.join(REPO_ROOT, DIRECTION_REL))) {
+    const command = `node scripts/first-build/design.js --sprint ${state.sprintId}`;
+    const message = `Phase 3 (execute) did not hand ${uiReady.join(", ")} to a builder: ${DIRECTION_REL} is absent, and a screen is built from it. Write it with: ${command}`;
+    return {
+      ok: false,
+      halt_reason: "design_direction_missing",
+      message,
+      next_human_action: `Run ${command} , then /sprint:full --sprint ${state.sprintId} --resume.`,
+    };
   }
 
   const policy = state.preset.stop_condition_policy;
@@ -1810,6 +1853,17 @@ function phase4ReleasePrep(state, opts = {}) {
         `Action: complete at least one ticket (mark it 'done' via \`node scripts/sprint/ticket.js update --sprint ${state.sprintId} --id <T-id> --status done\`), or formally abandon the sprint via /sprint:retrospective with no release. ` +
         `Resume with \`/sprint:full --sprint ${state.sprintId} --resume\`.`,
     };
+  }
+
+  if (!budget.releasePrepRuns(state.profile, state.firstSprint)) {
+    const reason = "the light profile leaves the release step out of a first sprint";
+    state.releaseCheck = { release_id: null, result: "not_needed", reason, at: nowIso() };
+    process.stdout.write(`[sprint:full] release-prep skipped: ${reason}; --profile full includes it.\n`);
+    const dur = Date.now() - startTs;
+    state.timeline.push({ idx: 4, phase: "release-prep", duration_ms: dur, exit_code: 0, auto_approvals_recorded: 0, notes: `skipped: ${reason}` });
+    emit("sprint_full_phase_completed", { sprint_id: state.sprintId, phase: "release-prep", duration_ms: dur, helper_exit_code: 0, auto_approvals_recorded: 0, notes: "skipped: light profile, first sprint" });
+    cp(state, "running", "Phase 5: retrospective", reason);
+    return { ok: true, skipped: true, reason: "light_first_sprint" };
   }
 
   const onMain = typeof opts.onMain === "function" ? opts.onMain : workOnOriginMain;
@@ -2041,6 +2095,11 @@ function runPhaseLoop(state, args, deps) {
     const answersEscalation =
       args.pendingPhase === boundary && !!args.betaVerdict && readEscalatedBoundaries(sprintId).includes(boundary);
     if ((alreadyCleared || beforePending) && !answersEscalation) {
+    } else if (!budget.judgeAsksAt(state.profile, i)) {
+      if (state.mode === "adhoc") {
+        state.betaConsultations.push({ phase_boundary: boundary, verdict: "FOLDED", beta_message: "folded into the plan consult (light profile)", ts: nowIso() });
+        emit("sprint_full_beta_folded", { sprint_id: sprintId, phase_boundary: boundary, into: `before_${PHASES[0]}` });
+      }
     } else {
       const consult = maybeConsultBeta(state, boundary, args);
       if (!consult.ok) {
@@ -2070,7 +2129,17 @@ function runPhaseLoop(state, args, deps) {
       }
     }
     io.heartbeat(sprintId, { phase: PHASES[i], status: "running" });
-    const result = phaseFns[i]();
+    let result = phaseFns[i]();
+    if (result.ok && state.profile === "light" && openEscalations(state).includes(`before_${PHASES[0]}`)) {
+      const command = `/sprint:full --sprint ${sprintId} --resume --pending-phase before_${PHASES[0]} --beta-verdict <DECIDE|DIRECTIVE> --beta-message "<the answer>"`;
+      result = {
+        ok: false,
+        halt_reason: "beta_escalate",
+        message: `The judge answered ESCALATE at the plan consult, so the sprint stops for the operator. After the operator decides: ${command}`,
+        next_human_action: `Take the judge's question to the operator, then resume: ${command}`,
+        resume_command: command,
+      };
+    }
     if (!result.ok) {
       state.halts.push({
         phase: state.currentPhase,
@@ -2319,7 +2388,11 @@ function main() {
     process.stderr.write("--allow-main requires --autonomy aggressive.\n");
     return 2;
   }
-  if (args.betaVerdict !== null && !validateBetaVerdict(args.betaVerdict)) {
+  if (args.profile !== undefined && !budget.PROFILES.includes(args.profile)) {
+    process.stderr.write(`--profile takes light or full. Got: ${args.profile || "(nothing)"}\n`);
+    return 2;
+  }
+  if (args.betaVerdict !== null &&!validateBetaVerdict(args.betaVerdict)) {
     process.stderr.write(
       `--beta-verdict must be one of DECIDE, DIRECTIVE, ESCALATE. Got: ${args.betaVerdict}\n`,
     );
@@ -2462,6 +2535,8 @@ function main() {
       ts: nowIso(),
     });
   }
+
+  if (args.profile !== undefined) budget.decideForSprint(sprintId, { explicit: args.profile });
 
   const code = runPhaseLoop(state, args, {
     pendingIdx,

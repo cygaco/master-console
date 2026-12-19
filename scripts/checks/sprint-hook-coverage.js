@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { PATHS } = require("../hooks/lib/paths");
 const hookPoints = require("../sprint/hook-points");
+const { recordedProfile } = require("../sprint/profile");
 const { isVerifiedLivenessRecord } = require("../dispatch/verified-liveness-read");
 
 const LEGACY_EXEMPT_BEFORE = null;
@@ -136,6 +137,11 @@ function ticketFieldsFor(sprintId) {
   return out;
 }
 
+function compositionFor(sprintId) {
+  const composition = hookPoints.compositionFromTickets(ticketFieldsFor(sprintId));
+  return recordedProfile(sprintId) === "light" ? { ...composition, profile: "light" } : composition;
+}
+
 function computeFindings(events, registry, compositionBySprint = {}, sprintDates = {}, cutoff = LEGACY_EXEMPT_BEFORE, dispatchRecords = [], opts = {}) {
   const telemetryOnlyBefore = opts.telemetryOnlyBefore !== undefined ? opts.telemetryOnlyBefore : TELEMETRY_ONLY_BEFORE;
   const findings = [];
@@ -250,7 +256,7 @@ function emptyGauntletRosterFindings(registry) {
   for (const sid of knownSprintIds()) {
     let comp;
     try {
-      comp = hookPoints.compositionFromTickets(ticketFieldsFor(sid));
+      comp = compositionFor(sid);
     } catch {
       continue;
     }
@@ -327,7 +333,7 @@ function main() {
   const compositionBySprint = {};
   const seen = new Set(rawEvents.map((r) => getEventFields(r).sprint_id).filter(Boolean));
   for (const sid of seen) {
-    compositionBySprint[sid] = hookPoints.compositionFromTickets(ticketFieldsFor(sid));
+    compositionBySprint[sid] = compositionFor(sid);
   }
 
   const res = computeFindings(rawEvents, registry, compositionBySprint, sprintDates, CUTOFF, dispatchRecords);

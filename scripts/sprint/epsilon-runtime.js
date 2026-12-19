@@ -119,6 +119,7 @@ function enrichCompositionForGauntlet(composition, decision) {
 function resolveReviewPasses(row, nc) {
   const pw = row && row.passes_when;
   if (!pw || typeof pw !== "object") return null;
+  if (nc.profile === "light" && Array.isArray(pw["profile:light"])) return pw["profile:light"].length > 1 ? "all" : "primary";
   if (!nc.change && !nc.blast) return null;
   const matchesKey = (key) => {
     if (key === "default") return false;
@@ -246,7 +247,8 @@ function compositionForSprint(sprintId, ticketsDir = SPRINT.tickets) {
     }
   } catch {
   }
-  return hookPoints.compositionFromTickets(tickets);
+  const composition = hookPoints.compositionFromTickets(tickets);
+  return require("./profile").recordedProfile(sprintId) === "light" ? { ...composition, profile: "light" } : composition;
 }
 
 let _telemetry = null;
@@ -386,12 +388,13 @@ function readerReplyText(opts) {
 }
 
 const BUILDER_TEST_SENTENCE = "Every change comes with at least one test of the product that runs with node --test (for example test/<name>.test.js).";
+const BUILDER_LOOK_SENTENCE = "The source of the look is _requirements/01-design-system/DIRECTION.md: read it before you build a screen and follow it.";
 function stepPromptParts(agentPlan, sprintId, opts = {}) {
   const header =
     `Sprint ${sprintId} — lifecycle step "${agentPlan.step}". You are dispatched as role ` +
     `"${agentPlan.role}" (route ${agentPlan.route}). Carry out your ${agentPlan.step}-step ` +
     `responsibility per your role spec and return your result envelope.` +
-    (agentPlan.step === "build" && agentPlan.is_builder === true ? ` ${BUILDER_TEST_SENTENCE}${builderTrailerSentence(opts.trailer)}` : "");
+    (agentPlan.step === "build" && agentPlan.is_builder === true ? ` ${agentPlan.role === "frontend-builder" ? `${BUILDER_LOOK_SENTENCE} ` : ""}${BUILDER_TEST_SENTENCE}${opts.oneBuilder ? " You are the only builder of this sprint: build every unit in it, server side included." : ""}${builderTrailerSentence(opts.trailer)}` : "");
   const { reqDir, chunks } = typeof opts.loadRequirements === "function" ? opts.loadRequirements(sprintId, agentPlan.step) : loadRequirementArtifacts(sprintId, agentPlan.step);
   const body = chunks.length
     ? `\n\n--- SPRINT REQUIREMENT ARTIFACTS (${chunks.length} loaded from ${path.relative(agentRoot(), reqDir)}/) ---\n\n${chunks.join("\n\n")}\n`
@@ -575,7 +578,7 @@ function spawnAgent(agentPlan, sprintId, opts = {}) {
   if (packetsManifest && !(agentPlan.route === ROUTE.DISPATCH_AGENT && multiPass)) {
     return { spawned: false, ok: false, recorded: false, route: agentPlan.route, reason: "a review of several packets runs only through the review runner of a multi-pass role" };
   }
-  const promptFile = packetsManifest ? null : opts.promptFile || writeStepPrompt(agentPlan, sprintId, opts.trailer ? { trailer: opts.trailer } : {});
+  const promptFile = packetsManifest ? null : opts.promptFile || writeStepPrompt(agentPlan, sprintId, { ...(opts.trailer ? { trailer: opts.trailer } : {}), ...(opts.oneBuilder ? { oneBuilder: true } : {}) });
 
   if (agentPlan.route === ROUTE.DISPATCH_AGENT) {
     const childBaseMs = foregroundAwareTimeout(opts.timeoutMs || WRAPPER_DEFAULTS["epsilon-agent"], opts);
@@ -1882,9 +1885,10 @@ function conductStep(step, composition, sprintId, opts = {}) {
   let securityHeld = null;
   if (opts.dispatch) {
     const spawn = opts.spawn || spawnAgent;
-    const spawnOpts = step === "build" && composition && (composition.change || composition.blast || composition.risks)
+    let spawnOpts = step === "build" && composition && (composition.change || composition.blast || composition.risks)
       ? { ...opts, trailer: { change: composition.change, blast: composition.blast, risks: composition.risks } }
       : opts;
+    if (step === "build" && composition && composition.profile === "light") spawnOpts = { ...spawnOpts, oneBuilder: true };
     for (const a of plan.agents) {
       const out = spawn(a, sprintId, spawnOpts);
       const held = securityHoldReason(a, out);

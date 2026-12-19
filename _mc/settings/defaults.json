@@ -142,6 +142,13 @@
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/change-trailer-guard.js"
             ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/commit-data-guard.js"
+            ]
           }
         ],
         "matcher": "Bash"
@@ -209,6 +216,13 @@
             "command": "node",
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/change-trailer-guard.js"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/commit-data-guard.js"
             ]
           }
         ],
@@ -298,6 +312,13 @@
             "command": "node",
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/self-mod-governance.js"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/first-build-guard.js"
             ]
           },
           {
@@ -653,6 +674,13 @@
             "command": "node",
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/operator-contract-lint.js"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/first-build-guard.js"
             ]
           }
         ],

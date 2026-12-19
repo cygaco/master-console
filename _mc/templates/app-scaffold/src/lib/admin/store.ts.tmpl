@@ -147,7 +147,7 @@ export function setAdminFeatureFlag(
 
 export function listAdminEventFeed(): AdminEventFeedItem[] {
   const chain = evaluateTelemetryChain(sampleChainRecords);
-  const items = sampleChainRecords.map((record) => ({
+  const items: AdminEventFeedItem[] = sampleChainRecords.map((record) => ({
     id: `${record.correlationId}-${record.stage}`,
     event: "core_action" as LifecycleEvent,
     correlationId: record.correlationId,

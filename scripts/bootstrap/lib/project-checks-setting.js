@@ -2,7 +2,10 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { setMcBoolean } = require("../../mc/json-text-edit");
+const { setMcBoolean, setMcString, removeMcKey } = require("../../mc/json-text-edit");
+const { readTrustedRecord } = require("../../mc/lib/install-record");
+
+const STAMP_KEY = "projectChecksInstallId";
 
 function writeAll(fd, buf) {
   let off = 0;
@@ -36,8 +39,15 @@ function setProjectChecks(project, value) {
     if (problem) return { ok: false, message: `${problem}, so it was left untouched` };
     if (!fs.lstatSync(file).isFile()) return { ok: false, message: ".claude/manifest.json is not a plain file, so it was left untouched" };
     const raw = fs.readFileSync(file, "utf8");
+    const record = value ? readTrustedRecord(project) : null;
+    if (value && !record) {
+      return { ok: false, message: "there is no finished install record with an install id in this project, so project checks were not turned on; update or install Master Console here, then run this again" };
+    }
     let next;
-    try { next = setMcBoolean(raw, "projectChecks", value); } catch (e) {
+    try {
+      next = setMcBoolean(raw, "projectChecks", value);
+      if (next !== null) next = value ? setMcString(next, STAMP_KEY, record.installId) : removeMcKey(next, STAMP_KEY);
+    } catch (e) {
       if (/more than once/.test(e.message)) return { ok: false, message: `${e.message.replace(/^the setting/, ".claude/manifest.json: the setting")}` };
       throw e;
     }
@@ -60,4 +70,4 @@ function setProjectChecks(project, value) {
   }
 }
 
-module.exports = { setProjectChecks, linkProblem };
+module.exports = { setProjectChecks, linkProblem, STAMP_KEY };

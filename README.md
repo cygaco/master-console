@@ -2,11 +2,15 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.7.3
-**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.7.3))
+**Version:** 2.8.0
+**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.8.0))
 **Skills:** 242 slash commands
-**Hooks:** 83 automated hooks
+**Hooks:** 87 automated hooks
 **License:** [AGPL-3.0](LICENSE)
+
+## New in 2.8.0
+
+A minor release. In a new project, a first request to build a product now sets up the working state and, for a web product, the base of the shipped web app, then points the model to a design direction, the build and its tests, a rendered check of the pages and one read of the code. A product's first sprint runs on a light budget by itself, puts the look first, and covers the public page and pricing of a paid web app. It also fixes more ways a folder someone else prepared could have Master Console restore, run or write something it did not ship. After it, project checks are off after every install and every update until you turn them on again, an undo that names no backup acts only on backups made since the last install or update, and an update takes its release only from `--source` or from the copy it runs from. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## New in 2.7.3
 
@@ -57,7 +61,7 @@ node ../master-console/scripts/mc/update.js --to <version> --target . --dry-run
 node ../master-console/scripts/mc/update.js --to <version> --target . --apply
 ```
 
-Run both update commands from your project folder. The installer still refuses to run over an older install before it writes anything; use the update command for that.
+Run both update commands from your project folder. Pass `--source <the Master Console folder>` when the copy you run the update from does not hold the release: the update looks for no folder by itself. The installer still refuses to run over an older install before it writes anything; use the update command for that.
 
 **An install made from the public 2.3.1** updates the same way. Its five entry files (CLAUDE.md and the four beside it) keep the older form, framework text without the managed markers. When a release changes that text, the update rewrites an entry file you have not edited to the new text (measured on CLAUDE.md). That is the update's ordinary file step; the separate refresh of the framework text between the managed markers, and of the managed block in `.gitignore`, runs only with `--refresh-entry-files` and is off by default. If your project has committed run logs (for example `.claude/project/events/events.jsonl`), the update stops before it changes your project and prints which files they are and what to do about each (for a plain file name, the command that stops git tracking it and the .gitignore line that keeps git from adding it again); do that and run the update again.
 

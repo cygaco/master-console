@@ -13,8 +13,11 @@ const {
   createBackup,
   entryRefusals,
   stopLine,
+  fromThisInstall,
+  previewLines,
 } = require("./backup");
 const { getActiveRunStatus } = require("./active-run");
+const { safeValue } = require("../mc/provider-defaults");
 const path = require("node:path");
 
 const PROJECT_ROOT = process.cwd();
@@ -124,6 +127,14 @@ function buildHandler(token, signalShutdown, lifecycle) {
         if (!id) return send(res, 400, { error: "missing id" });
         const target = listBackups().find((b) => b.id === id);
         if (!target) return send(res, 404, { error: "backup not found" });
+        if (!fromThisInstall(target)) {
+          const shown = previewLines(target);
+          const note = shown.pop();
+          const named = /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(String(target.id)) ? safeValue(target.id) : "<id>";
+          return send(res, 409, {
+            error: `Not reverted. This backup names: ${shown.join(", ")}. ${note} To restore it anyway, use the command line: node scripts/dispatch.js revert ${named} --older-entry`,
+          });
+        }
         const bad = entryRefusals(target, PROJECT_ROOT);
         if (bad.length) return send(res, 409, { error: stopLine(bad), refused: bad });
         const absPaths = target.changedFiles.map((rel) =>

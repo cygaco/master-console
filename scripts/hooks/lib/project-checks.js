@@ -40,20 +40,29 @@ function hasDuplicateKey(text) {
   return dup;
 }
 
+const inProgress = (record) => record.installInProgress !== undefined;
+
+function finishedInstallId(file) {
+  if (!fs.lstatSync(file).isFile()) return "";
+  const record = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  if (!record || typeof record !== "object" || Array.isArray(record)) return "";
+  if (inProgress(record)) return "";
+  return typeof record.installId === "string" ? record.installId : "";
+}
+
 function projectChecksAllowed(projectDir) {
   try {
     const dir = projectDir || process.env.CLAUDE_PROJECT_DIR || process.cwd();
     const file = path.join(dir, ".claude", "manifest.json");
     if (!plainAndInside(dir, file)) return false;
-    if (!fs.existsSync(path.join(dir, ".claude", "framework-installed.json"))) return false;
+    const installId = finishedInstallId(path.join(dir, ".claude", "framework-installed.json"));
+    if (!installId) return false;
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(file)).replace(/^﻿/, "");
     const man = JSON.parse(text);
     if (hasDuplicateKey(text)) return false;
     if (!man || typeof man !== "object" || Array.isArray(man)) return false;
-    if (man.mc === undefined) return true;
     if (!man.mc || typeof man.mc !== "object" || Array.isArray(man.mc)) return false;
-    if (!Object.prototype.hasOwnProperty.call(man.mc, "projectChecks")) return true;
-    return man.mc.projectChecks === true;
+    return man.mc.projectChecks === true && man.mc.projectChecksInstallId === installId;
   } catch {
     return false;
   }

@@ -5,6 +5,7 @@ const HELP = [
   "models swap <old> <new> [--role <r>]       replace one configured model (shipped defaults unless --role)",
   "     flags: --dry-run  --no-ping  --no-regen",
   "models undo [<backup-id>] [--no-regen]     put back the last swap or catalog edit (or the named one)",
+  "     --older-entry with an id: one made before the last install or update of Master Console",
   "models catalog add <provider> <model-id>   add a model to the catalog",
   "     fields: --display <name>  --api-id <id>  --context <tokens>  --max-output <tokens>",
   "             --input-price <usd/Mtok>  --output-price <usd/Mtok>  --effort <a,b,c>",
@@ -48,7 +49,7 @@ function parseCatalog(argv) {
 }
 
 const SWAP_FLAGS = new Set(["role", "dry-run", "no-ping", "no-regen"]);
-const UNDO_FLAGS = new Set(["no-regen"]);
+const UNDO_FLAGS = new Set(["no-regen", "older-entry"]);
 
 function parse(argv) {
   const o = { pos: [], flags: {} };
@@ -120,7 +121,7 @@ function main(argv, deps) {
     return r.ok ? 0 : 1;
   }
   if (verb === "undo") {
-    const r = swapLib.undo({ ...(d.swapOpts || {}), root: d.root, id: p.pos[0], noRegen: !!p.flags["no-regen"] });
+    const r = swapLib.undo({ ...(d.swapOpts || {}), root: d.root, id: p.pos[0], noRegen: !!p.flags["no-regen"], olderEntry: !!p.flags["older-entry"], print: out });
     r.lines.slice(0, 5).forEach((l) => out(l));
     return r.ok ? 0 : 1;
   }

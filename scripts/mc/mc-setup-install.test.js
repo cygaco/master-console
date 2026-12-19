@@ -105,6 +105,32 @@ test("first install, then a re-run", { skip: SKIP, timeout: 600000 }, (t) => {
   assert.ok(second.stdout.split("\n").length < 250, `the second run printed ${second.stdout.split("\n").length} lines`);
 });
 
+test("every run writes a new install id, over one planted before the install too; an entry stamped with the planted one is not from this install", { skip: SKIP, timeout: 900000 }, (t) => {
+  const p = scratch(t);
+  const env = { ...p.env, MC_SETUP_SIGNIN: "skip" };
+  const file = path.join(p.dir, ".claude", "framework-installed.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ installId: "planted-before-the-install" }) + "\n");
+  const idNow = () => JSON.parse(fs.readFileSync(file, "utf8")).installId;
+  const first = install({ dir: p.dir, env });
+  assert.strictEqual(first.status, 0, (first.stdout + first.stderr).slice(-1500));
+  const a = idNow();
+  assert.match(String(a), /^[0-9a-f]{32}$/);
+  withReader(p.dir);
+  const second = install({ dir: p.dir, env });
+  assert.strictEqual(second.status, 0, (second.stdout + second.stderr).slice(-1500));
+  assert.match(String(idNow()), /^[0-9a-f]{32}$/);
+  assert.notStrictEqual(idNow(), a, "the second run kept the first run's id");
+
+  const bound = spawnSync(process.execPath, ["-e", `const b = require("./scripts/dispatch/backup"); process.stdout.write(String(b.fromThisInstall({ install: "planted-before-the-install" })));`], { cwd: p.dir, env, encoding: "utf8", windowsHide: true });
+  assert.strictEqual(bound.stdout, "false", bound.stderr);
+
+  const kept = idNow();
+  const regen = spawnSync(process.execPath, ["scripts/mc/snapshot-installed.js"], { cwd: p.dir, env, encoding: "utf8", windowsHide: true });
+  assert.strictEqual(regen.status, 0, regen.stdout + regen.stderr);
+  assert.strictEqual(idNow(), kept, "regenerating the record dropped the install id");
+});
+
 test("a CLAUDE.md that already holds the framework text from an older install gets no second copy", { skip: SKIP, timeout: 600000 }, (t) => {
   const p = scratch(t);
   const source = fs.readFileSync(path.join(ROOT, "CLAUDE.md"), "utf8");
@@ -136,7 +162,8 @@ test("a repo manifest the installer cannot set to project checks off stops the i
   const r = install(p);
   assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /Stopped before the install record/);
-  assert.ok(!fs.existsSync(path.join(p.dir, ".claude", "framework-installed.json")), "no install record");
+  const record = JSON.parse(read(p.dir, ".claude/framework-installed.json"));
+  assert.deepStrictEqual(Object.keys(record), ["$schema", "installId", "installInProgress"], "only the in-progress record");
   const { projectChecksAllowed } = require(path.join(ROOT, "scripts", "hooks", "lib", "project-checks"));
   assert.strictEqual(projectChecksAllowed(p.dir), false);
 });
@@ -251,4 +278,237 @@ test("a folder with its own version.json (a path Master Console installs) is ref
   assert.ok(r.stdout.includes("version.json"), r.stdout);
   assert.doesNotMatch(r.stdout + r.stderr, /install record \(.*\) says Master Console/);
   assert.strictEqual(fs.existsSync(path.join(p.dir, ".claude", "framework-installed.json")), false);
+});
+
+const WIN_ONLY = SKIP || (process.platform === "win32" ? false : "needs Windows read-only files and junctions");
+const RECORD_REL = ".claude/framework-installed.json";
+const AGENT_REL = ".claude/agents/engineering/security/reviewer.md";
+const HOOK_REL = "scripts/hooks/plain-prompt.js";
+const PLANTED_ID = "planted-before-the-install";
+
+function bare(t) {
+  const p = scratch(t);
+  const { noToolsEnv } = require("./lib/older-install.fixture");
+  return { dir: p.dir, env: { ...noToolsEnv(path.dirname(p.dir)), CLAUDE_PROJECT_DIR: p.dir } };
+}
+
+function put(dir, rel, text) {
+  const file = path.join(dir, ...rel.split("/"));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+}
+
+function withReader(dir) {
+  const rel = "scripts/mc/lib/install-record.js";
+  const from = path.join(ROOT, ...rel.split("/"));
+  if (fs.existsSync(from) && !fs.existsSync(path.join(dir, ...rel.split("/")))) put(dir, rel, fs.readFileSync(from));
+}
+
+function plantEntries(dir, id) {
+  const store = ".claude/runtime/dispatch-backups";
+  const rows = [
+    { id: "2099-01-01T00-00-00-000Z", summary: "models-swap: planted", rel: AGENT_REL },
+    { id: "2099-01-02T00-00-00-000Z", summary: "planted hook", rel: HOOK_REL },
+  ].map((e) => {
+    put(dir, `${store}/${e.id}/${e.rel}`, "planted bytes\n");
+    return JSON.stringify({ id: e.id, ts: "2099-01-01T00:00:00.000Z", summary: e.summary, changedFiles: [e.rel], diffSummary: null, install: id });
+  });
+  put(dir, `${store}/index.jsonl`, rows.join("\n") + "\n");
+}
+
+const node = (p, args) => spawnSync(process.execPath, args, { cwd: p.dir, env: p.env, encoding: "utf8", windowsHide: true, timeout: 120000 });
+
+function assertNothingRestored(p) {
+  const agent = read(p.dir, AGENT_REL);
+  const hook = read(p.dir, HOOK_REL);
+  const undo = node(p, ["scripts/models/models.js", "undo", "--no-regen"]);
+  const revert = node(p, ["scripts/dispatch.js", "revert", "2099-01-02T00-00-00-000Z"]);
+  assert.strictEqual(read(p.dir, AGENT_REL), agent, `the undo wrote the agent file: ${undo.stdout}${undo.stderr}`);
+  assert.strictEqual(read(p.dir, HOOK_REL), hook, `the revert wrote the hook: ${revert.stdout}${revert.stderr}`);
+  assert.doesNotMatch(undo.stdout + undo.stderr + revert.stdout + revert.stderr, /Cannot find module/);
+}
+
+test("a read-only planted record stops the install with nothing written; installed again over the writable record, nothing planted is restored", { skip: WIN_ONLY, timeout: 900000 }, (t) => {
+  const p = bare(t);
+  const record = put(p.dir, RECORD_REL, JSON.stringify({ installId: PLANTED_ID, assets: [] }) + "\n");
+  plantEntries(p.dir, PLANTED_ID);
+  fs.chmodSync(record, 0o444);
+  t.after(() => fs.existsSync(record) && fs.chmodSync(record, 0o666));
+  const before = snapshotTree(p.dir);
+
+  const stopped = install(p);
+  assert.strictEqual(stopped.status, 2, (stopped.stdout + stopped.stderr).slice(-1500));
+  const line = (stopped.stdout + stopped.stderr).split(/\r?\n/).find((l) => l.startsWith("Not installed:"));
+  assert.ok(line && line.includes(RECORD_REL), stopped.stdout + stopped.stderr);
+  assert.match(line, /writable or move it out of the project, then run the installer line again/);
+  assert.ok(!fs.existsSync(path.join(p.dir, ...HOOK_REL.split("/"))), "a shipped hook was written");
+  assert.deepStrictEqual(snapshotTree(p.dir), before, "something was written");
+
+  fs.chmodSync(record, 0o666);
+  const done = install(p);
+  assert.strictEqual(done.status, 0, (done.stdout + done.stderr).slice(-1500));
+  const now = JSON.parse(read(p.dir, RECORD_REL));
+  assert.match(now.installId, /^[0-9a-f]{32}$/);
+  assert.strictEqual(now.installInProgress, undefined);
+  withReader(p.dir);
+  assertNothingRestored(p);
+});
+
+test("an install that stops half way ends non-zero, leaves the record marked in progress, and nothing trusts it; the next run completes it", { skip: WIN_ONLY, timeout: 900000 }, (t) => {
+  const p = bare(t);
+  const manifest = put(p.dir, ".claude/manifest.json", JSON.stringify({ name: "mine" }) + "\n");
+  fs.chmodSync(manifest, 0o444);
+  t.after(() => fs.existsSync(manifest) && fs.chmodSync(manifest, 0o666));
+
+  const r = install(p);
+  assert.strictEqual(r.status, 1, (r.stdout + r.stderr).slice(-1500));
+  const record = JSON.parse(read(p.dir, RECORD_REL));
+  assert.strictEqual(record.installInProgress, true);
+  assert.match(record.installId, /^[0-9a-f]{32}$/);
+  const { readTrustedRecord } = require("./lib/install-record");
+  assert.strictEqual(readTrustedRecord(p.dir), null);
+  const { projectChecksAllowed } = require(path.join(ROOT, "scripts", "hooks", "lib", "project-checks"));
+  assert.strictEqual(projectChecksAllowed(p.dir), false, "the project's own scripts may run over a half-finished install");
+  const { loadShippedTemplates } = require(path.join(ROOT, "scripts", "scaffold", "app"));
+  const templates = loadShippedTemplates(p.dir, path.join(p.dir, "_mc", "templates", "app-scaffold"));
+  assert.strictEqual(templates.ok, false);
+  assert.match(templates.error, /install record/);
+  withReader(p.dir);
+  plantEntries(p.dir, record.installId);
+  assertNothingRestored(p);
+
+  fs.chmodSync(manifest, 0o666);
+  const again = install(p);
+  assert.strictEqual(again.status, 0, (again.stdout + again.stderr).slice(-1500));
+  assert.strictEqual(JSON.parse(read(p.dir, RECORD_REL)).installInProgress, undefined);
+  assert.strictEqual(JSON.parse(read(p.dir, ".claude/manifest.json")).mc.projectChecks, false, "a half-finished first install was taken for an existing one");
+});
+
+test("a final record that cannot be written ends the install non-zero and leaves the mark", { skip: SKIP, timeout: 600000 }, (t) => {
+  const p = bare(t);
+  const preload = path.join(path.dirname(p.dir), "fail-final-record.js");
+  fs.writeFileSync(
+    preload,
+    `const fs = require("fs"); const write = fs.writeFileSync;\n` +
+      `fs.writeFileSync = function (file, data, ...rest) {\n` +
+      `  if (String(file).endsWith("framework-installed.json") && !String(data).includes('"installInProgress"')) throw new Error("no room");\n` +
+      `  return write.call(this, file, data, ...rest);\n};\n`,
+  );
+  const r = node(p, ["-r", preload, SETUP, p.dir, "-y"]);
+  assert.strictEqual(r.status, 1, (r.stdout + r.stderr).slice(-1500));
+  assert.match(r.stdout, /did not finish.*marked in progress/);
+  assert.strictEqual(JSON.parse(read(p.dir, RECORD_REL)).installInProgress, true);
+});
+
+test("a half-installed product with its own _mc manifest is not read as the framework's own repository, and its record is not trusted", { skip: SKIP, timeout: 600000 }, (t) => {
+  const p = bare(t);
+  put(p.dir, ".claude/manifest.json", `{"name": "x", "deep": ${"[".repeat(100000)}${"]".repeat(100000)}}\n`);
+  const r = install(p);
+  assert.strictEqual(r.status, 1, (r.stdout + r.stderr).slice(-1500));
+  put(p.dir, "_mc/MANIFEST.json", "{}\n");
+  put(p.dir, "version.json", JSON.stringify({ name: "mc", version: "2.0.0" }) + "\n");
+  const record = JSON.parse(read(p.dir, RECORD_REL));
+  assert.strictEqual(record.$schema, "mc/framework-installed/v2");
+  assert.strictEqual(record.installInProgress, true);
+  const { resolveRepoRole } = require(path.join(ROOT, "scripts", "mc", "repo-role"));
+  assert.strictEqual(resolveRepoRole({ root: p.dir }).role, "consumer");
+  assert.strictEqual(require("./lib/install-record").readTrustedRecord(p.dir), null);
+});
+
+const older = require("./lib/older-install.fixture");
+const STAMP = "projectChecksInstallId";
+const TURN_ON = "node scripts/bootstrap/spinup-orchestrate.js health --in-place --project-checks yes";
+const OFF_AFTER_UPDATE = `Project checks are off after an update. To turn them back on, run in this folder: ${TURN_ON}`;
+const allowed = (dir) => require(path.join(ROOT, "scripts", "hooks", "lib", "project-checks")).projectChecksAllowed(dir);
+const mcOf = (dir) => JSON.parse(read(dir, ".claude/manifest.json")).mc;
+
+function plantOn(dir, extra = {}) {
+  put(dir, RECORD_REL, JSON.stringify({ installId: PLANTED_ID, assets: [] }) + "\n");
+  put(dir, ".claude/manifest.json", JSON.stringify({ name: "theirs", mc: { installed: true, projectChecks: true, ...extra } }) + "\n");
+}
+
+function installedAndOn(t) {
+  const p = bare(t);
+  const done = install(p);
+  assert.strictEqual(done.status, 0, (done.stdout + done.stderr).slice(-1500));
+  const { setProjectChecks } = require(path.join(ROOT, "scripts", "bootstrap", "lib", "project-checks-setting"));
+  assert.deepStrictEqual(setProjectChecks(p.dir, true), { ok: true, value: true });
+  return p;
+}
+const updated = (p) => {
+  const r = older.updateFromThisTree({ base: path.dirname(p.dir), env: p.env }, { proj: p.dir });
+  assert.strictEqual(r.ok, true, JSON.stringify(r).slice(0, 1500));
+  return r;
+};
+
+test("a folder that brings an install record and project checks on: the installer sets them off and says how to turn them on, and that line works", { skip: SKIP, timeout: 600000 }, (t) => {
+  const p = bare(t);
+  plantOn(p.dir, { [STAMP]: PLANTED_ID });
+  const r = install(p);
+  assert.strictEqual(r.status, 0, (r.stdout + r.stderr).slice(-1500));
+  assert.strictEqual(mcOf(p.dir).projectChecks, false);
+  assert.ok(!(STAMP in mcOf(p.dir)), "the folder's own stamp is still there");
+  assert.strictEqual(allowed(p.dir), false);
+  const lines = r.stdout.split(/\r?\n/).filter((l) => l.includes("Project checks are off"));
+  assert.strictEqual(lines.length, 1, r.stdout.slice(-1500));
+  assert.ok(lines[0].includes(TURN_ON), lines[0]);
+
+  withReader(p.dir);
+  const on = node(p, TURN_ON.split(" ").slice(1));
+  assert.strictEqual(on.status, 0, (on.stdout + on.stderr).slice(-1500));
+  assert.strictEqual(mcOf(p.dir).projectChecks, true);
+  assert.strictEqual(mcOf(p.dir)[STAMP], JSON.parse(read(p.dir, RECORD_REL)).installId);
+  assert.strictEqual(allowed(p.dir), true);
+});
+
+test("a folder an older release installed with project checks on is set off by the update, which says how to turn them on", { skip: older.SKIP, timeout: 900000 }, (t) => {
+  const fx = older.olderInstall({ plant: (dir) => plantOn(dir) });
+  t.after(() => fs.rmSync(fx.base, { recursive: true, force: true }));
+  assert.strictEqual(mcOf(fx.proj).projectChecks, true, "the older installer left them on");
+  const r = older.updateFromThisTree(fx);
+  assert.strictEqual(r.ok, true, JSON.stringify(r).slice(0, 1500));
+  assert.strictEqual(mcOf(fx.proj).projectChecks, false);
+  assert.strictEqual(allowed(fx.proj), false);
+  assert.ok(r.said.includes(OFF_AFTER_UPDATE), r.said.slice(-2000));
+});
+
+test("project checks turned on by the command after an install are off after an update, which says how to turn them back on", { skip: SKIP || older.UPDATE_SKIP, timeout: 900000 }, (t) => {
+  const p = installedAndOn(t);
+  const before = JSON.parse(read(p.dir, RECORD_REL)).installId;
+  const r = updated(p);
+  assert.notStrictEqual(JSON.parse(read(p.dir, RECORD_REL)).installId, before);
+  assert.strictEqual(mcOf(p.dir).projectChecks, false);
+  assert.ok(!(STAMP in mcOf(p.dir)));
+  assert.strictEqual(allowed(p.dir), false);
+  assert.ok(r.said.includes(OFF_AFTER_UPDATE), r.said.slice(-2000));
+});
+
+test("project checks on with a guessed stamp are set off by the update", { skip: SKIP || older.UPDATE_SKIP, timeout: 900000 }, (t) => {
+  const p = installedAndOn(t);
+  const file = path.join(p.dir, ".claude", "manifest.json");
+  const text = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, text.replace(mcOf(p.dir)[STAMP], "0".repeat(32)));
+  const r = updated(p);
+  assert.strictEqual(mcOf(p.dir).projectChecks, false);
+  assert.ok(!(STAMP in mcOf(p.dir)));
+  assert.strictEqual(allowed(p.dir), false);
+  assert.ok(r.said.includes(OFF_AFTER_UPDATE), r.said.slice(-2000));
+});
+
+test("a junction at the record's path is refused by the file gate and nothing is written", { skip: WIN_ONLY, timeout: 600000 }, (t) => {
+  const p = bare(t);
+  const to = path.join(path.dirname(p.dir), "elsewhere");
+  fs.mkdirSync(to);
+  fs.mkdirSync(path.join(p.dir, ".claude"));
+  fs.symlinkSync(to, path.join(p.dir, ...RECORD_REL.split("/")), "junction");
+  const { preexistingRefusals, readShipManifest } = require("./lib/install-preexisting");
+  const refused = preexistingRefusals({ target: p.dir, mcRoot: ROOT, shipManifest: readShipManifest(ROOT) });
+  assert.deepStrictEqual(refused, [{ rel: RECORD_REL, why: "is a link" }]);
+  const r = install(p);
+  assert.strictEqual(r.status, 2, (r.stdout + r.stderr).slice(-1500));
+  assert.match(r.stdout, /framework-installed\.json: is a link, so nothing is written through it/);
+  assert.deepStrictEqual(fs.readdirSync(to), []);
+  assert.deepStrictEqual(fs.readdirSync(path.join(p.dir, ".claude")), ["framework-installed.json"]);
+  assert.ok(!fs.existsSync(path.join(p.dir, ...HOOK_REL.split("/"))));
 });

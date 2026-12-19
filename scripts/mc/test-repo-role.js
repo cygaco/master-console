@@ -540,6 +540,16 @@ section("installed product — install record outranks the structural signals");
   }
 }
 
+section("half-installed product — the in-progress record outranks the structural signals");
+{
+  const unfinished = { $schema: "mc/framework-installed/v2", installId: "a".repeat(32), installInProgress: true };
+  const dir = makeTmpRepo({ installRecord: unfinished, mcManifest: true, versionJson: { name: "mc" } });
+  try {
+    const r = resolveRepoRole({ root: dir });
+    ok("in-progress record + structural signals → consumer", r.role === "consumer", `got: ${r.role} (source: ${r.source})`);
+  } finally { cleanup(dir); }
+}
+
 section("install record — source 'self' is matched case- and whitespace-insensitively");
 {
   for (const self of ["self", "SELF", " Self ", "\tself\n"]) {

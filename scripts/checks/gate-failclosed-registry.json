@@ -16,9 +16,9 @@
       "tool_finding_line": null
     },
     {
-      "site_id": "scripts/hooks/edit-watcher.js:573",
+      "site_id": "scripts/hooks/edit-watcher.js:572",
       "file": "scripts/hooks/edit-watcher.js",
-      "line": 573,
+      "line": 572,
       "disposition": "not-a-gate",
       "polarity_provenance": "manual-by-read",
       "decision_semantics_quote": "edit-watcher.js — Runs automatically on every Edit/Write (PostToolUse hook)... this hook checks if it matters and does 4 things [EVENT LOG, STALENESS, DRIFT DETECTION, ...] — a PostToolUse hook fires after the tool action already completed and cannot admit or deny it; there is no admit/deny decision here to be fail-open or fail-closed about.",
@@ -26,12 +26,12 @@
       "sha": "dddddddddddddddddddddddddddddddddddddddd",
       "expected_finding": "present",
       "tool_correlated": true,
-      "tool_finding_line": 574
+      "tool_finding_line": 573
     },
     {
-      "site_id": "scripts/hooks/edit-watcher.js:763",
+      "site_id": "scripts/hooks/edit-watcher.js:762",
       "file": "scripts/hooks/edit-watcher.js",
-      "line": 763,
+      "line": 762,
       "disposition": "not-a-gate",
       "polarity_provenance": "manual-by-read",
       "decision_semantics_quote": "edit-watcher.js — Runs automatically on every Edit/Write (PostToolUse hook)... this hook checks if it matters and does 4 things [EVENT LOG, STALENESS, DRIFT DETECTION, ...] — a PostToolUse hook fires after the tool action already completed and cannot admit or deny it; there is no admit/deny decision here to be fail-open or fail-closed about.",
@@ -39,7 +39,7 @@
       "sha": "dddddddddddddddddddddddddddddddddddddddd",
       "expected_finding": "present",
       "tool_correlated": true,
-      "tool_finding_line": 764
+      "tool_finding_line": 763
     },
     {
       "site_id": "scripts/hooks/gate-check.js:166",

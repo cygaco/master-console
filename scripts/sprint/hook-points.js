@@ -61,6 +61,7 @@ function normalizeComposition(comp = {}) {
     change: String(comp.change || "").toLowerCase(),
     blast: String(comp.blast || "").toLowerCase(),
     surfaces: lc(comp.surfaces),
+    profile: String(comp.profile || "").toLowerCase() === "light" ? "light" : "full",
   };
 }
 
@@ -91,6 +92,12 @@ function matchConditionReason(condition, comp) {
   }
   if (condition.unit_type_absent === true) {
     return comp.unit_types.size === 0 ? "value" : "closed";
+  }
+  if (Array.isArray(condition.unit_type_absent)) {
+    return condition.unit_type_absent.some((t) => comp.unit_types.has(String(t).toLowerCase())) ? "closed" : "value";
+  }
+  if (Array.isArray(condition.profile)) {
+    return condition.profile.includes(comp.profile) ? "value" : "closed";
   }
   if (Array.isArray(condition.any)) {
     if (!condition.any.length) return "closed";
@@ -186,7 +193,11 @@ function conditionErrors(c, at) {
     return bad.length ? [`${at}: unknown blast value(s) ${bad.join(",")}`] : [];
   }
   if (Array.isArray(c.risk_surface)) return [];
-  if (c.unit_type_absent === true) return [];
+  if (c.unit_type_absent === true || (Array.isArray(c.unit_type_absent) && c.unit_type_absent.length)) return [];
+  if (Array.isArray(c.profile)) {
+    const bad = c.profile.filter((v) => v !== "light" && v !== "full");
+    return c.profile.length && !bad.length ? [] : [`${at}: unknown profile value(s) ${bad.join(",")}`];
+  }
   return [`${at}: malformed condition ${JSON.stringify(c)}`];
 }
 

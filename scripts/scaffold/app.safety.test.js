@@ -34,7 +34,7 @@ function makeSource(t, { record = true, shipped = SHIPPED } = {}) {
     const hash = cHash.contentHash(abs, { text: cHash.isTextAsset(dest) });
     assets.push({ id: dest, kind: "template", dest, owner: "framework", installedHash: hash, currentHashAtInstall: hash });
   }
-  if (record) put(path.join(root, ".claude", "framework-installed.json"), JSON.stringify({ assets }, null, 2));
+  if (record) put(path.join(root, ".claude", "framework-installed.json"), JSON.stringify({ installId: "safety-test-install", assets }, null, 2));
   return { base, root, srcDir };
 }
 
@@ -99,7 +99,7 @@ test("no readable install record: the scaffold stops and writes nothing", (t) =>
 
 test("a record with no rows for the template folder: the scaffold stops and writes nothing", (t) => {
   const src = makeSource(t);
-  put(path.join(src.root, ".claude", "framework-installed.json"), JSON.stringify({ assets: [] }));
+  put(path.join(src.root, ".claude", "framework-installed.json"), JSON.stringify({ installId: "safety-test-install", assets: [] }));
   const repo = makeProject(src);
   const r = run(src, repo);
   assert.strictEqual(r.ok, false);

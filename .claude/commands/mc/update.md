@@ -34,17 +34,15 @@ node ../master-console/scripts/mc/update.js --to <version> --target . --apply
 
 Check `.claude/framework-installed.json` exists. If not: tell the user to run `install.ps1` first; this skill is for upgrades, not fresh installs.
 
-**Do NOT pre-check the local `framework/releases/<version>/` directory.** 0.4.1+ update.js auto-discovers canonical clones via sibling walk (`../master-console`, `../MC`, `../mc`) and via `manifest.json#mc.source` / `framework-installed.json#source`. If the local repo's `framework/releases/` is stale, the engine reads the capsule from canonical and the slash command stays silent about the lookup. Only fall back to "list available capsules" if the engine itself reports the capsule can't be found anywhere.
-
-**When the source is NOT a `master-console`/`MC`/`mc` sibling — pass `--source` explicitly.** Auto-discovery matches only those three sibling directory names (plus the manifest/installed-snapshot hints). A canonical clone with any other directory name will NOT be found by the sibling walk, and the `capsule-resolvable` gate (preflight gate 2) reports red. Give the engine the path directly:
+**Pass `--source <the Master Console folder>` when the copy you run the update from does not hold the release.** The engine takes the release only from `--source`, or, without it, from the copy it runs from. It never looks in a folder beside the project, or in a folder the project's manifest or install record names. With no release there it stops before it writes anything and says to pass `--source`.
 
 ```bash
 node "<canonical>/scripts/mc/update.js" --to <version> --target <product-path> --apply
 ```
 
-(`<canonical>` is that clone's folder.)
+(`<canonical>` is the Master Console folder that holds the release.) Run from that folder's own engine, as above, no `--source` is needed. The product's own copy of the engine holds no release, so it needs `--source <canonical>`.
 
-`/portfolio:sync` already passes `--source` (the MC clone) and `--target` (each product) for every product it updates, so the portfolio path needs no manual `--source`. The explicit form above is for a one-off `/mc:update` run inside a single product whose canonical clone is not a standard-named sibling.
+`/portfolio:sync` already passes `--source` (the MC clone) and `--target` (each product) for every product it updates.
 
 ### Step 2 — invoke engine
 
@@ -56,7 +54,7 @@ node "<canonical>/scripts/mc/list-decisions.js" --to <version> --target . --sour
 node "<canonical>/scripts/mc/update.js" --to <version> --target . --apply                            # if --apply supplied
 ```
 
-Use the canonical copy because the product's own copy of the engine may be older than the fixes in the release you are installing. `--source` defaults to the engine's own repo.
+Use the canonical copy because the product's own copy of the engine may be older than the fixes in the release you are installing. Without `--source`, the engine uses only its own repo's release.
 
 **Deletions are decided before the apply.** A plain apply does not pass `--confirm-deletes`. Without that flag the apply does not refuse: it removes none of the plan's `DELETE_SAFE` files, applies the rest, counts them (`skipped=N`) and marks each one `DELETE_SKIPPED` in the per-file list (which shows the first 20 changed entries; `--verbose-files` shows all). Before applying, show the user the `DELETE_SAFE` lines from `list-decisions.js`. Only after they have read the list and asked for the removals, add `--confirm-deletes` to the apply command.
 
@@ -64,7 +62,7 @@ Use the canonical copy because the product's own copy of the engine may be older
 
 The older form, `node scripts/mc/update.js --to <version> --source <canonical> --apply`, works for installs from 2.3.1 onward: when the source is a newer version, the product's engine hands the run to the source's engine and prints one line saying so. A 2.2.0 or 2.3.0 product has no handoff yet, so it needs the canonical command above. `--no-handoff` keeps the run on the local copy. `--status` and `--rollback` are never handed over.
 
-The engine prints `[update] capsule <v> not in local framework/releases/ — using canonical at <path>` to stderr when it auto-discovered a sibling/manifest-pointed clone. Pass that line through verbatim so the user sees where the source came from. Pass `--no-discover` to disable the walk (useful for closed-environment tests).
+If the engine stops with `The release <v> is not in this copy of Master Console`, ask for the Master Console folder and pass it with `--source`; do not take one from the project's files. `--no-discover` is still accepted and changes nothing.
 
 Capture stdout. The engine emits a 12-category classification plus Class A/B/C totals.
 
@@ -275,8 +273,8 @@ The rollback is itself transactional when invoked with the underlying `rollbackT
 | `--allow-version-drift` | Yellow on `version-quorum` accepted (NOT recommended) |
 | `--strict-postflight` | Any postflight red causes non-zero exit + `--rollback <txId>` hint |
 | `--rollback <txId>` | Rolls back the named transaction. Snapshots pre-rollback state to `<txDir>/rollback-undo/` (rollback itself is transactional) |
-| `--source <path>` | Explicit canonical clone root (overrides discovery) |
-| `--no-discover` | Disable sibling-clone discovery |
+| `--source <path>` | The Master Console folder to install from; without it only the running copy's own release is used |
+| `--no-discover` | Accepted, changes nothing (no folder is ever looked for) |
 | `--diagnostic` / `--all-red` | Preflight: run all 10 gates even on first red |
 
 ## Troubleshooting
@@ -285,12 +283,11 @@ The rollback is itself transactional when invoked with the underlying `rollbackT
 
 **Symptom:** Apply refuses immediately; gate `capsule-resolvable` reports red.
 
-**Diagnosis:** The capsule for `--to <v>` is not in `REPO_ROOT`, any sibling clone, nor at the manifest-hinted source.
+**Diagnosis:** The capsule for `--to <v>` is not in the folder `--source` names, or, without `--source`, not in the copy the update runs from (then the update says so in one line and stops).
 
 **Remediation:**
-1. Run `/mc:update` (no `--to`) — it auto-discovers and uses the latest available capsule.
+1. Point `--source` at the Master Console folder that holds the release: `/mc:update --to <v> --source /abs/path/to/MC --apply`.
 2. Or list available versions and pick one: the red-gate output names them per searched location.
-3. Or point `--source` at a canonical clone explicitly: `/mc:update --to <v> --source /abs/path/to/MC --apply`.
 
 ### F-2 — Capsule gap (release tag exists, capsule wasn't built)
 

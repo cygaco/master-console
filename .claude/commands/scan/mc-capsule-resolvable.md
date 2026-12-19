@@ -1,19 +1,17 @@
 ---
-description: Verify the capsule for /mc:update --to <v> is resolvable from REPO_ROOT, sibling clones, manifest.mc.source, or framework-installed.json#source.
+description: Verify the capsule for /mc:update --to <v> is where the update takes it from - the folder passed with --source, else the project itself.
 ---
 
 # /scan:mc-capsule-resolvable
 
 Preflight gate composed by `scripts/mc/preflight.js`. Closes failure-mode F-1 (capsule missing for requested `--to <version>`).
 
-Walks the same canonical-discovery lookup path as `/mc:update` itself, in order:
+Looks only where `/mc:update` itself takes the release from, in order:
 
-1. `<REPO_ROOT>/framework/releases/<v>/release.json`
-2. `../master-console/framework/releases/<v>/release.json`
-3. `../MC/framework/releases/<v>/release.json` (older clone name)
-4. `../mc/framework/releases/<v>/release.json` (older clone name)
-5. `<manifest.json#mc.source>/framework/releases/<v>/`
-6. `<framework-installed.json#source>/framework/releases/<v>/`
+1. `<--source>/framework/releases/<v>/release.json` (when `--source` is passed; a network path is refused)
+2. `<target>/framework/releases/<v>/release.json` (the project's own copy)
+
+No other folder is searched: not a folder beside the project, and not a folder the project's manifest or install record names.
 
 If found and `release.json` parses → `status: green` (evidence carries `resolvedAt`).
 
@@ -22,6 +20,6 @@ If found but `release.json` is malformed → `status: red` (does NOT crash the a
 If absent everywhere → `status: red`, with `remediation` listing every available version per searched location PLUS the exact `--source <path>` command the operator should run.
 
 ```bash
-node scripts/checks/mc-capsule-resolvable.js --to <v> [--target <path>] [--json]
+node scripts/checks/mc-capsule-resolvable.js --to <v> [--source <path>] [--target <path>] [--json]
 ```
 

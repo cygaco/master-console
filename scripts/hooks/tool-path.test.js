@@ -395,6 +395,18 @@ ok("T3 no file the update reaches starts a program by a bare name, a relative pa
   assert.deepStrictEqual(bad, [], "bare-name starts:\n      " + bad.join("\n      "));
 });
 
+for (const r of [
+  "scripts/growth/launch-film-kit.js",
+  "scripts/requirements/graph-build.js",
+  "scripts/checks/path-usage.js",
+  "scripts/operator/trust-my-repos.js",
+]) {
+  ok(`T3 ${r} starts no program by a bare name, a relative path or a shell string`, () => {
+    const bad = offences(r, fs.readFileSync(path.join(ROOT, ...r.split("/")), "utf8"));
+    assert.deepStrictEqual(bad, [], "bare-name starts:\n      " + bad.join("\n      "));
+  });
+}
+
 const BUILTINS = new Set(require("module").builtinModules);
 function bareRequires(src) {
   const out = [];

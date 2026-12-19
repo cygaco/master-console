@@ -45,7 +45,7 @@ test("a fresh manifest has the setting exactly true", (t) => {
 });
 
 for (const [label, extra] of CASES) {
-  test(`an existing manifest with the setting ${label} is unchanged apart from mc.version`, (t) => {
+  test(`an existing manifest with the setting ${label} is unchanged apart from mc.version and project checks set off`, (t) => {
     const root = tempDir(t);
     const before = manifestWith(extra);
     write(root, ".claude/manifest.json", JSON.stringify(before, null, 2) + "\n");
@@ -54,7 +54,7 @@ for (const [label, extra] of CASES) {
     const after = readJson(root, ".claude/manifest.json");
     assert.strictEqual(after.mc.version, "2.0.0");
     assert.strictEqual(Object.prototype.hasOwnProperty.call(after.mc, KEY), Object.prototype.hasOwnProperty.call(before.mc, KEY));
-    assert.deepStrictEqual(after, { ...before, mc: { ...before.mc, version: "2.0.0" } });
+    assert.deepStrictEqual(after, { ...before, mc: { ...before.mc, version: "2.0.0", projectChecks: false } });
   });
 }
 
@@ -96,7 +96,7 @@ for (const [label, extra] of CASES) {
     const after = readJson(target, ".claude/manifest.json");
     assert.strictEqual(after.mc.version, "2.0.1", "the update restamped the version through its own manifest step");
     assert.strictEqual(Object.prototype.hasOwnProperty.call(after.mc, KEY), Object.prototype.hasOwnProperty.call(before.mc, KEY));
-    assert.deepStrictEqual(after, { ...before, mc: { ...before.mc, version: "2.0.1" } });
+    assert.deepStrictEqual(after, { ...before, mc: { ...before.mc, version: "2.0.1", projectChecks: false } });
   });
 }
 

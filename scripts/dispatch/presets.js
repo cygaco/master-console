@@ -645,6 +645,9 @@ function unapplyPreset(id, opts) {
 
 function undoPreset(opts) {
   const o = withRoot(opts);
+  if (o.olderEntry) {
+    return { ok: false, code: "older-entry-needs-id", error: "--older-entry needs a backup id: node scripts/dispatch.js revert <id> --older-entry" };
+  }
   const gate = provenanceGate(o, "undo", () => []);
   if (gate) return gate;
   const rows = readLog(o);
@@ -671,6 +674,14 @@ function undoPreset(opts) {
   if (!entry) {
     return { ok: false, code: "backup-missing", error: `backup ${target.row.backup} is no longer in the backup ring` };
   }
+  if (!(o.fromThisInstall || backup.fromThisInstall)(entry)) {
+    const { safeValue } = require("../mc/provider-defaults");
+    return {
+      ok: false,
+      code: "not-this-install",
+      error: `no backup made since Master Console was last installed or updated here; the last apply's backup ${safeValue(entry.id)} is restored only by naming it: node scripts/dispatch.js revert ${safeValue(entry.id)} --older-entry`,
+    };
+  }
   const root = (o.projectRoot) || process.cwd();
   const bad = backup.entryRefusals(entry, root);
   if (bad.length) return { ok: false, code: "refused-rows", error: backup.stopLine(bad), refused: bad };
@@ -678,7 +689,8 @@ function undoPreset(opts) {
   const snap = make(entry.changedFiles.map((rel) => path.join(root, rel)), {
     summary: `pre-revert snapshot before restoring ${entry.id}`,
   });
-  const { restored, refused = [] } = (o.restoreBackup || backup.restoreBackup)(entry.id);
+  const { restored, refused = [], stopped } = (o.restoreBackup || backup.restoreBackup)(entry.id);
+  if (stopped) return { ok: false, code: "refused-rows", error: stopped, refused };
   appendRow({ type: "undo", preset: target.row.preset, backup: entry.id, by: "operator", ts: new Date().toISOString() }, o);
   return { ok: true, restored, refused, snapshot: snap && snap.id, preset: target.row.preset, clobbered_overrides: clobbered };
 }

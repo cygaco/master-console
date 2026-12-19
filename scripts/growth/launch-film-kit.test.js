@@ -41,7 +41,7 @@ function fixtureRecord(base) {
     const dest = `templates/${rel}`;
     return { dest, installedHash: cHash.contentHash(path.join(base, "templates", rel), { text: cHash.isTextAsset(dest) }) };
   });
-  put(path.join(base, ".claude", "framework-installed.json"), JSON.stringify({ assets }));
+  put(path.join(base, ".claude", "framework-installed.json"), JSON.stringify({ installId: "kit-test-install", assets }));
 }
 
 const WRITTEN = [".gitignore", "package.json", "src/index.ts", "src/notes.txt.tmpl"];
@@ -211,9 +211,11 @@ test("nothing is written outside the named folder", () => {
   assert.strictEqual(kit.insideTarget(t, t), false);
 });
 
+const copiedScript = () => path.join(require("../scaffold/record.fixture").checkout(), "scripts", "growth", "launch-film-kit.js");
+
 test("the command line copies the shipped kit and reports it", () => {
   const to = path.join(box(), "video");
-  const r = spawnSync(process.execPath, [SCRIPT, "--to", to, "--json"], { encoding: "utf8" });
+  const r = spawnSync(process.execPath, [copiedScript(), "--to", to, "--json"], { encoding: "utf8" });
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   const report = JSON.parse(r.stdout);
   assert.deepStrictEqual([...report.files].sort(), listTree(to));
@@ -272,10 +274,11 @@ test("a missing install record stops the command", () => {
 });
 
 test("the shipped kit still arrives whole: one file for every template the record lists", () => {
-  const record = JSON.parse(fs.readFileSync(path.join(REPO, ".claude", "framework-installed.json"), "utf8"));
+  const root = require("../scaffold/record.fixture").checkout();
+  const record = JSON.parse(fs.readFileSync(path.join(root, ".claude", "framework-installed.json"), "utf8"));
   const listed = record.assets.filter((a) => a.dest.startsWith("_mc/templates/launch-film/"));
   const to = path.join(box(), "video");
-  const r = kit.run(["--to", to]);
+  const r = require(copiedScript()).run(["--to", to]);
   assert.strictEqual(r.code, 0, r.message);
   assert.ok(listed.length > 0);
   assert.strictEqual(listTree(to).length, listed.length);

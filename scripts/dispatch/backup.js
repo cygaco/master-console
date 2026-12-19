@@ -3,8 +3,13 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { safeValue } = require("../mc/provider-defaults");
+const { readTrustedRecord } = require("../mc/lib/install-record");
 
 const PROJECT_ROOT = process.cwd();
+const PREVIEW_MAX = 10;
+const NOT_THIS_INSTALL = "These files were not written by this install of Master Console.";
+const madeHere = new Map();
 const BACKUP_DIR = path.join(
   PROJECT_ROOT,
   ".claude",
@@ -196,6 +201,34 @@ function moveOldBackups() {
   return { moved, failed };
 }
 
+function currentInstallId() {
+  const record = readTrustedRecord(PROJECT_ROOT);
+  return record ? record.installId : null;
+}
+
+function fromThisInstall(entry) {
+  const id = currentInstallId();
+  return id !== null && !!entry && entry.install === id;
+}
+
+function ownChange(entry) {
+  const made = madeHere.get(entry.id);
+  return !!made && made.install === currentInstallId() && made.files === JSON.stringify(entry.changedFiles);
+}
+
+function previewLines(entry) {
+  const changed = Array.isArray(entry.changedFiles) ? entry.changedFiles : [entry.changedFiles];
+  const paths = [...new Set([...changed, ...createdIn(entry)])];
+  const lines = paths.slice(0, PREVIEW_MAX).map((p) => safeValue(p));
+  if (paths.length > PREVIEW_MAX) lines.push(`and ${paths.length - PREVIEW_MAX} more`);
+  lines.push(NOT_THIS_INSTALL);
+  return lines;
+}
+
+function olderLine(id) {
+  return `not restored: backup ${safeValue(id)} was not made since Master Console was last installed or updated here; to restore it anyway, name it with --older-entry`;
+}
+
 function createBackup(files, meta) {
   moveOldBackups();
   ensureDir(BACKUP_DIR);
@@ -217,8 +250,10 @@ function createBackup(files, meta) {
     summary: meta.summary,
     changedFiles: files.map(relPosix),
     diffSummary: meta.diffSummary || null,
+    install: currentInstallId(),
   };
   fs.appendFileSync(INDEX_FILE, JSON.stringify(entry) + "\n", "utf8");
+  madeHere.set(id, { install: entry.install, files: JSON.stringify(entry.changedFiles) });
   pruneRing();
   return entry;
 }
@@ -273,9 +308,15 @@ function stopLine([first, ...rest]) {
   return `nothing was undone: the backup entry names ${rel} (${first.why})${more}`;
 }
 
-function restoreBackup(id) {
+function restoreBackup(id, opts = {}) {
   const entry = listBackups().find((b) => b.id === id);
   if (!entry) throw new Error(`Backup not found: ${id}`);
+  if (!fromThisInstall(entry) && !(opts.ownChange === true && ownChange(entry))) {
+    if (opts.olderEntry !== true || typeof opts.onPreview !== "function") {
+      return { restored: [], refused: [], stopped: olderLine(entry.id) };
+    }
+    opts.onPreview(previewLines(entry));
+  }
   const { safeDestination, ensureDirs } = require("../scaffold/app");
   const src = path.join(BACKUP_DIR, id);
   const restored = [];
@@ -357,5 +398,8 @@ module.exports = {
   entryRefusals,
   stopLine,
   moveOldBackups,
+  fromThisInstall,
+  olderLine,
+  previewLines,
   BACKUP_DIR,
 };

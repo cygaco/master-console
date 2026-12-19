@@ -9,6 +9,7 @@ const mcEnv = require("../hooks/lib/mc-env");
 const { isNetworkPath, REFUSAL_MESSAGE } = require("../hooks/lib/network-path");
 const preflightModule = require("./preflight");
 const hookEntry = require("../hooks/lib/hook-entry");
+const { readPriorRecord } = require("./lib/install-record");
 const transactionModule = require("./transaction");
 const postflightModule = require("./postflight");
 const cHash = require("./lib/content-hash");
@@ -69,51 +70,6 @@ function findRepoRootFromCapsule(capsuleDir) {
   throw new Error(
     `Could not resolve MC repo root from capsule: ${capsuleDir}`,
   );
-}
-
-function discoverCanonical(targetRoot, version) {
-  const tries = [];
-  tries.push(path.resolve(targetRoot, "..", "master-console"));
-  tries.push(path.resolve(targetRoot, "..", "MC"));
-  tries.push(path.resolve(targetRoot, "..", "mc"));
-  try {
-    const manifestPath = path.join(targetRoot, ".claude", "manifest.json");
-    if (fs.existsSync(manifestPath)) {
-      const m = JSON.parse(stripBom(fs.readFileSync(manifestPath, "utf8")));
-      const src = m && m.mc && m.mc.source;
-      if (isNetworkPath(src)) process.stderr.write(`${REFUSAL_MESSAGE(".claude/manifest.json mc.source")}
-`);
-      else if (src && !/^https?:\/\//.test(src)) tries.push(path.resolve(src));
-    }
-  } catch {
-  }
-  try {
-    const fi = path.join(targetRoot, ".claude", "framework-installed.json");
-    if (fs.existsSync(fi)) {
-      const j = JSON.parse(stripBom(fs.readFileSync(fi, "utf8")));
-      if (isNetworkPath(j && j.source)) {
-        process.stderr.write(`${REFUSAL_MESSAGE(".claude/framework-installed.json source")}
-`);
-      } else if (j && j.source && !/^https?:\/\//.test(j.source)) {
-        tries.push(path.resolve(j.source));
-      }
-    }
-  } catch {
-  }
-  for (const candidate of tries) {
-    if (!fs.existsSync(candidate)) continue;
-    if (!fs.existsSync(path.join(candidate, "version.json"))) continue;
-    if (!fs.existsSync(path.join(candidate, "framework"))) continue;
-    const capsule = path.join(
-      candidate,
-      "framework",
-      "releases",
-      version,
-      "release.json",
-    );
-    if (fs.existsSync(capsule)) return candidate;
-  }
-  return null;
 }
 
 function loadCapsule(sourceRoot, version) {
@@ -942,6 +898,7 @@ function buildInstalledSnapshot(
   targetRoot,
   migrationsResult,
   decisions,
+  installId = require("crypto").randomBytes(16).toString("hex"),
 ) {
   const root = targetRoot || REPO_ROOT;
   const assets = [];
@@ -1032,6 +989,7 @@ function buildInstalledSnapshot(
       (prior && prior.installedCommit) ||
       null,
     installedAt: new Date().toISOString(),
+    installId,
     source: capsule.dir,
     target: root,
     pathRegistryVersion: derivedPathRegistryVersion,
@@ -1390,6 +1348,7 @@ function runGenerators(targetRoot, decisions) {
 }
 
 const EXIT_LEFT_AS_IS = 3;
+const RECORD_NOT_WRITABLE = "UPDATE STOPPED: .claude/framework-installed.json cannot be written, so nothing was changed.";
 function settingsLeftEntry(stderr) {
   const obj = stderr && typeof stderr === "object" ? stderr : null;
   const text = (obj ? obj.error : stderr) || "";
@@ -1617,22 +1576,15 @@ async function runUpdate(opts, pending) {
     if (isNetworkPath(value)) throw new Error(REFUSAL_MESSAGE(flag));
   }
 
-  let sourceRoot = opts.source ? path.resolve(opts.source) : REPO_ROOT;
+  const sourceRoot = opts.source ? path.resolve(opts.source) : REPO_ROOT;
   const targetRoot = opts.target ? path.resolve(opts.target) : REPO_ROOT;
 
-  if (!opts.source && target && !opts.noDiscover) {
-    const haveLocal = fs.existsSync(
-      path.join(sourceRoot, "framework", "releases", target, "release.json"),
-    );
-    if (!haveLocal) {
-      const discovered = discoverCanonical(targetRoot, target);
-      if (discovered) {
-        process.stderr.write(
-          `[update] capsule ${target} not in local framework/releases/ — using canonical at ${discovered}\n`,
-        );
-        sourceRoot = discovered;
-      }
-    }
+  if (!opts.source && target && !fs.existsSync(path.join(REPO_ROOT, "framework", "releases", target, "release.json"))) {
+    return {
+      ok: false,
+      mode: dryRun ? "dry-run" : "apply",
+      error: `The release ${target} is not in this copy of Master Console. Pass the folder that holds it: --source <folder>.`,
+    };
   }
 
   const installedFile = path.join(
@@ -1646,7 +1598,8 @@ async function runUpdate(opts, pending) {
     "framework-manifest.json",
   );
 
-  let installed = readJSON(installedFile, null);
+  const recordedBefore = fs.existsSync(installedFile);
+  let installed = readPriorRecord(targetRoot);
   const priorInstallRecord = installed ? structuredClone(installed) : null;
   const currentManifest = readJSON(frameworkManifestFile, { version: "0.0.0" });
   const fromVersion =
@@ -1742,6 +1695,23 @@ async function runUpdate(opts, pending) {
         mode: dryRun ? "dry-run" : "apply",
         error: `UPDATE STOPPED: ${safeValue(linked[0].rel)} ${linked[0].why}${more}, on the way to where Master Console installs or keeps its files, so nothing was changed.`,
       };
+    }
+    const shadows = gate.shadowRefusals({ target: targetRoot, mcRoot: sourceRoot, shipManifest: capsule.manifest });
+    if (shadows.length > 0) {
+      const { safeValue } = require("./provider-defaults");
+      const more = shadows.length > 1 ? ` (and ${shadows.length - 1} more such path(s))` : "";
+      return {
+        ok: false,
+        mode: dryRun ? "dry-run" : "apply",
+        error: `UPDATE STOPPED: ${safeValue(shadows[0].rel)} ${shadows[0].why}${more}, so nothing was changed.`,
+      };
+    }
+    if (!dryRun && recordedBefore && !transactionModule.outsideRoot(targetRoot, installedFile)) {
+      try {
+        fs.closeSync(fs.openSync(installedFile, "r+"));
+      } catch {
+        return { ok: false, mode: "apply", error: RECORD_NOT_WRITABLE };
+      }
     }
   }
 
@@ -2006,6 +1976,28 @@ async function runUpdate(opts, pending) {
     }
   }
 
+  const installId = require("crypto").randomBytes(16).toString("hex");
+  if (!transactionModule.outsideRoot(targetRoot, installedFile)) {
+    const bytes = Buffer.from(JSON.stringify({ $schema: "mc/framework-installed/v2", installId, installInProgress: true }, null, 2) + "\n", "utf8");
+    try {
+      fs.mkdirSync(path.dirname(installedFile), { recursive: true });
+      fs.writeFileSync(installedFile, bytes);
+    } catch {
+      if (!opts.noTransaction) {
+        transactionModule.clearActiveLock(targetRoot);
+        fs.rmSync(txDir, { recursive: true, force: true });
+      }
+      return { ok: false, mode: "apply", error: RECORD_NOT_WRITABLE, report, preflight: preflightReport };
+    }
+    if (!opts.noTransaction) {
+      transactionModule.recordDelta(txDir, {
+        kind: "metadata-written",
+        dest: ".claude/framework-installed.json",
+        sha256: transactionModule.sha256Buffer(bytes),
+      });
+    }
+  }
+
   const settingsBefore = captureSettingsBefore(targetRoot, txDir);
 
   const applyStartedAt = Date.now();
@@ -2253,7 +2245,8 @@ async function runUpdate(opts, pending) {
   try {
     const sc = require("./scaffold-core");
     if (sc && typeof sc.writeProductManifest === "function") {
-      sc.writeProductManifest({ target: targetRoot, mcVersion: target, log: scaffoldLog });
+      const update = { priorId: (priorInstallRecord && priorInstallRecord.installId) || null, installId };
+      sc.writeProductManifest({ target: targetRoot, mcVersion: target, log: scaffoldLog, update });
       try {
         providerDefaults = require("./provider-defaults").applyProviderDefaults(targetRoot, true).report;
       } catch (err) {
@@ -2289,6 +2282,7 @@ async function runUpdate(opts, pending) {
         shipManifest: capsule.manifest,
         log: scaffoldLog,
         priorInstallRecord,
+        evidenceRecord: installed,
       });
       mirrorWriteFailures = (mirror && mirror.mirrorWriteFailures) || [];
       adopted = (mirror && mirror.adopted) || [];
@@ -2326,11 +2320,6 @@ async function runUpdate(opts, pending) {
   } catch (err) {
     warn(`mc:update: entry files skipped (${err.message}) — the framework text in them may be old.`);
   }
-
-  const postUpdateResults = runPostUpdateChecks(
-    capsule.release.postUpdateChecks || [],
-    targetRoot,
-  );
 
   try {
     const settingsDefaultsFile = mcProjectPath(targetRoot, "_mc/settings/defaults.json");
@@ -2407,6 +2396,7 @@ async function runUpdate(opts, pending) {
     targetRoot,
     migrationsResult,
     decisions,
+    installId,
   );
   const installedBytes = Buffer.from(JSON.stringify(newInstalled, null, 2) + "\n", "utf8");
   const installedOutside = transactionModule.outsideRoot(targetRoot, installedFile);
@@ -2414,7 +2404,22 @@ async function runUpdate(opts, pending) {
     process.stderr.write(`mc:update: ${installedOutside} — not written through the link; the installed version is not recorded\n`);
     noteWarning(`${installedOutside} — not written through the link; the installed version is not recorded`);
   } else {
-    fs.writeFileSync(installedFile, installedBytes);
+    try {
+      fs.writeFileSync(installedFile, installedBytes);
+    } catch (e) {
+      if (!opts.noTransaction) {
+        transactionModule.commitTransaction(txDir, { apply: applyResult, migrations: migrationsResult, applyDurationMs });
+      }
+      return {
+        ok: false,
+        mode: "apply",
+        error: `UPDATE NOT FINISHED: .claude/framework-installed.json could not be written (${e.code || e.message}), so it is left marked in progress.`,
+        report,
+        preflight: preflightReport,
+        transaction: txId,
+        transactionDir: path.relative(targetRoot, txDir).replace(/\\/g, "/"),
+      };
+    }
     if (!opts.noTransaction) {
       transactionModule.recordDelta(txDir, {
         kind: "metadata-written",
@@ -2423,6 +2428,11 @@ async function runUpdate(opts, pending) {
       });
     }
   }
+  const postUpdateResults = runPostUpdateChecks(
+    capsule.release.postUpdateChecks || [],
+    targetRoot,
+  );
+
   for (const line of renderKeptEdits(applyResult)) {
     process.stderr.write("mc:update: " + line + "\n");
   }
@@ -2979,7 +2989,6 @@ if (require.main === module) {
     json: args.includes("--json"),
     confirmDeletes: args.includes("--confirm-deletes"),
     source: get("--source"),
-    noDiscover: args.includes("--no-discover"),
     target: get("--target"),
     sourceRoot: get("--source-root"),
     forceFresh: args.includes("--force-fresh"),
@@ -3004,7 +3013,7 @@ if (require.main === module) {
   };
   if (!opts.to) {
     console.error(
-      "Usage: node scripts/mc/update.js --to <version> [--source <mc-repo>] [--target <install-path>] [--dry-run | --apply] [--confirm-deletes] [--force-fresh] [--allow-stale] [--allow-version-drift] [--reconcile-baseline|--accept-local-drift] [--diagnostic|--all-red] [--no-transaction] [--skip-postflight] [--strict-postflight] [--no-handoff]\n       --reconcile-baseline | --accept-local-drift: no longer needed; kept for compatibility (local edits are kept by default; the flag only records them in framework-installed.json#userModified).\n         --no-handoff: run this copy of the engine even when --source ships a newer one.\n       node scripts/mc/update.js --rollback <txId> [--target <install-path>] [--json]\n       node scripts/mc/update.js --status [--target <install-path>] [--json] [--strict]",
+      "Usage: node scripts/mc/update.js --to <version> [--source <mc-repo>] [--target <install-path>] [--dry-run | --apply] [--confirm-deletes] [--force-fresh] [--allow-stale] [--allow-version-drift] [--reconcile-baseline|--accept-local-drift] [--diagnostic|--all-red] [--no-transaction] [--skip-postflight] [--strict-postflight] [--no-handoff] [--no-discover]\n       --source: the Master Console folder to install from; without it only this copy's own release is used.\n       --no-discover: accepted, changes nothing (no folder is ever looked for).\n       --reconcile-baseline | --accept-local-drift: no longer needed; kept for compatibility (local edits are kept by default; the flag only records them in framework-installed.json#userModified).\n         --no-handoff: run this copy of the engine even when --source ships a newer one.\n       node scripts/mc/update.js --rollback <txId> [--target <install-path>] [--json]\n       node scripts/mc/update.js --status [--target <install-path>] [--json] [--strict]",
     );
     process.exit(2);
   }
@@ -3272,7 +3281,6 @@ module.exports = {
   buildInstalledSnapshot,
   keepLocalOwnerClass,
   findRepoRootFromCapsule,
-  discoverCanonical,
   loadCapsule,
   runStatusCli,
   runPostUpdateChecks,

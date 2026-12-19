@@ -224,6 +224,14 @@ function selectPackage(input = {}) {
     }
   }
 
+  if (input.composition && input.composition.profile === "light") {
+    roster = (Array.isArray(input.fullRoster) ? input.fullRoster : []).map((r) => ({ role: r.role, passes: ["primary"], scope: "focused+touchpoint", mode: r.mode || "block" }));
+    budget = { wall_ms: budget.wall_ms, dispatches: roster.length };
+    stageIds = [0, 1, 2, 3, 4];
+    securityDeepPresent = false;
+    reasons.push("profile=light");
+  }
+
   const sanityFiles = uniq([...(focused.tests || []), ...(tp.tests || [])]);
   const smokeFiles = [...new Set([...(input.goldenSmokeFloor || [])])];
   const stageDefs = {

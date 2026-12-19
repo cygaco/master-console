@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const cHash = require("../lib/content-hash");
+const { readPriorRecord } = require("../lib/install-record");
 const { outsideRoot } = require("../transaction");
 const { freeSibling } = require("../lib/free-sibling");
 const { writeViaTemp, assertUnchanged, renameOver, isHeldError } = require("../lib/write-via-temp");
@@ -196,16 +197,12 @@ function writeMirrorRecord(targetRoot, files) {
 }
 
 function readInstallRecord(targetRoot) {
-  try {
-    return JSON.parse(stripBom(fs.readFileSync(path.join(targetRoot, INSTALL_RECORD_REL), "utf8")));
-  } catch {
-    return null;
-  }
+  return readPriorRecord(targetRoot);
 }
 
-function readInstallRecordEvidence(targetRoot) {
+function readInstallRecordEvidence(targetRoot, given) {
   const out = new Map();
-  const rec = readInstallRecord(targetRoot);
+  const rec = given !== undefined ? given : readInstallRecord(targetRoot);
   if (!rec || !Array.isArray(rec.assets)) return out;
   const userModified = new Set(Array.isArray(rec.userModified) ? rec.userModified : []);
   for (const a of rec.assets) {
@@ -315,7 +312,7 @@ function populateSource(opts) {
   };
 
   const priorRecord = readMirrorRecord(targetRoot);
-  const evidence = priorRecord ? { recorded: priorRecord } : { installRecord: readInstallRecordEvidence(targetRoot) };
+  const evidence = priorRecord ? { recorded: priorRecord } : { installRecord: readInstallRecordEvidence(targetRoot, opts.evidenceRecord) };
   const record = new Map(priorRecord || []);
   const recordWritten = (mirrorRel) => {
     try {

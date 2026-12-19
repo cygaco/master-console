@@ -56,12 +56,16 @@ const SKIP = !fs.existsSync(path.join(ROOT, "scripts", "mc-setup.js"))
     ? false
     : `the tag ${OLDER_TAG} is not in this checkout, so there is no older installer to run`;
 
+const UPDATE_SKIP = ["checksums.json", "framework-manifest.json"].every((f) => fs.existsSync(path.join(ROOT, "framework", "releases", NEXT_VERSION, f)))
+  ? false
+  : `framework/releases/${NEXT_VERSION} is not in this tree (a copy that carries only its own release's files), so no update from this tree can run`;
+
 function must(r, what) {
   if (r.status !== 0) throw new Error(`${what} failed (${r.status}): ${String(r.stderr || r.stdout || r.error).slice(-1500)}`);
   return r;
 }
 
-function olderInstall() {
+function olderInstall({ plant } = {}) {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "mc-older-")));
   const env = noToolsEnv(base);
   const old = path.join(base, "older-release");
@@ -73,6 +77,7 @@ function olderInstall() {
   must(spawnSync("git", ["-C", ROOT, "read-tree", OLDER_TAG], { ...big, env: gitEnv }), "read-tree");
   must(spawnSync("git", ["-C", ROOT, "-c", "core.autocrlf=false", "-c", "core.longpaths=true", "checkout-index", "-a", `--prefix=${old.split(path.sep).join("/")}/`], { ...big, env: gitEnv }), "checkout-index");
   must(spawnSync("git", ["init", "-q"], { ...big, cwd: proj, env }), "git init");
+  if (plant) plant(proj);
   must(spawnSync(process.execPath, [path.join(old, "scripts", "mc-setup.js"), proj, "--yes", "--skip-backup"], { ...big, cwd: base, env, timeout: 300000 }), "older installer");
   return { base, proj, env };
 }
@@ -87,6 +92,11 @@ function updateFromThisTree(fx, { proj = fx.proj, dryRun = false } = {}) {
         const src = path.join(ROOT, a.src || a.dest);
         if (fs.existsSync(src)) a.sha256 = cHash.contentHash(src);
       }
+    }
+    const reader = "scripts/mc/lib/install-record.js";
+    const groups = Object.values(manifest.assets);
+    if (!groups.some((entries) => entries.some((a) => a.dest === reader))) {
+      groups[0].push({ id: reader, src: reader, dest: reader, sha256: cHash.contentHash(path.join(ROOT, reader)) });
     }
     fs.mkdirSync(capsule, { recursive: true });
     fs.writeFileSync(path.join(capsule, "release.json"), JSON.stringify({ version: NEXT_VERSION }));
@@ -114,7 +124,7 @@ function updateFromThisTree(fx, { proj = fx.proj, dryRun = false } = {}) {
   fs.rmSync(out, { force: true });
   const r = spawnSync(process.execPath, ["-e", script], { cwd: fx.base, env: fx.env, encoding: "utf8", windowsHide: true, timeout: 540000, maxBuffer: 1 << 26 });
   must(r, "update");
-  return JSON.parse(fs.readFileSync(out, "utf8"));
+  return { ...JSON.parse(fs.readFileSync(out, "utf8")), said: `${r.stdout}${r.stderr}` };
 }
 
-module.exports = { ROOT, SKIP, OLDER_VERSION, NEXT_VERSION, noToolsEnv, olderInstall, updateFromThisTree };
+module.exports = { ROOT, SKIP, UPDATE_SKIP, OLDER_VERSION, NEXT_VERSION, noToolsEnv, olderInstall, updateFromThisTree };

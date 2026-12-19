@@ -2,7 +2,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { execSync } = require("child_process");
+const { execTool } = require("../hooks/lib/tool-path");
 
 const {
   SPECS_ROOT,
@@ -31,7 +31,7 @@ function safeRead(file) {
 
 function gitHeadSha() {
   try {
-    return execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
+    return execTool("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   } catch {
     return null;
   }
@@ -39,10 +39,9 @@ function gitHeadSha() {
 
 function gitLastTouched(filePath) {
   try {
-    const out = execSync(
-      `git log -1 --format=%H -- "${filePath.replace(/\\/g, "/")}"`,
-      { encoding: "utf8" },
-    ).trim();
+    const out = execTool("git", ["log", "-1", "--format=%H", "--", filePath.replace(/\\/g, "/")], {
+      encoding: "utf8",
+    }).trim();
     return out || null;
   } catch {
     return null;

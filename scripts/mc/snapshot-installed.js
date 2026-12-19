@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
 const cHash = require("./lib/content-hash");
+const { readTrustedRecord } = require("./lib/install-record");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const MANIFEST_FILE = path.join(ROOT, ".claude", "framework-manifest.json");
@@ -169,6 +170,9 @@ function main() {
   const snapshot = buildSnapshot();
   const keptSource = existingInstallSource();
   if (keptSource) snapshot.source = keptSource;
+  const trusted = keptSource ? readTrustedRecord(ROOT) : null;
+  const keptInstallId = trusted ? trusted.installId : undefined;
+  if (keptInstallId) snapshot.installId = keptInstallId;
   const body = JSON.stringify(snapshot, null, 2) + "\n";
 
   if (check) {

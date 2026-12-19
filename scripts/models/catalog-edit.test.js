@@ -74,6 +74,7 @@ function fixture() {
   for (const rel of PINS) w(rel, rel.endsWith(".md") ? "---\nname: one\n---\n" : "{}\n");
   w(PINS[0], PRESET_TEXT);
   w(PINS[1], REGISTRY_TEXT);
+  w(".claude/framework-installed.json", '{"installId":"catalog-test-install","assets":[]}\n');
 }
 
 const realStderr = process.stderr.write;

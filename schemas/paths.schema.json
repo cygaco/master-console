@@ -457,6 +457,11 @@
       "const": ".claude/project/sprint/sprints",
       "description": "dir (runtime) — paths.sprintSprints"
     },
+    "sprintRecords": {
+      "type": "string",
+      "const": ".mc/sprint",
+      "description": "dir (runtime) — paths.sprintRecords"
+    },
     "sprintHistory": {
       "type": "string",
       "const": ".claude/project/sprint/history",

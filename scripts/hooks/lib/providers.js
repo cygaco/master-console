@@ -482,10 +482,22 @@ function codexSandboxArgs(opts) {
 }
 
 function buildProviderArgv(providerName, model, reasoningArgs = [], opts = {}) {
+  const images = Array.isArray(opts.images) ? opts.images : [];
+  if (images.length && providerName !== "openai") {
+    return { fail: true, error: `Provider "${providerName}" cannot take a picture.` };
+  }
   if (providerName === "openai") {
     const sandboxArgs = codexSandboxArgs(opts);
+    if (images.length && !sandboxArgs.includes("read-only")) {
+      return { fail: true, error: "A picture is sent only on a reading call." };
+    }
+    if (opts.ownFolder && !sandboxArgs.includes("read-only")) {
+      return { fail: true, error: "A call from its own folder is sent only on a reading call." };
+    }
+    const imageArgs = images.flatMap((file) => ["-i", file]);
+    const folderArgs = images.length || opts.ownFolder ? ["--skip-git-repo-check"] : [];
     const lastMessageArgs = opts.lastMessageFile && sandboxArgs.includes("read-only") ? ["-o", opts.lastMessageFile] : [];
-    return { toolId: "codex", argv: ["exec", ...sandboxArgs, ...reasoningArgs, "-m", model, ...lastMessageArgs, "-"], usesStdin: true };
+    return { toolId: "codex", argv: ["exec", ...sandboxArgs, ...folderArgs, ...reasoningArgs, ...imageArgs, "-m", model, ...lastMessageArgs, "-"], usesStdin: true };
   }
   if (providerName === "antigravity") {
     const agyModel = require("../../dispatch/catalog").agyModelName(model);
@@ -549,6 +561,16 @@ function runProvider(role, prompt, opts = {}) {
     };
   }
 
+  const images = Array.isArray(opts.images) ? opts.images : [];
+  const ownFolder = opts.ownFolder === true;
+  const refusedFolder = (error) => ({ ok: false, provider: providerName, output: "", fallback: true, error, ...finalMessageField(providerName) });
+  if (images.length && !(safeSpawn && safeSpawn.isPictureWorkFolder(process.cwd(), images))) {
+    return refusedFolder("a picture is sent only from its own empty temporary folder");
+  }
+  if (ownFolder && !images.length && !(safeSpawn && safeSpawn.isOwnWorkFolder(process.cwd()))) {
+    return refusedFolder("the call is sent only from its own empty temporary folder");
+  }
+
   const probeCliAvailable = opts.cliAvailable || cliAvailable;
   if (!probeCliAvailable(cfg.cli)) {
     return {
@@ -605,6 +627,8 @@ function runProvider(role, prompt, opts = {}) {
       sandbox: opts.sandbox,
       timeoutMs,
       lastMessageFile,
+      images: opts.images,
+      ownFolder,
     });
     if (built.fail) {
       return { ok: false, provider: providerName, model, output: "", fallback: true, error: built.error, ...finalMessageField(providerName) };
@@ -635,7 +659,7 @@ function runProvider(role, prompt, opts = {}) {
       antigravityStartMs = Date.now();
     }
     const spawned = safeSpawn.safeSpawnSync(toolId, argv, {
-      cwd: PROJECT,
+      cwd: images.length || ownFolder ? process.cwd() : PROJECT,
       env: childEnv,
       input: usesStdin ? promptContent : undefined,
       timeoutMs,

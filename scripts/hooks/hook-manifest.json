@@ -1,7 +1,7 @@
 {
   "$schema": "mc/hook-manifest/v1",
   "generatedFrom": "framework/hooks.registry.json",
-  "updatedAt": "sha256:c6ac61800e0b491c",
+  "updatedAt": "sha256:4691ec72af7c3315",
   "hooks": {
     "session-start.js": {
       "script": "scripts/hooks/session-start.js",
@@ -184,6 +184,27 @@
       "blocks": [],
       "testFixtures": [
         "fixtures/hooks/change-trailer-guard/trailerless-commit.json"
+      ],
+      "owner": "framework",
+      "fixturesRequired": true,
+      "enabled": true
+    },
+    "commit-data-guard.js": {
+      "script": "scripts/hooks/commit-data-guard.js",
+      "events": [
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "Bash"
+        },
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "PowerShell"
+        }
+      ],
+      "failMode": "fail-open",
+      "blocks": [],
+      "testFixtures": [
+        "fixtures/hooks/commit-data-guard/git-commit.json"
       ],
       "owner": "framework",
       "fixturesRequired": true,
@@ -839,6 +860,30 @@
       ],
       "testFixtures": [
         "fixtures/hooks/operator-contract-lint/06-cmd-outside-run.json"
+      ],
+      "owner": "framework",
+      "fixturesRequired": true,
+      "enabled": true
+    },
+    "first-build-guard.js": {
+      "script": "scripts/hooks/first-build-guard.js",
+      "events": [
+        {
+          "hookEvent": "PreToolUse",
+          "matcher": "Edit|Write"
+        },
+        {
+          "hookEvent": "Stop",
+          "matcher": ""
+        }
+      ],
+      "failMode": "fail-open",
+      "blocks": [
+        "first screen write before a design direction (once)",
+        "end of turn with changed screens and no rendered check (once)"
+      ],
+      "testFixtures": [
+        "fixtures/hooks/default/noop.json"
       ],
       "owner": "framework",
       "fixturesRequired": true,

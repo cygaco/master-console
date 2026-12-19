@@ -89,6 +89,7 @@
   "sprintProgress": ".claude/project/sprint/sprint-progress.yaml",
   "sprintActiveRegistry": ".claude/project/sprint/active-sprints.yaml",
   "sprintSprints": ".claude/project/sprint/sprints",
+  "sprintRecords": ".mc/sprint",
   "sprintHistory": ".claude/project/sprint/history",
   "sprintPlanContracts": ".claude/project/sprint/plan-contracts",
   "sprintTickets": ".claude/project/sprint/tickets",

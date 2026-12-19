@@ -169,7 +169,7 @@ async function run(ctx) {
   const kind = roadmapKind(roadmapAbs);
   const base =
     `Run roadmap:create --source canonical grounded in ${ctx.outDir}/* ` +
-    `(MVP-core-loop first: Epic-1 sprint-1 = the core loop on screen via the paint step)${productArg}, `;
+    `(MVP-core-loop first: Epic-1 sprint-1 = the core loop on screen plus the first-version items that fit this product (_mc/templates/first-version/FIRST_VERSION.md, read in place))${productArg}, `;
   let prompt;
   if (kind === "scaffold") {
     prompt = base +
@@ -187,7 +187,7 @@ async function run(ctx) {
     }
     prompt =
       `${roadmapRel} already holds content that is not the untouched installer scaffold. ` +
-      `Ground it in ${ctx.outDir}/* (MVP-core-loop first: Epic-1 sprint-1 = the core loop on screen via the paint step)${productArg}: ` +
+      `Ground it in ${ctx.outDir}/* (MVP-core-loop first: Epic-1 sprint-1 = the core loop on screen plus the first-version items that fit this product (_mc/templates/first-version/FIRST_VERSION.md, read in place))${productArg}: ` +
       `add the epics, the sprints and the <!-- ledger:sprints --> anchor to the existing file. ` +
       `Keep every existing line; remove or rewrite nothing. Never use --force.${copyNote} ` +
       `Then re-invoke roadmap --resume.`;

@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { execSync } = require("child_process");
+const { execTool } = require("../hooks/lib/tool-path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const REGISTRY = path.join(ROOT, "framework", "paths.registry.json");
@@ -20,7 +20,7 @@ const EXCLUDE = [
 ];
 
 function files() {
-  return execSync("git ls-files", { cwd: ROOT, encoding: "utf8" })
+  return execTool("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" })
     .split(/\r?\n/)
     .filter(Boolean)
     .filter((f) => !EXCLUDE.includes(f))

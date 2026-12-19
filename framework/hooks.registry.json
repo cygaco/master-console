@@ -130,6 +130,17 @@
       "testFixtures": ["fixtures/hooks/change-trailer-guard/trailerless-commit.json"]
     },
     {
+      "id": "commit-data-guard",
+      "script": "scripts/hooks/commit-data-guard.js",
+      "owner": "framework",
+      "enabled": true,
+      "failMode": "fail-open",
+      "fixturesRequired": true,
+      "purpose": "Block a `git commit` into the session's own project when it would add or change an env file, a database file or a file where the product's code keeps local data. No switch; fail-open on its own crash (telemetry event).",
+      "registrations": [{ "event": "PreToolUse", "matcher": "Bash" }, { "event": "PreToolUse", "matcher": "PowerShell" }],
+      "testFixtures": ["fixtures/hooks/commit-data-guard/git-commit.json"]
+    },
+    {
       "id": "settings-edit-guard",
       "script": "scripts/hooks/settings-edit-guard.js",
       "owner": "framework",
@@ -554,6 +565,18 @@
       "registrations": [{ "event": "Stop", "matcher": "" }],
       "blocks": ["a command outside RUN THIS", "a question outside DECISION NEEDED", "multiple RUN THIS commands", "a malformed contract header glyph"],
       "testFixtures": ["fixtures/hooks/operator-contract-lint/06-cmd-outside-run.json"]
+    },
+    {
+      "id": "first-build-guard",
+      "script": "scripts/hooks/first-build-guard.js",
+      "owner": "framework",
+      "enabled": true,
+      "failMode": "fail-open",
+      "fixturesRequired": true,
+      "purpose": "First build of a web product: refuse the first screen write once until a design direction exists, and hold the end of turn once when screens changed with no rendered check. Silent without an active .mc/first-build.json. See ADR 0064.",
+      "registrations": [{ "event": "PreToolUse", "matcher": "Edit|Write" }, { "event": "Stop", "matcher": "" }],
+      "blocks": ["first screen write before a design direction (once)", "end of turn with changed screens and no rendered check (once)"],
+      "testFixtures": ["fixtures/hooks/default/noop.json"]
     },
     {
       "id": "retro-presence-check",

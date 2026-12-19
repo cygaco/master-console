@@ -47,7 +47,7 @@
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "xhigh" }
     ],
     "design-lead": [
-      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "xhigh" },
+      { "provider": "openai", "model": "gpt-6.3-astra", "effort": "high" },
       { "provider": "openai", "model": "gpt-6.2-sol", "effort": "xhigh" },
       { "provider": "antigravity", "model": "gemini-4-carbon-high", "effort": null },
       { "provider": "claude", "model": "claude-opus-5-5", "effort": "xhigh" }

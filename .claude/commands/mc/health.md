@@ -23,7 +23,7 @@ Check these directories exist:
 - `scripts/hooks/` — hook implementations
 - `scripts/hooks/lib/` — shared hook libraries
 
-If any missing: RED — "Run the MC installer again or create the directory manually."
+If any missing: RED — "Run the MC installer again or create the directory manually. If this project's first build was started here, first move `.mc/first-build.json` and `.mc/first-build` out of the project and put them back afterwards. If an update stopped part way, the installer will not run: from the project folder, undo that update with `node <your Master Console folder>/scripts/mc/update.js --rollback <id> --target .`, where `<id>` is the name of its folder under `.mc/transactions/`, then run the update again."
 
 ### 2. Core Files
 Check these files exist:
@@ -33,7 +33,7 @@ Check these files exist:
 - `CLAUDE.md` — framework identity doc
 
 If paths.json missing: RED
-If manifest.json missing: YELLOW — "Run the installer again (`node ../master-console/scripts/mc-setup.js .`)."
+If manifest.json missing: YELLOW — "Run the installer again (`node ../master-console/scripts/mc-setup.js .`). If this project's first build was started here, first move `.mc/first-build.json` and `.mc/first-build` out of the project and put them back afterwards. If an update stopped part way, the installer will not run: from the project folder, undo that update with `node <your Master Console folder>/scripts/mc/update.js --rollback <id> --target .`, where `<id>` is the name of its folder under `.mc/transactions/`, then run the update again."
 If settings.json missing: RED — "Hooks won't fire without this."
 If CLAUDE.md missing: YELLOW — "The system works but Alex won't have identity context."
 
@@ -46,7 +46,7 @@ Read `.claude/settings.json` and verify hooks are registered for (to tell which 
 - `Stop|SessionEnd|StopFailure` — session stop
 
 For each missing lifecycle event: YELLOW — "Some automation won't work."
-If no hooks at all: RED — "Hooks are the backbone. Re-run the installer."
+If no hooks at all: RED — "Hooks are the backbone. Re-run the installer. If this project's first build was started here, first move `.mc/first-build.json` and `.mc/first-build` out of the project and put them back afterwards. If an update stopped part way, the installer will not run: from the project folder, undo that update with `node <your Master Console folder>/scripts/mc/update.js --rollback <id> --target .`, where `<id>` is the name of its folder under `.mc/transactions/`, then run the update again."
 
 ### 3.5 Agent-teams setting
 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1"` in the `env` block of `.claude/settings.json` switches on agent teams, the named helpers that sprint and adhoc modes work with; it is an experimental switch of Claude Code itself, which leaves agent teams off unless it is set.

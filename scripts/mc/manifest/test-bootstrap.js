@@ -365,18 +365,12 @@ function makeNoClaudeFixture(label) {
   try {
     const r = runBootstrap(["--root", prod, "--json"]);
     ok(
-      "sibling-clone discovery → exit 0",
-      r.status === 0,
+      "a sibling folder without --source → exit 3",
+      r.status === 3,
       `got ${r.status}: ${r.stderr}\n${r.stdout}`,
     );
-    if (r.status === 0) {
-      const parsed = JSON.parse(r.stdout);
-      ok(
-        "sibling-clone recorded in summary.sourceVia",
-        /sibling/.test(parsed.sourceVia),
-        `got: ${parsed.sourceVia}`,
-      );
-    }
+    ok("the refusal names --source", /--source <folder>/.test(r.stderr), r.stderr);
+    ok("nothing was copied from the sibling", !fs.existsSync(path.join(prod, "_mc")));
   } finally {
     cleanup(parentDir);
   }
@@ -390,7 +384,7 @@ function makeNoClaudeFixture(label) {
   try {
     const r = runBootstrap(["--root", movedProd]);
     ok(
-      "source-discovery failure → exit 3",
+      "no --source → exit 3",
       r.status === 3,
       `got ${r.status}: ${r.stderr}`,
     );

@@ -1,0 +1,1797 @@
+{
+  "rows": [
+    {
+      "path": ".claude/framework-installed.json",
+      "registryKey": null,
+      "what": "The install record: what was installed, its hashes, this install's id and the in-progress mark.",
+      "fact": "Readers that copy, restore or run from the install record (the backup store, the scaffold's template list, the first-build start) use it only when it is a plain file carrying an install value and no in-progress mark; every install and update writes a fresh value into it before anything else, and the backup store restores an entry named by no id only when the entry carries the record's current value. The update (its mirror step included) and two maintenance tools read the record as it stood (records before 2.8.0 carry no value), as untrusted input, and refuse a record in progress or a link or folder at its path. The command that regenerates the record keeps the install value only from a record the first readers would use, and its source field as it stood. Three more readers use it: the installer, before its first write, reads the old record as it stood only to print the files it names that this release does not ship (it deletes none) and to let its _mc/ mirror step replace a file that holds Master Console's own earlier copy at the commit the record names, checked in Master Console's own history; the project-checks hooks run the project's own programs only when the record is a plain file with an install value and no in-progress mark and the manifest's stamp equals that value; and the command that turns project checks on copies a finished record's install value into the manifest as that stamp.",
+      "readers": [
+        { "file": "scripts/dispatch/backup.js", "symbol": "currentInstallId", "does": "Takes the install id from a trusted record to decide whether a backup entry was made by this install." },
+        { "file": "scripts/scaffold/app.js", "symbol": "loadShippedTemplates", "does": "Takes the template list and hashes from a trusted record; refuses a linked record." },
+        { "file": "scripts/first-build/start.js", "symbol": "readRecord", "does": "Takes the installed names and asset hashes from a trusted record to tell whether the folder is fresh." },
+        { "file": "scripts/mc/snapshot-installed.js", "symbol": "readTrustedRecord", "does": "Keeps the install id when the record of an installed product is regenerated." },
+        { "file": "scripts/mc/update.js", "symbol": "readPriorRecord", "does": "Reads the record as it stood before the update: the version it updates from and the listed hashes; its source field chooses nothing." },
+        { "file": "scripts/mc/lf-normalize-target.js", "symbol": "insideTarget", "does": "Maintenance tool: walks the listed assets of a target, skipping any path not inside it." },
+        { "file": "scripts/mc/prune-installed-assets.js", "symbol": "insideTarget", "does": "Maintenance tool: removes listed assets the target no longer has, skipping any path not inside it." },
+        { "file": "scripts/mc/views/populate-source.js", "symbol": "readInstallRecord", "does": "The source mirror step: takes recorded hashes as evidence for files with no mirror record." },
+        { "file": "scripts/hooks/lib/project-checks.js", "symbol": "finishedInstallId", "does": "Keeps project checks off unless the record is a plain file, not marked in progress, whose id equals the manifest's stamp." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "installedSnapshotPath" },
+        { "file": "scripts/mc/update.js", "symbol": "buildInstalledSnapshot" },
+        { "file": "scripts/mc/snapshot-installed.js", "symbol": "buildSnapshot" },
+        { "file": "scripts/mc/prune-installed-assets.js", "symbol": "framework-installed.json" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/lib/install-record.js", "symbol": "readTrustedRecord", "how": "Returns nothing for a link, a record marked in progress, or one with no install id or asset list." },
+        { "file": "scripts/mc/lib/install-record.js", "symbol": "readPriorRecord", "how": "Returns nothing for a link or a record marked in progress; asks for no id." },
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "INSTALL_RECORD_REL", "how": "The installer stops when the record's path is a link." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/lib/install-record.test.js", "title": "a finished record with an id and an asset list is returned, with a byte-order mark too" },
+        { "file": "scripts/mc/lib/install-record.test.js", "title": "the read before an update takes a record of an earlier release, which holds no id, but never one in progress" },
+        { "file": "scripts/mc/lib/install-record.test.js", "title": "every file that trusts the record's fields reads it through this module" },
+        { "file": "scripts/mc/mc-setup-install.test.js", "title": "a read-only planted record stops the install with nothing written; installed again over the writable record, nothing planted is restored" },
+        { "file": "scripts/mc/mc-setup-install.test.js", "title": "an install that stops half way ends non-zero, leaves the record marked in progress, and nothing trusts it; the next run completes it" },
+        { "file": "scripts/mc/mc-setup-install.test.js", "title": "a junction at the record's path is refused by the file gate and nothing is written" },
+        { "file": "scripts/mc/update-linked-parents.test.js", "title": "a read-only record stops the update with nothing changed and no transaction" },
+        { "file": "scripts/mc/update-linked-parents.test.js", "title": "an apply that fails puts the old record back" }
+      ],
+      "residual": "The trusted reader asks that an id is present; only the backup store compares its value. The regeneration tool's path for a product with no ship manifest, and its kept-source read, open the record directly, with no in-progress or link check. Some readers only report from it or test that it exists (the repository role, the version guard, the comparison and decision-listing tools, the new-product command) and do not go through either reader. More than two tools read it as it stood."
+    },
+    {
+      "path": ".claude/runtime/dispatch-backups",
+      "registryKey": null,
+      "what": "The backup store used by model and route undo: copies of changed files and an index of them.",
+      "fact": "An entry is restored with no id only when it carries this install's value.",
+      "readers": [
+        { "file": "scripts/dispatch/backup.js", "symbol": "restoreBackup", "does": "Copies an entry's files back into the project." },
+        { "file": "scripts/models/swap.js", "symbol": "restoreFrom", "does": "Model undo: picks an entry, restores it and removes the files the change created." },
+        { "file": "scripts/dispatch.js", "symbol": "fromThisInstall", "does": "The revert command: restores an entry named by id." },
+        { "file": "scripts/dispatch/presets.js", "symbol": "fromThisInstall", "does": "Preset undo: restores the last apply's entry." },
+        { "file": "scripts/dispatch/gui.js", "symbol": "fromThisInstall", "does": "Lists entries and reverts one made by this install." }
+      ],
+      "writer": [
+        { "file": "scripts/dispatch/backup.js", "symbol": "createBackup" },
+        { "file": "scripts/dispatch/backup.js", "symbol": "moveOldBackups" },
+        { "file": "scripts/models/swap.js", "symbol": "takeBackup" }
+      ],
+      "guard": [
+        { "file": "scripts/dispatch/backup.js", "symbol": "fromThisInstall", "how": "An entry must carry the install id the record holds now, or the person names it with --older-entry." },
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "OWN_WRITE_FOLDERS", "how": "A link in the store's folders stops the installer and the update." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/dispatch/backup.test.js", "title": "only an entry stamped with the record's own id is from this install" },
+        { "file": "scripts/dispatch/backup.test.js", "title": "an entry of no install is refused whole, with one line naming it and the option" }
+      ],
+      "residual": "A process running in this install can read the install id and write an entry that carries it."
+    },
+    {
+      "path": ".claude/agents/.system/dispatch-backups",
+      "registryKey": null,
+      "what": "The old place of the backup store, from earlier releases.",
+      "fact": "An entry moved from the old place is restored with no id only when it carries this install's value.",
+      "readers": [
+        { "file": "scripts/dispatch/backup.js", "symbol": "moveOldBackups", "does": "Renames old entries into the current store without giving them this install's id." }
+      ],
+      "writer": [],
+      "guard": [
+        { "file": "scripts/dispatch/backup.js", "symbol": "moveOldBackups", "how": "Moves nothing through a link; a moved row carries no install id." }
+      ],
+      "pinnedBy": [],
+      "residual": "Nothing writes here any more; this row names no test of its own."
+    },
+    {
+      "path": "Node lookup paths of covered files",
+      "registryKey": null,
+      "what": "The paths Node tries before a shipped module or JSON file for the same require.",
+      "fact": "The installer and the update stop when anything but a real folder is at a lookup path they list: the bare name beside a shipped module or JSON file, a .js beside a .json, and the folder forms of a shipped index.js.",
+      "readers": [
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "shadowRefusals", "does": "Looks for a file or link at every lookup path." }
+      ],
+      "writer": [],
+      "guard": [
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "shadowRefusals", "how": "The installer refuses anything but a real folder at a path that nodeShadows lists." },
+        { "file": "scripts/mc/update.js", "symbol": "shadowRefusals", "how": "The update stops, in a dry run too." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/mc-setup-preexisting.test.js", "title": "Node's own lookup: the bare name, .js and index.js shadows of a covered file are listed" },
+        { "file": "scripts/mc/update-linked-parents.test.js", "title": "a planted Node lookup file stops the update, dry run and apply, and is never loaded" }
+      ],
+      "residual": "A package.json decides how Node reads the .js files beside it. It is looked for only at a folder with a shipped index.js, and the shipped scripts/package.json is byte-checked by the installer. One placed in scripts/hooks or scripts/hooks/lib is not looked for, and it can stop the hooks there from starting; a hook that does not start blocks no call. A file planted after the install is seen only at the next update."
+    },
+    {
+      "path": "_mc/templates",
+      "registryKey": null,
+      "what": "The templates that are copied into the person's product.",
+      "fact": "The shipped-bytes check runs on the template as shipped, and the base profile's transform only after it.",
+      "readers": [
+        { "file": "scripts/scaffold/app.js", "symbol": "loadShippedTemplates", "does": "Reads each listed template and checks its bytes against the record." },
+        { "file": "scripts/growth/launch-film-kit.js", "symbol": "templatesDir", "does": "Copies the starter kit into the folder the person names." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "installedByKind" },
+        { "file": "scripts/mc/update.js", "symbol": "refusedLink" }
+      ],
+      "guard": [
+        { "file": "scripts/scaffold/app.js", "symbol": "hashMatches", "how": "A template whose bytes differ from the recorded hash stops the whole copy." },
+        { "file": "scripts/scaffold/app.js", "symbol": "basePackageJson", "how": "The base profile's change is applied to the rendered text, after the check." },
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "scanTemplatesFolder", "how": "The installer stops on a link or a file the ship list does not name." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/scaffold/app.safety.test.js", "title": "a listed template whose bytes changed: the scaffold stops and writes nothing" },
+        { "file": "scripts/scaffold/app.base-profile.test.js", "title": "base profile: a changed shipped template is refused and nothing is written into the product" },
+        { "file": "scripts/mc/mc-setup-preexisting.test.js", "title": "P3b a planted file the ship list does not name, inside the templates folder, stops the install" }
+      ],
+      "residual": ""
+    },
+    {
+      "path": "_mc/templates/app-scaffold",
+      "registryKey": "appScaffoldTemplates",
+      "what": "The app templates the scaffold writes into a product.",
+      "fact": "Only templates the install record lists, with the recorded bytes, are written into a product.",
+      "readers": [
+        { "file": "scripts/scaffold/app.js", "symbol": "templatesDir", "does": "Finds the folder through the paths file and copies from it." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "installedByKind" }
+      ],
+      "guard": [
+        { "file": "scripts/scaffold/app.js", "symbol": "loadShippedTemplates", "how": "Refuses a folder outside the project that holds the record, and unlisted or changed files." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/scaffold/app.safety.test.js", "title": "a planted next.config.mjs the record does not list does not reach the project" }
+      ],
+      "residual": ""
+    },
+    {
+      "path": "_mc/templates/launch-film",
+      "registryKey": "launchFilmTemplates",
+      "what": "The starter kit of the launch-film command.",
+      "fact": "Only kit files the install record lists, with the recorded bytes, are copied.",
+      "readers": [
+        { "file": "scripts/growth/launch-film-kit.js", "symbol": "templatesDir", "does": "Copies the kit into the folder the person names." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "installedByKind" }
+      ],
+      "guard": [
+        { "file": "scripts/scaffold/app.js", "symbol": "loadShippedTemplates", "how": "The same record check the scaffold uses." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/growth/launch-film-kit.test.js", "title": "a planted file the install record does not list is not copied and the command stops" },
+        { "file": "scripts/growth/launch-film-kit.test.js", "title": "a template whose bytes changed stops the command" }
+      ],
+      "residual": ""
+    },
+    {
+      "path": ".mc",
+      "registryKey": "mcState",
+      "what": "Master Console's state folder: first-build state, sprint records, transactions, setup state and guard-off files.",
+      "fact": "The installer and the update write nothing through a link at this folder or below it.",
+      "readers": [
+        { "file": "scripts/hooks/framework-manifest-guard.js", "symbol": "SENTINEL_PATH", "does": "A guard-off file here turns the guard off for every commit." },
+        { "file": "scripts/hooks/framework-purity-guard.js", "symbol": "SENTINEL_PATH", "does": "A guard-off file here turns the guard off." },
+        { "file": "scripts/first-build/start.js", "symbol": "FRESH_OUTPUT_FILES", "does": "Admits only files measured by name when checking that a folder is fresh." },
+        { "file": "scripts/hooks/version-bump-guard.js", "symbol": ".mc/version-bump-guard-disable", "does": "A guard-off file here, or in the earlier-named state folder, turns the version guard off." },
+        { "file": "scripts/hooks/first-run.js", "symbol": ".mc/first-run.json", "does": "Reads the dismissal and the setup state at session start to decide what the model is told." },
+        { "file": "scripts/bootstrap/spinup-orchestrate.js", "symbol": ".mc/spinup-state.json", "does": "The guided setup continues from the state saved here." },
+        { "file": "scripts/bootstrap/phases/roadmap.js", "symbol": ".mc/roadmap-keep.json", "does": "The saved pointer and copy decide whether the roadmap step passes." }
+      ],
+      "writer": [
+        { "file": "scripts/first-build/start.js", "symbol": "putFile" },
+        { "file": "scripts/mc/transaction.js", "symbol": "beginTransaction" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "linkedParents", "how": "Lists every link in the folder or below it, and the run stops." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/mc-setup-preexisting.test.js", "title": "P3g a .mc that is a link to a folder outside the project stops the install, even when that folder is empty" },
+        { "file": "scripts/mc/update-links.test.js", "title": "the update journal is not written through a .mc link out of the project" }
+      ],
+      "residual": "The three guard-off files are honoured whoever wrote them. Use of the manifest guard's and the purity guard's file is logged to the event log; use of the version guard's is only written to stderr."
+    },
+    {
+      "path": ".mc/first-build.json",
+      "registryKey": null,
+      "what": "The first-build marker.",
+      "fact": "A marker present before the install stops the install, so only a first build started afterwards writes it.",
+      "readers": [
+        { "file": "scripts/first-build/start.js", "symbol": "markerPresent", "does": "Does nothing when anything is at this path." },
+        { "file": "scripts/hooks/first-build-guard.js", "symbol": "MARKER_REL", "does": "Acts only while the marker is present and active." },
+        { "file": "scripts/first-build/check.js", "symbol": "firstBuildStarted", "does": "Builds, starts and reads only inside a first build." }
+      ],
+      "writer": [
+        { "file": "scripts/first-build/start.js", "symbol": "MARKER" },
+        { "file": "scripts/hooks/first-build-guard.js", "symbol": "recordMarker" },
+        { "file": "scripts/first-build/design.js", "symbol": "updateMarker" },
+        { "file": "scripts/first-build/check.js", "symbol": "updateMarker" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "FIRST_BUILD_STATE", "how": "Anything there, or a link on the way, stops the install." },
+        { "file": "scripts/first-build/check.js", "symbol": "assertInside", "how": "The marker counts only as a plain file reached through no link." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/mc-setup-preexisting.test.js", "title": "P3d a planted first-build marker .mc/first-build.json stops the install" }
+      ],
+      "residual": "After the install, any process in the project can write the marker."
+    },
+    {
+      "path": ".mc/first-build",
+      "registryKey": null,
+      "what": "The first build's record folder: check record, code-read packet and reply, claim files, prompt file.",
+      "fact": "Anything here before the install stops the install, so no record that came with the folder is counted.",
+      "readers": [
+        { "file": "scripts/hooks/first-build-guard.js", "symbol": "RECORD_REL", "does": "Stays silent once the check record is present." },
+        { "file": "scripts/first-build/check.js", "symbol": "runCheck", "does": "Writes and reads its check record and code-read reply." }
+      ],
+      "writer": [
+        { "file": "scripts/first-build/check.js", "symbol": "runCodeRead" },
+        { "file": "scripts/hooks/first-build-guard.js", "symbol": "claimFiring" },
+        { "file": "scripts/first-build/design.js", "symbol": "runDesign" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "FIRST_BUILD_STATE", "how": "Anything there before the install stops it." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/mc-setup-preexisting.test.js", "title": "P3e a planted once-only claim file under .mc/first-build/ stops the install" },
+        { "file": "scripts/mc/mc-setup-preexisting.test.js", "title": "P3f a planted check record .mc/first-build/render-check.json stops the install" }
+      ],
+      "residual": "After the install, any process in the project can write a record that silences the guards. Both guards are also silent when .claude/manifest.json sets mc.firstBuild to false, and the installer keeps a manifest that came with the folder, so that switch can arrive with it."
+    },
+    {
+      "path": ".mc-backup",
+      "registryKey": "mcBackup",
+      "what": "Copies of the person's own files that an install or a compile changes.",
+      "fact": "No backup is written through a link out of the project.",
+      "readers": [
+        { "file": "scripts/mc-setup.js", "symbol": "BACKUP_MANIFEST.json", "does": "Looks for an earlier backup to tell which one is the copy from before the install." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "backupExisting" },
+        { "file": "scripts/mc/settings/compile.js", "symbol": ".mc-backup" }
+      ],
+      "guard": [
+        { "file": "scripts/mc-setup.js", "symbol": "refusedLink", "how": "A link on the way means no backup and no install." },
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "OWN_WRITE_FOLDERS", "how": "A link at or below the folder stops the run." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/mc-setup-links.test.js", "title": "a backup folder that is a link out of the project: nothing is written outside, nothing is installed" },
+        { "file": "scripts/mc/mc-setup-backup.test.js", "title": "the first backup is marked pre-install, a later re-run's is not" }
+      ],
+      "residual": "Restoring from a backup is done by the person or by written uninstall steps; no code checks the copies then."
+    },
+    {
+      "path": ".mc/transactions",
+      "registryKey": null,
+      "what": "The update's journal: file copies and the record a rollback restores from.",
+      "fact": "A rollback restores only a transaction recorded for this product folder; it compares the snapshot's hash with the header only when the header records one.",
+      "readers": [
+        { "file": "scripts/mc/transaction.js", "symbol": "rollbackTransaction", "does": "Restores and removes files from the recorded snapshot and deltas." }
+      ],
+      "writer": [
+        { "file": "scripts/mc/transaction.js", "symbol": "beginTransaction" },
+        { "file": "scripts/mc/transaction.js", "symbol": "recordDelta" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/transaction.js", "symbol": "wrongProduct", "how": "Refuses a journal recorded for another folder." },
+        { "file": "scripts/mc/transaction.js", "symbol": "outsideRoot", "how": "Refuses to restore or remove through a link out of the project." },
+        { "file": "scripts/mc/transaction.js", "symbol": "snapshotSha256", "how": "Refuses a snapshot whose hash differs from the one the header records; a header with none is not compared." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/rollback-target-guard.test.js", "title": "a rollback run in a copy of the product refuses and changes nothing in either folder" },
+        { "file": "scripts/mc/update-links.test.js", "title": "a rollback does not restore through a folder link out of the project" }
+      ],
+      "residual": "The header and the snapshot sit in the same folder, so the rollback does not tell a journal someone else wrote whole for this folder from one the update wrote, and it does not require the header's hash."
+    },
+    {
+      "path": ".claude/runtime/model-signin.json",
+      "registryKey": "modelSigninCache",
+      "what": "The sign-in record: which AI tools are signed in.",
+      "fact": "Only a well-formed record that carries the writer's stamp and is at most seven days old changes which model is chosen.",
+      "readers": [
+        { "file": "scripts/dispatch/model-resolve.js", "symbol": "readSigninState", "does": "Picks the provider and model of a dispatch from it." },
+        { "file": "scripts/dispatch/signin.js", "symbol": "readSaved", "does": "Shows the saved result, or checks again when it is stale or broken." }
+      ],
+      "writer": [
+        { "file": "scripts/dispatch/signin.js", "symbol": "writeCache" }
+      ],
+      "guard": [
+        { "file": "scripts/dispatch/model-resolve.js", "symbol": "signinRecordProblem", "how": "Anything else reads as unknown and the pinned choice stays." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/dispatch/model-resolve.test.js", "title": "sign-in falsifiers: missing, truncated, forged (no writer stamp), foreign writer, bad schema, stale, future, non-boolean -> pin kept" }
+      ],
+      "residual": "The stamp is a plain name, so a process that writes the file can write a record that passes."
+    },
+    {
+      "path": ".claude/settings.json",
+      "registryKey": "settings",
+      "what": "The effective settings: hooks, permissions and environment.",
+      "fact": "The settings files are never written through a link out of the project, and entries of the person's own are kept when they are rebuilt.",
+      "readers": [
+        { "file": "scripts/hooks/lib/plain/catalog.js", "symbol": "enabledPlugins", "does": "Chooses which plugin skills enter the skill map." },
+        { "file": "scripts/hooks/lib/plain/guard.js", "symbol": "pluginBases", "does": "The same choice decides which plugin skill files the Skill-tool guard reads." },
+        { "file": "scripts/mc/settings/compile.js", "symbol": "findOwn", "does": "Finds entries of the person's own before rebuilding the file." }
+      ],
+      "writer": [
+        { "file": "scripts/mc/settings/compile.js", "symbol": "mergeHooks" },
+        { "file": "scripts/mc/scaffold-core.js", "symbol": "settings.json" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/settings/compile.js", "symbol": "linkRefusal", "how": "Refuses a write that would leave the project through a link." },
+        { "file": "scripts/hooks/settings-edit-guard.js", "symbol": "isGeneratedSettings", "how": "Warns when the generated file is edited by hand." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/settings-outward-link.test.js", "title": "the settings file itself as a link out of the project is not written" },
+        { "file": "scripts/mc/update-settings-own.test.js", "title": "own env key, allow and hook are kept in both files and named in the closing report" }
+      ],
+      "residual": "The AI tool itself reads this file; a hand edit is warned about, not refused."
+    },
+    {
+      "path": ".claude/settings.local.json",
+      "registryKey": "settingsLocal",
+      "what": "The person's own layer of the settings.",
+      "fact": "A file that cannot be read as a JSON object, or that is reached through a link, is left as it is.",
+      "readers": [
+        { "file": "scripts/mc/settings/compile.js", "symbol": "readJsonFile", "does": "Merges it into the effective settings." },
+        { "file": "scripts/hooks/lib/plain/catalog.js", "symbol": "settings.local.json", "does": "Reads enabled plugins from it." }
+      ],
+      "writer": [
+        { "file": "scripts/mc/settings/compile.js", "symbol": "localRewriteRefusal" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/settings/compile.js", "symbol": "localWriteRefusal", "how": "Refuses to rewrite it through a link." },
+        { "file": "scripts/mc/settings/compile.js", "symbol": "unreadableOutReason", "how": "Stops instead of replacing a file it cannot read." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/settings-outward-link.test.js", "title": "the settings compile does not replace a settings.local.json that is a link out of the project" },
+        { "file": "scripts/mc/update-settings-own.test.js", "title": "a settings.local.json that does not parse stops the update before anything is written" }
+      ],
+      "residual": ""
+    },
+    {
+      "path": "CLAUDE.md, AGENTS.md, AGENT-STRUCTURE.md, ANTIGRAVITY.md, CODEX.md",
+      "registryKey": null,
+      "what": "The entry documents an AI tool reads as instructions; Master Console keeps a marked block in each.",
+      "fact": "An entry document reached through a link out of the project is neither read nor written by the update.",
+      "readers": [
+        { "file": "scripts/mc/update-entry-docs.js", "symbol": "blockState", "does": "Reads the marked block to tell whether the person edited it." },
+        { "file": "scripts/first-build/start.js", "symbol": "MERGED_DOCS", "does": "Lets these five differ from the shipped bytes when checking that a folder is fresh." }
+      ],
+      "writer": [
+        { "file": "scripts/mc/update-entry-docs.js", "symbol": "applyEntryDocs" },
+        { "file": "scripts/mc-setup.js", "symbol": "CLAUDE.md" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/transaction.js", "symbol": "settingsLeadingOut", "how": "A linked entry file is not copied into the journal." },
+        { "file": "scripts/mc-setup.js", "symbol": "refusedLink", "how": "The installer writes nothing through a link out of the project." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/mc-setup-links.test.js", "title": "a CLAUDE.md that is a link out of the project: the file outside is not written" },
+        { "file": "scripts/mc/update-entry-docs.test.js", "title": "an entry file that is a link out of the project is left alone and named" }
+      ],
+      "residual": "The text outside and inside the block is read by the AI tool as it is; a first-build start does not compare these five by their bytes."
+    },
+    {
+      "path": ".claude/manifest.json",
+      "registryKey": "manifest",
+      "what": "The project manifest: the project-checks switch.",
+      "fact": "After any run of the installer, project checks are off until the person turns them on; an update sets them off too and moves no stamp, so one command turns them back on after every install and every update.",
+      "readers": [
+        { "file": "scripts/hooks/lib/project-checks.js", "symbol": "projectChecksAllowed", "does": "Answers whether a hook may run code the project defines." }
+      ],
+      "writer": [
+        { "file": "scripts/mc/scaffold-core.js", "symbol": "settleProjectChecks" },
+        { "file": "scripts/bootstrap/lib/project-checks-setting.js", "symbol": "setProjectChecks" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/lib/project-checks.js", "symbol": "projectChecksAllowed", "how": "Says yes only when the setting is exactly true and its stamp equals the id of a finished install record that is a plain file; no for a link, an absent setting or stamp, a stamp from another install, or unreadable or ambiguous text." },
+        { "file": "scripts/mc/scaffold-core.js", "symbol": "settleProjectChecks", "how": "The installer writes the switch off; an update sets it off too, removes the stamp, moves none, and prints the command that turns it back on." },
+        { "file": "scripts/bootstrap/lib/project-checks-setting.js", "symbol": "setProjectChecks", "how": "Turns the checks on only over a finished install record, writing its id as the stamp." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/hooks/project-checks.test.js", "title": "a .claude folder that is a link, or a manifest that is a link, never lets the project's code run" },
+        { "file": "scripts/hooks/project-checks.test.js", "title": "with no install record a repo-supplied projectChecks true is turned off, whatever the repo says, and the lint hook does not run" },
+        { "file": "scripts/hooks/project-checks.test.js", "title": "on with no stamp is off" },
+        { "file": "scripts/hooks/project-checks.test.js", "title": "on with a stamp that differs from the install record's id is off" },
+        { "file": "scripts/bootstrap/project-checks-setting.test.js", "title": "an install writes projectChecks false, over a folder's own record and stamped yes too" },
+        { "file": "scripts/bootstrap/project-checks-setting.test.js", "title": "an update sets projectChecks off whatever the stamp and the record before it say, moves no stamp and prints the command" },
+        { "file": "scripts/bootstrap/project-checks-setting.test.js", "title": "checks turned on by the command are off after an update, and the update says how to turn them back on" }
+      ],
+      "residual": "A folder that comes with its own install record and switch reads as on until the installer or an update runs over it; both reset the switch. Such a folder also brings its own hooks."
+    },
+    {
+      "path": ".claude/manifest.json",
+      "registryKey": "manifest",
+      "what": "The project manifest: every other field that hooks and dispatch read.",
+      "fact": "The manifest is project text that any process in the project can change, and its readers act on it as it stands.",
+      "readers": [
+        { "file": "scripts/hooks/foundation-guard.js", "symbol": "manifest.json", "does": "Takes the foundation file list on every edit." },
+        { "file": "scripts/hooks/ownership-guard.js", "symbol": "manifest.json", "does": "Takes ownership settings on every edit." },
+        { "file": "scripts/hooks/ui-lint.js", "symbol": "manifest", "does": "Takes interface settings after an edit." },
+        { "file": "scripts/dispatch/model-resolve.js", "symbol": "manifest", "does": "Takes provider choices when a dispatch is resolved." },
+        { "file": "scripts/hooks/first-build-guard.js", "symbol": "firstBuild", "does": "mc.firstBuild set to false silences both first-build guards." },
+        { "file": "scripts/hooks/first-run.js", "symbol": "installed", "does": "Takes mc.installed to tell whether the install is new." },
+        { "file": "scripts/hooks/lib/plain/where.js", "symbol": "readConfigStrict", "does": "Takes the mc.plain settings: routing on or off, excluded and confirm-first skills." },
+        { "file": "scripts/hooks/lib/providers.js", "symbol": "getProviderConfig", "does": "Takes each provider's command name, which is run with --version, and its default model." },
+        { "file": "scripts/hooks/edit-watcher.js", "symbol": "canonical_dir", "does": "Takes the canon folder and the spec and code patterns, which decide what it rewrites." },
+        { "file": "scripts/hooks/boss-boundary.js", "symbol": "source_dirs", "does": "Takes the folders whose reads it blocks." },
+        { "file": "scripts/hooks/team-guard.js", "symbol": "resolveProjectSlug", "does": "Takes the project slug that decides which team counts." },
+        { "file": "scripts/mc/repo-role.js", "symbol": "repoRole", "does": "Decides, for the purity guard, whether this is the framework's own repository." },
+        { "file": "scripts/hooks/gate-check.js", "symbol": "getDeps", "does": "Takes the features and their dependencies before a builder dispatch." },
+        { "file": "scripts/hooks/gauntlet-gate.js", "symbol": "getDeps", "does": "Takes the feature dependencies." },
+        { "file": "scripts/hooks/lib/project-config.js", "symbol": "eventContractPrefix", "does": "Gives the event-contract hook its prefix." },
+        { "file": "scripts/hooks/lib/project-config.js", "symbol": "operatorContract", "does": "Gives the closing-message check its settings." },
+        { "file": "scripts/hooks/session-stop.js", "symbol": "projectPaths", "does": "Takes the retrospective folder." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "manifest.json" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "No check tells a hand-made value from one Master Console wrote, and the installer keeps a manifest that came with the folder, so its values arrive with it."
+    },
+    {
+      "path": ".mc/sprint",
+      "registryKey": "sprintRecords",
+      "what": "The sprint entry's records of a design step or a check.",
+      "fact": "The sprint entry writes only here; these are records only, no hook reads them, and the install gate does not stop over them.",
+      "readers": [],
+      "writer": [
+        { "file": "scripts/first-build/check.js", "symbol": "RECORDS" },
+        { "file": "scripts/first-build/design.js", "symbol": "RECORDS" }
+      ],
+      "guard": [
+        { "file": "scripts/first-build/sprint.js", "symbol": "RECORDS", "how": "One constant names the folder both steps write to." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/first-build/sprint-entry.test.js", "title": ".mc/sprint is records only: no hook reads it, and the install gate does not stop over it" },
+        { "file": "scripts/first-build/sprint-entry.test.js", "title": "a link at .mc/sprint (or at .mc on the way) refuses the write; nothing is written outside the project" }
+      ],
+      "residual": ""
+    },
+    {
+      "path": ".claude/runtime/.team-gate-off",
+      "registryKey": null,
+      "what": "The team guard's own switch file.",
+      "fact": "A file at this path opens the team gate, whoever wrote it, and each bypass is written to the event log and to stderr.",
+      "readers": [
+        { "file": "scripts/hooks/team-guard.js", "symbol": "killSwitchMarker", "does": "Lets a spawn through that the gate would have blocked." }
+      ],
+      "writer": [],
+      "guard": [
+        { "file": "scripts/hooks/team-guard.js", "symbol": "attestTeamGateKillSwitch", "how": "Records the bypass; it does not refuse it." }
+      ],
+      "pinnedBy": [],
+      "residual": "Declared and left open. In normal use the person creates the file by hand when the gate is stuck; no code writes it, and nothing stops another process in the project, an agent included, from creating it."
+    },
+    {
+      "path": ".claude/runtime/mode.json",
+      "registryKey": "modeMarker",
+      "what": "The current mode.",
+      "fact": "A mode that turns the team gate off is not believed while a live team of several agents is present.",
+      "readers": [
+        { "file": "scripts/hooks/team-guard.js", "symbol": "mode.json", "does": "Allows or refuses spawns by the mode." },
+        { "file": "scripts/hooks/mode-lifecycle-guard.js", "symbol": "resolvePrevMode", "does": "Takes the mode being left." },
+        { "file": "scripts/hooks/lib/mode.js", "symbol": "readModeFile", "does": "Answers the mode for other hooks and dispatch." },
+        { "file": "scripts/hooks/session-start.js", "symbol": "mode.json", "does": "Puts a note into the new session's context: the mode's team is not up, or the mode is stale." }
+      ],
+      "writer": [
+        { "file": "scripts/mode-set.js", "symbol": "mode.json" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/team-guard.js", "symbol": "activeMultiAgentTeamPresent", "how": "Cross-checks a solo or oneshot claim against the live team." }
+      ],
+      "pinnedBy": [],
+      "residual": "With no live team the file's word is taken. This row names no test."
+    },
+    {
+      "path": ".claude/runtime",
+      "registryKey": "runtime",
+      "what": "The runtime folder; on tool calls, the authorization file that lets blocked calls through.",
+      "fact": "An authorization never lets through a call inside the gate's safety floor.",
+      "readers": [
+        { "file": "scripts/hooks/authorization-gate.js", "symbol": "readAuth", "does": "Allows a tool call that a live authorization covers." },
+        { "file": "scripts/mc/settings/compile.js", "symbol": "liveSpeedRecord", "does": "At an install or update: while the authorization file is live, or its expiry cannot be read, earlier framework allow rules are not carried into settings.local.json." }
+      ],
+      "writer": [
+        { "file": "scripts/turbo/apply.js", "symbol": "AUTH_PATH" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/authorization-gate.js", "symbol": "isInSafetyFloor", "how": "Calls in the floor are not let through." },
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "OWN_WRITE_FOLDERS", "how": "A link in the folder stops the installer and the update." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/own-write-folders.test.js", "title": "the folders Master Console keeps its state in are looked at themselves" }
+      ],
+      "residual": "The authorization file is not signed: a process that can write it can grant itself what it covers, outside the floor."
+    },
+    {
+      "path": ".claude/agents/store.json",
+      "registryKey": "store",
+      "what": "The build store: feature states, gate checks and file ownership.",
+      "fact": "A change to the store must follow the legal state steps.",
+      "readers": [
+        { "file": "scripts/hooks/store-validator.js", "symbol": "readStore", "does": "Checks an edit of the store." },
+        { "file": "scripts/hooks/merge-guard.js", "symbol": "readStore", "does": "Allows or blocks merges by it." },
+        { "file": "scripts/hooks/cycle-enforcer.js", "symbol": "store.json", "does": "Allows or blocks agent dispatches by it." },
+        { "file": "scripts/hooks/foundation-guard.js", "symbol": "store.json", "does": "Reads it when checking an edit." },
+        { "file": "scripts/hooks/ownership-guard.js", "symbol": "store.json", "does": "Reads file ownership from it." },
+        { "file": "scripts/hooks/path-guard.js", "symbol": "store", "does": "Names it only: matches written text against old paths; does not read the file." },
+        { "file": "scripts/hooks/gate-check.js", "symbol": "loadStore", "does": "Allows or blocks a builder dispatch by the features' states; allows it when the store is missing." }
+      ],
+      "writer": [
+        { "file": "scripts/mc/scaffold-core.js", "symbol": "writeAgentStore" },
+        { "file": "scripts/mc-setup.js", "symbol": "writeAgentStore" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/store-validator.js", "symbol": "validateFeatureStatus", "how": "Blocks an illegal feature state step." }
+      ],
+      "pinnedBy": [],
+      "residual": "The installer writes a starting store only when none is there and does not byte-check it, so one that came with the folder is kept and the hooks act on it. The build agents change it afterwards. A write outside the edit tools is not checked. This row names no test."
+    },
+    {
+      "path": ".claude/agents/president/_system/oneshot/store.json",
+      "registryKey": "oneshotStore",
+      "what": "The unattended build's store: running state and features.",
+      "fact": "The unattended gates act on the store only as data about the run.",
+      "readers": [
+        { "file": "scripts/hooks/gauntlet-gate.js", "symbol": "oneshotStore", "does": "Allows or blocks a dispatch by the run's state." },
+        { "file": "scripts/hooks/lib/oneshot-store.js", "symbol": "readOneshotStore", "does": "Reads it for other hooks and dispatch." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Written by the unattended build agent; nothing tells a planted store from a real one."
+    },
+    {
+      "path": ".claude/runtime/logs",
+      "registryKey": "logs",
+      "what": "Run logs; on tool calls, the store validator's copy of the earlier store.",
+      "fact": "The store validator compares a changed store with the copy it kept here.",
+      "readers": [
+        { "file": "scripts/hooks/store-validator.js", "symbol": "readCache", "does": "Reads the earlier store state." },
+        { "file": "scripts/hooks/path-guard.js", "symbol": "logs", "does": "Names it only: matches written text against old paths." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/store-validator.js", "symbol": "writeCache" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A removed or changed copy changes what the validator compares against."
+    },
+    {
+      "path": ".claude/.agent-result-hashes.json",
+      "registryKey": "agentResultHashes",
+      "what": "Hashes of agent results.",
+      "fact": "The tracker appends to this file and trims it; no gate reads it at this path.",
+      "readers": [
+        { "file": "scripts/hooks/session-tracker.js", "symbol": "agentResultHashes", "does": "Reads it to append a result and trim." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/session-tracker.js", "symbol": "agentResultHashes" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "The store validator's check reads a file of the same name under the runtime folder, not this one, so it only warns that the file is missing."
+    },
+    {
+      "path": ".claude/.store-lock",
+      "registryKey": "storeLock",
+      "what": "A lock file for store writes.",
+      "fact": "The lock is advisory: a held lock only logs a warning.",
+      "readers": [
+        { "file": "scripts/hooks/lib/logger.js", "symbol": "acquireStoreLock", "does": "Checks the lock's age." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/logger.js", "symbol": "acquireStoreLock" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": ".claude/.last-checkpoint",
+      "registryKey": "lastCheckpoint",
+      "what": "The time of the last periodic checkpoint.",
+      "fact": "The value only decides whether a periodic checkpoint is written.",
+      "readers": [
+        { "file": "scripts/hooks/session-tracker.js", "symbol": "lastCheckpoint", "does": "Reads the time after a tool call." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/session-tracker.js", "symbol": "lastCheckpoint" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A time in the future stops checkpoints."
+    },
+    {
+      "path": ".claude/plans",
+      "registryKey": "planArchive",
+      "what": "An archive of plan edits.",
+      "fact": "The hook only writes here; nothing reads the archive back.",
+      "readers": [],
+      "writer": [
+        { "file": "scripts/hooks/session-tracker.js", "symbol": "planArchive" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": ".claude/runtime/plain",
+      "registryKey": "plainState",
+      "what": "What the person's last message asked for, and the cached skill index.",
+      "fact": "A Skill call the guard finds able to delete, deploy or spend (from the skill file's name, description and flags, or the confirm-first list) is allowed only on a fresh record of the person's own message.",
+      "readers": [
+        { "file": "scripts/hooks/lib/plain/guard.js", "symbol": "asked", "does": "Allows or refuses a skill call by the record." },
+        { "file": "scripts/hooks/lib/plain/catalog.js", "symbol": "plain", "does": "Reads the cached skill index." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/plain-prompt.js", "symbol": "asked" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/memory-guard.js", "symbol": "pathInFolder", "how": "Refuses an edit or write of a file in the record folder." },
+        { "file": "scripts/hooks/merge-guard.js", "symbol": "recordWrite", "how": "Blocks a shell command that bashWritesFolder reads as writing into the folder." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/hooks/lib/plain/asked.test.js", "title": "read: a record with a bad shape is null" },
+        { "file": "scripts/hooks/lib/plain/asked.test.js", "title": "the record-folder checks fail closed for their own folder when the shared checker throws" }
+      ],
+      "residual": "A command or skill file that deletes or deploys without saying so in those places runs with no record at all. A write the command reader does not recognise can still place a record."
+    },
+    {
+      "path": ".claude/project/model-presets.log.jsonl",
+      "registryKey": "modelPresetLog",
+      "what": "The log of applied model presets.",
+      "fact": "The log is project text; it decides which model pins count as applied by a preset.",
+      "readers": [
+        { "file": "scripts/dispatch/model-resolve.js", "symbol": "modelPresetLog", "does": "Takes applied presets into account when a dispatch is resolved, on agent spawns." },
+        { "file": "scripts/dispatch/presets.js", "symbol": "logPath", "does": "Replays it to decide what an apply or an undo may change." }
+      ],
+      "writer": [
+        { "file": "scripts/dispatch/presets.js", "symbol": "logPath" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Planted rows change which pins an apply or undo keeps."
+    },
+    {
+      "path": ".claude/agents/_org/role-registry.json",
+      "registryKey": "orgRoleRegistry",
+      "what": "The role registry: roles and their model pins.",
+      "fact": "Agent spawns and dispatches take each role's model from this file as it stands.",
+      "readers": [
+        { "file": "scripts/hooks/agent-spawn-model-guard.js", "symbol": "orgRoleRegistry", "does": "Checks the model of a spawn." },
+        { "file": "scripts/dispatch/registry-roles.js", "symbol": "orgRoleRegistry", "does": "Lists the roles." },
+        { "file": "scripts/dispatch/model-resolve.js", "symbol": "orgRoleRegistry", "does": "Resolves a role's provider and model." }
+      ],
+      "writer": [
+        { "file": "scripts/dispatch/save.js", "symbol": "orgRoleRegistry" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A shipped file the project can edit; the installer and the update check its bytes, a tool call does not."
+    },
+    {
+      "path": ".claude/agents",
+      "registryKey": "agents",
+      "what": "The folder of agent role files and stores.",
+      "fact": "Hooks take role files and store paths from this folder.",
+      "readers": [
+        { "file": "scripts/hooks/foundation-guard.js", "symbol": "agentsDir", "does": "Finds the store." },
+        { "file": "scripts/hooks/ownership-guard.js", "symbol": "agentsDir", "does": "Finds the store." },
+        { "file": "scripts/hooks/agent-spawn-model-guard.js", "symbol": "agentsDir", "does": "Finds role files." },
+        { "file": "scripts/hooks/boss-boundary.js", "symbol": "agentsDir", "does": "Finds the store." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "installedByKind" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "preexistingRefusals", "how": "A file at a shipped path that is not this version's copy stops the install, the .md role files here included. A file the ship list does not name is not checked." }
+      ],
+      "pinnedBy": [],
+      "residual": "After the install the files are the project's to change."
+    },
+    {
+      "path": ".claude/agents/president/_system",
+      "registryKey": "agentSystem",
+      "what": "The shared agent system folder.",
+      "fact": "The logger only uses this folder to decide where to write copies of events.",
+      "readers": [
+        { "file": "scripts/hooks/lib/logger.js", "symbol": "agentSystem", "does": "Checks that the folder exists; writes agent event files into it." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/logger.js", "symbol": "WORKSPACE_EVENTS" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": "scripts/hooks",
+      "registryKey": "hooks",
+      "what": "The hooks folder itself.",
+      "fact": "A hook builds the path of the model catalog from the hooks path in .claude/paths.json (this folder as generated) and loads that file as code.",
+      "readers": [
+        { "file": "scripts/hooks/agent-spawn-model-guard.js", "symbol": "catalogFile", "does": "Loads the model catalog." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "installedByKind" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "preexistingRefusals", "how": "The installer runs nothing where a file at a shipped path differs; it does not look at what .claude/paths.json says." }
+      ],
+      "pinnedBy": [],
+      "residual": "After the install the code is the project's to change. A changed hooks path in .claude/paths.json, which may point outside the project, makes the hook load a catalog from there."
+    },
+    {
+      "path": ".claude/agents/_system/guides/agent-dispatch-guide.md",
+      "registryKey": "agentDispatchGuide",
+      "what": "The dispatch guide.",
+      "fact": "The guard only names the guide in its message.",
+      "readers": [
+        { "file": "scripts/hooks/dispatch-route-guard.js", "symbol": "agentDispatchGuide", "does": "Names it only: points the model to the guide when it blocks a command." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": ".claude/agents/_org/mode-lifecycle-hooks.json",
+      "registryKey": "modeLifecycleHooks",
+      "what": "The list of actions run on a mode change.",
+      "fact": "The mode guard takes the actions of a mode change from this file.",
+      "readers": [
+        { "file": "scripts/hooks/lib/lifecycle-events.js", "symbol": "modeLifecycleHooks", "does": "Loads the list when a mode skill is called." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Shipped with the product; a tool call does not check its bytes."
+    },
+    {
+      "path": ".claude/agents/president/_system/policy",
+      "registryKey": "policy",
+      "what": "Policy files; on tool calls, the ledger-presence and version-bump policies.",
+      "fact": "Removing the ledger-presence policy turns that guard off, by design.",
+      "readers": [
+        { "file": "scripts/hooks/ledger-presence-guard.js", "symbol": "policyFile", "does": "Takes what to warn on." },
+        { "file": "scripts/hooks/version-bump-guard.js", "symbol": "version-bump-guard.json", "does": "Takes whether the version guard warns or blocks; with no file it warns." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A process in the project can edit or remove the policy."
+    },
+    {
+      "path": ".claude/agents/president/_system/policy/sprint-routing.json",
+      "registryKey": "sprintRouting",
+      "what": "The sprint routing policy.",
+      "fact": "This policy sets whether an edit of a sprint file is warned about or blocked.",
+      "readers": [
+        { "file": "scripts/hooks/sprint-routing-guard.js", "symbol": "sprintRouting", "does": "Takes the mode of the guard." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A process in the project can edit the policy."
+    },
+    {
+      "path": ".claude/project/events",
+      "registryKey": "events",
+      "what": "The event log folder.",
+      "fact": "Hooks append records here on every call.",
+      "readers": [
+        { "file": "scripts/hooks/path-guard.js", "symbol": "events", "does": "Names it only: matches written text against old paths." },
+        { "file": "scripts/hooks/memory-guard.js", "symbol": "events", "does": "Names it only: checks writes aimed at the folder." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/logger.js", "symbol": "EVENTS_DIR" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/memory-guard.js", "symbol": "PATHS.events", "how": "Refuses destructive writes to the logs." }
+      ],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": ".claude/project/events/events.jsonl",
+      "registryKey": "eventsFile",
+      "what": "The event log.",
+      "fact": "A row in the log is a record, not proof of who wrote it.",
+      "readers": [
+        { "file": "scripts/hooks/ledger-presence-guard.js", "symbol": "scanForLedgerWrite", "does": "Looks for a ledger write after a command." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/logger.js", "symbol": "LOG_FILE" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/memory-guard.js", "symbol": "events.jsonl", "how": "Refuses destructive writes to the log." }
+      ],
+      "pinnedBy": [],
+      "residual": "Any process can append a row. This row names no test."
+    },
+    {
+      "path": ".claude/project/events/tools.jsonl",
+      "registryKey": "toolsFile",
+      "what": "An old tool log.",
+      "fact": "Its content is not read; it is only rotated as a log.",
+      "readers": [
+        { "file": "scripts/hooks/lib/rotate.js", "symbol": "toolsFile", "does": "Names it only: registers it as a log to rotate." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": ".claude/project/events/requirements.jsonl",
+      "registryKey": "requirementsFile",
+      "what": "A copy of spec events.",
+      "fact": "Hooks write and rotate it; no hook decides from it.",
+      "readers": [
+        { "file": "scripts/hooks/lib/rotate.js", "symbol": "requirementsFile", "does": "Names it only: registers it as a log to rotate." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/logger.js", "symbol": "requirements.jsonl" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": ".claude/project/events/requirements-staged.jsonl",
+      "registryKey": "requirementsStagedFile",
+      "what": "Requirement changes waiting for review.",
+      "fact": "Rows are proposals; nothing applies one without a person's command.",
+      "readers": [
+        { "file": "scripts/requirements/config.js", "symbol": "requirementsStagedFile", "does": "Gives the path to the edit watcher." },
+        { "file": "scripts/hooks/lib/rotate.js", "symbol": "requirementsStagedFile", "does": "Names it only: registers it as a log to rotate." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/logger.js", "symbol": "requirements-staged.jsonl" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": ".claude/agents/president/_system/beta/events.jsonl",
+      "registryKey": "betaEvents",
+      "what": "The second-opinion agent's decision log.",
+      "fact": "On tool calls the log is only registered for rotation.",
+      "readers": [
+        { "file": "scripts/hooks/lib/rotate.js", "symbol": "betaEvents", "does": "Names it only: registers it and its sibling logs for rotation." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/logger.js", "symbol": "beta" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A consult command reads it as precedent; the person runs that."
+    },
+    {
+      "path": ".claude/runtime/dispatch-completions.jsonl",
+      "registryKey": "dispatchCompletionsFile",
+      "what": "Completion records of dispatched agents.",
+      "fact": "A signed record is checked by its signature before a gate that asks for one counts it.",
+      "readers": [
+        { "file": "scripts/hooks/lib/rotate.js", "symbol": "dispatchCompletionsFile", "does": "Names it only: registers it as a log to rotate." },
+        { "file": "scripts/dispatch/gauntlet-verify.js", "symbol": "requireSignature", "does": "A command the person or a sprint runs; reads records as proof a review ran." }
+      ],
+      "writer": [
+        { "file": "scripts/dispatch-agent.js", "symbol": "dispatch-completions" }
+      ],
+      "guard": [],
+      "pinnedBy": [
+        { "file": "scripts/dispatch/gauntlet-verify-signing.test.js", "title": "requireSignature:true — a record with a BOGUS signature is rejected (fail-closed)" }
+      ],
+      "residual": "Unsigned records still count where no signature is asked for."
+    },
+    {
+      "path": ".claude/runtime/dispatch-locks",
+      "registryKey": "dispatchLocks",
+      "what": "Lock files that cap parallel dispatches; the first build dispatches through them.",
+      "fact": "The locks only limit how many dispatches run at once.",
+      "readers": [
+        { "file": "scripts/hooks/lib/concurrency-lock.js", "symbol": "activeCount", "does": "Counts live locks before a dispatch starts." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/concurrency-lock.js", "symbol": "tryAcquireOnce" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/lib/concurrency-lock.js", "symbol": "pruneStale", "how": "Old locks are removed." }
+      ],
+      "pinnedBy": [],
+      "residual": "Planted locks delay dispatches until they age out."
+    },
+    {
+      "path": ".claude/runtime/.provider-tmp",
+      "registryKey": "providerTmp",
+      "what": "Prompt files on their way to a provider's tool; the first build's design step and code read use it.",
+      "fact": "A dispatch writes its own prompt file here and reads that file back.",
+      "readers": [
+        { "file": "scripts/hooks/lib/providers.js", "symbol": ".provider-tmp", "does": "Sends the file's text to the provider tool." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/providers.js", "symbol": ".provider-tmp" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Another process could change the file between the write and the read."
+    },
+    {
+      "path": "runtime/skill-runs",
+      "registryKey": "skillRunsDir",
+      "what": "Output files of dispatched runs; the first build's calls can use it.",
+      "fact": "A run's result is read back from the file that run was given.",
+      "readers": [
+        { "file": "scripts/dispatch/safe-spawn.js", "symbol": "outFile", "does": "Returns the file's text as the result." }
+      ],
+      "writer": [
+        { "file": "scripts/dispatch/safe-spawn.js", "symbol": "outFile" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Another process could change the file before it is read."
+    },
+    {
+      "path": ".claude/kernel",
+      "registryKey": "kernel",
+      "what": "The role binding files that decide how a dispatch is bound.",
+      "fact": "The role binding is read from the folder next to the running script before any folder of the target.",
+      "readers": [
+        { "file": "scripts/dispatch/role-resolver.js", "symbol": "loadRoleBinding", "does": "Decides the dispatch binding." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "installedByKind" }
+      ],
+      "guard": [
+        { "file": "scripts/dispatch/role-resolver.js", "symbol": "defaultKernelDir", "how": "Anchors to the script's own root first." }
+      ],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": ".claude/project/memory",
+      "registryKey": "memory",
+      "what": "The memory folder.",
+      "fact": "Destructive writes to memory files are refused at the edit and command tools.",
+      "readers": [
+        { "file": "scripts/hooks/learning-validator.js", "symbol": "memory", "does": "Reads a memory file that was just written and checks its form." },
+        { "file": "scripts/hooks/path-guard.js", "symbol": "memory", "does": "Names it only: matches written text against old paths." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/logger.js", "symbol": "MEMORY_DIR" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/memory-guard.js", "symbol": "memory", "how": "Refuses destructive writes." }
+      ],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": ".claude/project/memory/learnings.jsonl",
+      "registryKey": "learningsFile",
+      "what": "Stored lessons.",
+      "fact": "Lessons are data; no hook on a tool call obeys their text.",
+      "readers": [
+        { "file": "scripts/hooks/learning-validator.js", "symbol": "learnings.jsonl", "does": "Checks the form after a write." }
+      ],
+      "writer": [],
+      "guard": [
+        { "file": "scripts/hooks/memory-guard.js", "symbol": "learnings.jsonl", "how": "Refuses destructive writes." }
+      ],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": ".claude/project/memory/systems.jsonl",
+      "registryKey": "systemsFile",
+      "what": "The list of the project's systems.",
+      "fact": "The hooks use it only to suggest and check entries.",
+      "readers": [
+        { "file": "scripts/hooks/systems-sync.js", "symbol": "SYSTEMS_FILE", "does": "Reads entries after an edit." },
+        { "file": "scripts/hooks/learning-validator.js", "symbol": "systems.jsonl", "does": "Checks the form after a write." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "systemsFile" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/memory-guard.js", "symbol": "systems.jsonl", "how": "Refuses destructive writes." }
+      ],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": ".claude/project/maps",
+      "registryKey": "maps",
+      "what": "Generated maps.",
+      "fact": "On tool calls, maps are only marked stale.",
+      "readers": [
+        { "file": "scripts/hooks/systems-sync.js", "symbol": "STALE_FILE", "does": "Reads the stale list and adds to it." },
+        { "file": "scripts/hooks/path-guard.js", "symbol": "maps", "does": "Names it only: matches written text against old paths." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/systems-sync.js", "symbol": "markMapsStale" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": ".claude/project/builds",
+      "registryKey": "buildsDir",
+      "what": "Records of build transactions.",
+      "fact": "The boundary hook reads only the record it began, to finish it.",
+      "readers": [
+        { "file": "scripts/hooks/build-transaction-boundary.js", "symbol": "txPath", "does": "Reads the record after the call." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/build-transaction-boundary.js", "symbol": "writeJson" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": ".claude/project/decisions",
+      "registryKey": "decisions",
+      "what": "Decision records, including dependency admissions.",
+      "fact": "A new dependency needs an admission record before the edit that adds it is allowed.",
+      "readers": [
+        { "file": "scripts/deps/admission.js", "symbol": "readRecords", "does": "Looks for an admission when a package file is edited." }
+      ],
+      "writer": [
+        { "file": "scripts/deps/admission.js", "symbol": "append" }
+      ],
+      "guard": [
+        { "file": "scripts/deps/admission.js", "symbol": "validateAdmission", "how": "A record must have the required fields." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/hooks/dependency-admission-guard.test.js", "title": "a partial Edit that ADDS a dependency without an admission record in the HOME repo is blocked (exit 2) and names it" }
+      ],
+      "residual": "A process in the project can write a record that admits a dependency."
+    },
+    {
+      "path": "_requirements",
+      "registryKey": "requirementsRoot",
+      "what": "The product's requirement documents.",
+      "fact": "These are the person's documents; they reach a prompt as text and give no permission.",
+      "readers": [
+        { "file": "scripts/requirements/config.js", "symbol": "requirementsRoot", "does": "Gives the edit watcher the folder of specs." },
+        { "file": "scripts/bootstrap/phases/roadmap.js", "symbol": "00-canonical", "does": "Guided setup grounds the roadmap in the canon documents." },
+        { "file": "scripts/first-build/start.js", "symbol": "_requirements", "does": "Looks at the folder's names when deciding whether the project is fresh." }
+      ],
+      "writer": [
+        { "file": "scripts/first-build/start.js", "symbol": "FIRST_VERSION_DEST" }
+      ],
+      "guard": [
+        { "file": "scripts/first-build/start.js", "symbol": "outputTree", "how": "Only files admitted by name pass in a folder that claims to be an install's output." }
+      ],
+      "pinnedBy": [],
+      "residual": "Text in the documents reaches the models as written."
+    },
+    {
+      "path": "_requirements/04-features",
+      "registryKey": "specsRoot",
+      "what": "Feature specs.",
+      "fact": "The edit watcher writes on the strength of specs, and only inside the project: after an edit it can add a STALE line at the top of dependent files the spec graph names, rewrite the spec graph file and mark requirements stale, each only at a path that resolves inside the project with no link on the way.",
+      "readers": [
+        { "file": "scripts/requirements/config.js", "symbol": "specsRoot", "does": "Gives the edit watcher the folder." },
+        { "file": "scripts/hooks/edit-watcher.js", "symbol": "SPEC_FILE_NAMES", "does": "Reads a feature's spec files after an edit." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/edit-watcher.js", "symbol": "addStaleMarker" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/edit-watcher.js", "symbol": "insideRel", "how": "Skips, and names on the error stream, a dependent path or a graph place outside the project or through a link, by the shared inside check." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/hooks/edit-watcher.test.js", "title": "a consumer above the project is not written" },
+        { "file": "scripts/hooks/edit-watcher.test.js", "title": "a consumer through a linked folder that leads outside is not written" },
+        { "file": "scripts/hooks/edit-watcher.test.js", "title": "control: an inside consumer is still marked, and a new file type is still registered" }
+      ],
+      "residual": "Inside the project, the spec graph is project text: it chooses which files get the STALE line."
+    },
+    {
+      "path": ".mc/spinup-state.json",
+      "registryKey": null,
+      "what": "The guided setup's saved state: which steps are done and what each step saved.",
+      "fact": "A saved state chooses nothing that is run or written: the setup's root comes only from its arguments, and a saved root that differs is ignored and named; a saved product name does not create a folder; a saved brief is read only when it is a .md file inside the root; a saved new-project answer adds no app to a folder that already holds a project without a package.json.",
+      "readers": [
+        { "file": "scripts/bootstrap/spinup-orchestrate.js", "symbol": "seedCarry", "does": "Takes six named fields of each step's saved data as the run's starting answers." },
+        { "file": "scripts/hooks/first-run.js", "symbol": "lastAttempt", "does": "Reads the last step tried, limited to the known step names, for what the model is told at session start." }
+      ],
+      "writer": [
+        { "file": "scripts/bootstrap/spinup-orchestrate.js", "symbol": "saveState" }
+      ],
+      "guard": [
+        { "file": "scripts/bootstrap/spinup-orchestrate.js", "symbol": "dropUntrusted", "how": "Removes the saved root, and a saved name, brief or new-project answer that would choose what is run or written, naming each in one line." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/bootstrap/project-checks-setting.test.js", "title": "a saved state naming another folder does not choose what is run or written" },
+        { "file": "scripts/bootstrap/project-checks-setting.test.js", "title": "a saved product name does not make setup create a new project" },
+        { "file": "scripts/bootstrap/project-checks-setting.test.js", "title": "a saved brief outside the project, or one that is not a .md file, is not read" }
+      ],
+      "residual": "A state file that came with the folder can make a resumed run skip any step it lists as done, the install check included, and a saved finish time makes a run that names no step stop as finished. In a Node project of the person's own, a saved new-project answer still lets the last step hand on instructions to install and start the app. The saved platform and stack answers reach a brief an AI reads later. The saved brief's name is tested for `.md` before its links are resolved, so a link named `.md` to another file inside the project is read as the brief by the setup."
+    },
+    {
+      "path": ".mc/mirror-record.json",
+      "registryKey": null,
+      "what": "The mirror record: which files under _mc/ an install or update wrote, each with the hash of the bytes it wrote.",
+      "fact": "A file under _mc/ is replaced by a newer shipped copy, or removed when it is no longer shipped, only when the record lists it and the file still holds the bytes it was recorded with; a file the record does not list is kept as it is and the new copy is written beside it. Only paths under _mc/ are taken from the record, and the record is written to a temporary file and then renamed.",
+      "readers": [
+        { "file": "scripts/mc/views/populate-source.js", "symbol": "readMirrorRecord", "does": "Takes the recorded path and hash pairs under _mc/ as the evidence for which mirror files may be replaced or removed." },
+        { "file": "scripts/mc/views/populate-source.js", "symbol": "pruneVerdict", "does": "Compares the bytes of a mirror file with its recorded hash before it is replaced or removed." }
+      ],
+      "writer": [
+        { "file": "scripts/mc/views/populate-source.js", "symbol": "writeMirrorRecord" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/views/populate-source.js", "symbol": "pruneVerdict", "how": "Keeps a file whose current bytes do not match the recorded hash, and a file the record does not list." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/mc/views/populate-source-heals.test.js", "title": "a file recorded with a different hash is kept even when it equals a shipped version" },
+        { "file": "scripts/mc/views/populate-source-heals.test.js", "title": "a proven file whose write fails is recorded as it is, and the next run replaces it" },
+        { "file": "scripts/mc/views/populate-source-heals.test.js", "title": "a file edited after a failed write is kept on the next run, with the new version beside it" },
+        { "file": "scripts/mc/views/populate-source-heals.test.js", "title": "a file that changed while its write was failing is not recorded" },
+        { "file": "scripts/mc/views/populate-source-heals.test.js", "title": "an adopted file whose write fails is recorded as it is" }
+      ],
+      "residual": "The record is not bound to the install's id: a record that came with the folder can make the mirror step replace a file under _mc/ with Master Console's own shipped copy, or remove a file under _mc/ that the release no longer ships when the record names it with its exact contents."
+    },
+    {
+      "path": "requirements/00-canonical/SPEC_GRAPH.json (or the same file in the manifest's canonical_dir)",
+      "registryKey": null,
+      "what": "The spec graph the edit watcher follows: which files depend on which.",
+      "fact": "The edit watcher reads the graph, and rewrites it, only when its folder resolves inside the project with no link on the way; a canonical_dir outside the project is not used and the default folder is.",
+      "readers": [
+        { "file": "scripts/hooks/edit-watcher.js", "symbol": "SPEC_GRAPH_FILE", "does": "Takes the dependent files to mark after an edit of a spec." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/edit-watcher.js", "symbol": "registerDiscoveredType" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/edit-watcher.js", "symbol": "insideRel", "how": "Refuses a graph place outside the project or through a link; the default folder is used and the reason named." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/hooks/edit-watcher.test.js", "title": "a canonical_dir outside the project is not used; the default folder is, and the reason is named" },
+        { "file": "scripts/hooks/edit-watcher.test.js", "title": "a graph in a canonical_dir outside the project is not rewritten" },
+        { "file": "scripts/hooks/edit-watcher.test.js", "title": "a default canonical folder that is a link leading outside is neither read nor rewritten" }
+      ],
+      "residual": "The graph is project text: any process in the project can change which files inside it are marked."
+    },
+    {
+      "path": "_requirements/01-design-system",
+      "registryKey": "designSystemRoot",
+      "what": "The design direction.",
+      "fact": "In a first build the first screen write is refused once while there is no design direction.",
+      "readers": [
+        { "file": "scripts/hooks/first-build-guard.js", "symbol": "DIRECTION.md", "does": "Checks that the direction file exists." },
+        { "file": "scripts/first-build/design.js", "symbol": "DIRECTION.md", "does": "Keeps a direction the product already has." }
+      ],
+      "writer": [
+        { "file": "scripts/first-build/design.js", "symbol": "runDesign" }
+      ],
+      "guard": [],
+      "pinnedBy": [
+        { "file": "scripts/hooks/first-build-guard.test.js", "title": "the first screen write with no design direction is refused once, naming the design step and the off line" }
+      ],
+      "residual": "Any file of that name counts."
+    },
+    {
+      "path": "_docs/briefs",
+      "registryKey": "briefs",
+      "what": "Product briefs.",
+      "fact": "A brief reaches a prompt as the person's text; the first-build start writes its own and refuses a folder that already holds one.",
+      "readers": [
+        { "file": "scripts/first-build/design.js", "symbol": "buildPrompt", "does": "Puts the brief into the design prompt." }
+      ],
+      "writer": [
+        { "file": "scripts/first-build/start.js", "symbol": "BRIEF" }
+      ],
+      "guard": [
+        { "file": "scripts/first-build/start.js", "symbol": "gateWhy", "how": "A folder with someone else's files does not start a first build." }
+      ],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": "_docs/briefs",
+      "registryKey": "briefsRoot",
+      "what": "The same briefs folder, under the key the guided setup reads.",
+      "fact": "The guided setup takes the folder from the paths registry and uses a brief there as the canon's intent.",
+      "readers": [
+        { "file": "scripts/bootstrap/phases/setup.js", "symbol": "briefsRootRel", "does": "Finds an existing brief." },
+        { "file": "scripts/portfolio/new-lib.js", "symbol": "_pointToFoundingBrief", "does": "Writes a pointer to the founding brief into the new product's PROJECT.md." },
+        { "file": "scripts/portfolio/adopt.js", "symbol": "briefsRoot", "does": "For the new-product command with --from-brief, moves every entry of the named brief's folder, nested folders included, into the new product's _docs/<kind>/<slug>/, which the command then commits." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "This row names no test. Found in 2.7.3 and unchanged since: files someone else placed in _docs/briefs/<slug>/ move into the new product and one of its commits (and its push, with --github) when the person names that slug with --from-brief; they stay under _docs/<kind>/<slug>/ there."
+    },
+    {
+      "path": "_docs/clones",
+      "registryKey": "clones",
+      "what": "Clone study documents.",
+      "fact": "The guided setup uses a clone document as the canon's intent when the person chose that route.",
+      "readers": [
+        { "file": "scripts/bootstrap/phases/setup.js", "symbol": "clones", "does": "Takes the clone document." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": "_reports",
+      "registryKey": "reportsDir",
+      "what": "The reports folder.",
+      "fact": "The first-build start admits it only with files admitted by name.",
+      "readers": [
+        { "file": "scripts/first-build/start.js", "symbol": "_reports", "does": "Looks at the folder's names when deciding whether the project is fresh." }
+      ],
+      "writer": [],
+      "guard": [
+        { "file": "scripts/first-build/start.js", "symbol": "outputTree", "how": "Refuses a link or an unknown file inside." }
+      ],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": "ROADMAP.md",
+      "registryKey": "roadmap",
+      "what": "The roadmap.",
+      "fact": "The guided setup counts a roadmap as done only when it is grounded; it is never a permission.",
+      "readers": [
+        { "file": "scripts/bootstrap/phases/roadmap.js", "symbol": "isGroundedRoadmap", "does": "Decides whether to build one." },
+        { "file": "scripts/hooks/ledger-presence-guard.js", "symbol": "ROADMAP.md", "does": "Checks for the ledger marker after a command." }
+      ],
+      "writer": [
+        { "file": "scripts/mc/scaffold-core.js", "symbol": "ROADMAP.md" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": ".claude/agents/president/_system/oneshot/retros",
+      "registryKey": "oneshotRetros",
+      "what": "Retrospectives of unattended build runs.",
+      "fact": "A stop hook only asks whether a run's retrospective file is there.",
+      "readers": [
+        { "file": "scripts/hooks/retro-presence-check.js", "symbol": "oneshotRetros", "does": "When a session ends, warns (or in its enforcing mode blocks) if the retrospective is missing." },
+        { "file": "scripts/delta-dispatch-builder.js", "symbol": "RETROS_DIR", "does": "Names the highest-numbered retrospective folder's HYGIENE.md in every unattended builder's prompt as the first rules it must obey." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Any file of that name counts. This row names no test. Found in 2.7.3 and unchanged since: a folder someone else placed here can make its HYGIENE.md the first rules every unattended builder is told to obey (the path reaches the prompt, not the bytes); the same prompt already points the builder at other files a project brings."
+    },
+    {
+      "path": "RELEASES.md",
+      "registryKey": "releases",
+      "what": "The releases ledger.",
+      "fact": "The guard only warns when the ledger lacks its marker.",
+      "readers": [
+        { "file": "scripts/hooks/ledger-presence-guard.js", "symbol": "RELEASES.md", "does": "Checks for the marker after a command." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": "framework",
+      "registryKey": "frameworkRoot",
+      "what": "The framework's own registries and releases.",
+      "fact": "An update takes its release from the source checkout, not from this folder; the paths registry here is live input in a product, and .claude/paths.json is generated from it at install and update.",
+      "readers": [
+        { "file": "scripts/mc/update.js", "symbol": "releases", "does": "The update takes the release to apply from the source checkout's releases folder." },
+        { "file": "scripts/hooks/framework-manifest-guard.js", "symbol": "framework", "does": "Checks a commit that changes framework files." },
+        { "file": "scripts/portfolio/new-lib.js", "symbol": "paths.registry.json", "does": "The new-product command reads the registry of the installed copy." },
+        { "file": "scripts/paths/build.js", "symbol": "REGISTRY_FILE", "does": "Generates .claude/paths.json from the project's own registry." },
+        { "file": "scripts/mc/update.js", "symbol": "createNewlyIntroducedDirs", "does": "Makes the folders the project's registry lists as new in the version." },
+        { "file": "scripts/bootstrap/phases/setup.js", "symbol": "briefsRootRel", "does": "Takes the briefs folder from the registry." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A changed registry in a product moves the paths the hooks use from the next generation on, and the folders an update makes. This row names no test."
+    },
+    {
+      "path": ".claude/project/sprint",
+      "registryKey": "sprintRoot",
+      "what": "The sprint folder.",
+      "fact": "The sprint guards look only at writes under this folder.",
+      "readers": [
+        { "file": "scripts/hooks/sprint-routing-guard.js", "symbol": "sprintRoot", "does": "Tells whether an edit is a sprint file." },
+        { "file": "scripts/hooks/sprint-tracker-guard.js", "symbol": "isUnderSprintRoot", "does": "Tells whether an edit is a sprint file." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": ".claude/project/sprint/active-sprints.yaml",
+      "registryKey": "sprintActiveRegistry",
+      "what": "The list of active sprints.",
+      "fact": "The list decides whether the commit trailer and routing checks apply.",
+      "readers": [
+        { "file": "scripts/hooks/sprint-routing-guard.js", "symbol": "sprintActiveRegistry", "does": "Reads sprint status." },
+        { "file": "scripts/checks/change-trailer.js", "symbol": "active-sprints.yaml", "does": "Reads sprint status at a commit." },
+        { "file": "scripts/first-build/sprint.js", "symbol": "openSprint", "does": "The design step and the check run for a sprint only when it is listed here as open." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [
+        { "file": "scripts/hooks/change-trailer-guard.test.js", "title": "scope: no live sprint, no registry, non-commit commands and quoted mentions never warn" }
+      ],
+      "residual": "Editing the list turns the checks off."
+    },
+    {
+      "path": ".claude/project/sprint/sprints",
+      "registryKey": "sprintSprints",
+      "what": "Each sprint's own record.",
+      "fact": "The sprint entry of the design step and the check takes the sprint's brief from it, as text, reached through no link.",
+      "readers": [
+        { "file": "scripts/first-build/sprint.js", "symbol": "openSprint", "does": "Takes the title, goal and request for the design prompt." }
+      ],
+      "writer": [],
+      "guard": [
+        { "file": "scripts/first-build/sprint.js", "symbol": "readTracker", "how": "Reads only a plain file of bounded size reached through no link." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/first-build/sprint-entry.test.js", "title": "the design step's sprint entry reads the sprint's own record, writes DIRECTION.md and keeps its prompt under .mc/sprint" }
+      ],
+      "residual": "Text in the record reaches the design model as written."
+    },
+    {
+      "path": ".claude/project/sprint/current-sprint.yaml",
+      "registryKey": "sprintCurrent",
+      "what": "The older single-sprint file.",
+      "fact": "Its presence counts as an active sprint at a commit.",
+      "readers": [
+        { "file": "scripts/checks/change-trailer.js", "symbol": "current-sprint.yaml", "does": "Reads it at a commit." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": ""
+    },
+    {
+      "path": ".claude/project/sprint/decisions",
+      "registryKey": "sprintDecisions",
+      "what": "Routing traces.",
+      "fact": "A matching trace lets an edit of a sprint file through.",
+      "readers": [
+        { "file": "scripts/hooks/sprint-routing-guard.js", "symbol": "sprintDecisions", "does": "Looks up the trace." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A process in the project can write a trace."
+    },
+    {
+      "path": ".claude/project/sprint/releases",
+      "registryKey": "sprintReleases",
+      "what": "Release records.",
+      "fact": "A `node scripts/sprint/release.js deploy --id` command is blocked unless the approval the release record names says approved or waived; this guard does not see other deploy commands.",
+      "readers": [
+        { "file": "scripts/hooks/sprint-approval-guard.js", "symbol": "checkReleaseDeploy", "does": "Takes the approval reference." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A process in the project can edit the record. This row names no test."
+    },
+    {
+      "path": ".claude/project/sprint/approvals",
+      "registryKey": "sprintApprovals",
+      "what": "Approval records.",
+      "fact": "That deploy command passes on whatever file the release's approval_ref points to, when it says approved or waived; a reference ending in .yaml can point anywhere, outside this folder too.",
+      "readers": [
+        { "file": "scripts/hooks/sprint-approval-guard.js", "symbol": "approvals", "does": "Reads the approval's state." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A process in the project can write an approval. This row names no test."
+    },
+    {
+      "path": ".claude/project/sprint/external-services",
+      "registryKey": "sprintExternalServices",
+      "what": "Records of outside services.",
+      "fact": "The guard takes the approval state from the service record itself, not from the linked approval, only for `node scripts/sprint/external-service.js update` to a ready or integrated status; a missing or unreadable record passes.",
+      "readers": [
+        { "file": "scripts/hooks/sprint-approval-guard.js", "symbol": "checkEsdReady", "does": "Reads whether approval is required and its state." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "A process in the project can edit the record. This row names no test."
+    },
+    {
+      "path": ".claude/project/sprint/history",
+      "registryKey": "sprintHistory",
+      "what": "Closed sprint records.",
+      "fact": "An existing history file is not edited through the edit tools.",
+      "readers": [
+        { "file": "scripts/hooks/sprint-tracker-guard.js", "symbol": "isUnderHistory", "does": "Checks whether the file being edited exists here." }
+      ],
+      "writer": [],
+      "guard": [
+        { "file": "scripts/hooks/sprint-tracker-guard.js", "symbol": "emitBlock", "how": "Refuses an edit of an existing file that isUnderHistory places under the history folder; SPRINT_GUARD=off turns this off." }
+      ],
+      "pinnedBy": [],
+      "residual": "The history folder's location comes from .claude/paths.json. This row names no test."
+    },
+    {
+      "path": ".claude/runtime/handoff.md",
+      "registryKey": "handoffLatest",
+      "what": "The handoff text loaded at session start.",
+      "fact": "A handoff older than its age limit is not loaded; a fresh one reaches the model as context.",
+      "readers": [
+        { "file": "scripts/hooks/session-start.js", "symbol": "handoff.md", "does": "Loads it into the session's context." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/session-stop.js", "symbol": "handoffLatest" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Text written here by anyone steers the next session."
+    },
+    {
+      "path": ".claude/runtime/handoffs",
+      "registryKey": "handoffs",
+      "what": "Earlier handoffs.",
+      "fact": "The newest one under seven days old is loaded only when neither the main handoff nor the session checkpoint gave any text.",
+      "readers": [
+        { "file": "scripts/hooks/session-start.js", "symbol": "handoffs", "does": "Loads the newest file into context." },
+        { "file": "scripts/hooks/path-guard.js", "symbol": "handoffs", "does": "Names it only: matches written text against old paths." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/session-stop.js", "symbol": "handoffs" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Text written here by anyone can steer the next session."
+    },
+    {
+      "path": ".claude/.session-start-commit",
+      "registryKey": "sessionStartCommit",
+      "what": "The commit the session started on.",
+      "fact": "Its value only chooses which commits the handoff and the landed notice show.",
+      "readers": [
+        { "file": "scripts/hooks/session-stop.js", "symbol": "session-start-commit", "does": "Uses it as a range start." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/session-start.js", "symbol": "session-start-commit" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "This row names no test."
+    },
+    {
+      "path": ".claude/.compact-summary.md",
+      "registryKey": "compactSummary",
+      "what": "The summary saved when a session is compacted.",
+      "fact": "It is copied into the handoff as context text.",
+      "readers": [
+        { "file": "scripts/hooks/session-stop.js", "symbol": "compact", "does": "Copies it into the handoff." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/compact-saver.js", "symbol": "compactSummary" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Text written here by anyone can reach the next session."
+    },
+    {
+      "path": ".claude/dreams",
+      "registryKey": "dreams",
+      "what": "Notes injected at session start.",
+      "fact": "Only notes under a day old are put into the new session's context.",
+      "readers": [
+        { "file": "scripts/hooks/session-start.js", "symbol": "dreams", "does": "Puts the journal and coaching notes into context." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Text written here by anyone reaches the session."
+    },
+    {
+      "path": "_docs/clones",
+      "registryKey": "clonesRoot",
+      "what": "The clone documents folder, under the key the new-product command reads.",
+      "fact": "A clone document found here in a new product only adds a pointer line to that product's PROJECT.md.",
+      "readers": [
+        { "file": "scripts/portfolio/new-lib.js", "symbol": "clonesRoot", "does": "Looks for the founding clone document and writes a pointer to it." }
+      ],
+      "writer": [],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Any .md file in the named folder can be the one pointed to. This row names no test."
+    },
+    {
+      "path": ".claude/paths.json",
+      "registryKey": null,
+      "what": "The generated paths file: where hooks and scripts find state and folders.",
+      "fact": "Hooks take the location of state from this file as it stands and join it to the project folder without checking that the result stays inside.",
+      "readers": [
+        { "file": "scripts/hooks/lib/paths.js", "symbol": "paths.json", "does": "Gives every hook that uses it the locations of state; a generated table is used when the file cannot be read." },
+        { "file": "scripts/hooks/authorization-gate.js", "symbol": "paths.json", "does": "Takes the folder of the authorization file." },
+        { "file": "scripts/hooks/lib/plain/where.js", "symbol": "relFor", "does": "Takes where the plain-language record folder and the manifest are." },
+        { "file": "scripts/hooks/sprint-tracker-guard.js", "symbol": "loadSprintPaths", "does": "Takes the sprint and history folders." },
+        { "file": "scripts/hooks/sprint-approval-guard.js", "symbol": "loadSprintPaths", "does": "Takes the release, approval and service folders." },
+        { "file": "scripts/hooks/retro-presence-check.js", "symbol": "paths.json", "does": "Takes the retrospective folder." },
+        { "file": "scripts/scaffold/app.js", "symbol": "templatesDir", "does": "Takes the template folder the scaffold copies from." },
+        { "file": "scripts/hooks/agent-spawn-model-guard.js", "symbol": "catalogFile", "does": "Takes the hooks path, and loads the model catalog beside it as code." }
+      ],
+      "writer": [
+        { "file": "scripts/paths/build.js", "symbol": "OUT_PATHS_JSON" },
+        { "file": "scripts/mc/scaffold-core.js", "symbol": "pathsFile" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/scaffold-core.js", "symbol": "pathsOutputRefusals", "how": "The generator is not run when a file it writes points outside the project through a link. Nothing checks what the file says." }
+      ],
+      "pinnedBy": [],
+      "residual": "It is not a shipped path, so the installer does not byte-check it. After an install or update generates it, any process in the project can change it, and a value that points outside the project moves what these readers read and, for the model catalog, what a hook loads as code."
+    },
+    {
+      "path": "scripts/paths/build.js, scripts/hooks/build.js, scripts/generate-framework-manifest.js and the release's post-update check scripts",
+      "registryKey": null,
+      "what": "The project's own scripts that an update runs.",
+      "fact": "An update that applies runs the project's copies of these scripts with Node, whether or not their bytes are the shipped ones.",
+      "readers": [
+        { "file": "scripts/mc/update.js", "symbol": "runGenerators", "does": "Runs the three generators in the project after the files are copied." },
+        { "file": "scripts/mc/update.js", "symbol": "runPostUpdateChecks", "does": "Runs the scripts the release lists as checks, from the project." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "installedByKind" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/update.js", "symbol": "pathsGeneratorRefusals", "how": "Only a link check: the paths generator is not run when a file it writes points outside the project." }
+      ],
+      "pinnedBy": [],
+      "residual": "The update can leave a changed script as it is (a kept local edit, or a file it has no install record of) and then runs it. A changed or planted script here runs as the person."
+    },
+    {
+      "path": "_mc/settings/defaults.json and its earlier-named twin",
+      "registryKey": null,
+      "what": "The default settings layer: the hooks and permissions compiled into .claude/settings.json.",
+      "fact": "The settings compile takes the hooks and permissions it writes into .claude/settings.json from this file, or from the earlier-named twin when this one is absent.",
+      "readers": [
+        { "file": "scripts/mc/settings/compile.js", "symbol": "compileRun", "does": "Compiles the settings from it." },
+        { "file": "scripts/mc/update.js", "symbol": "settingsDefaultsFile", "does": "Hands it to the compile at an update." }
+      ],
+      "writer": [
+        { "file": "scripts/mc/views/populate-source.js", "symbol": "_mc/settings/defaults.json" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "SETTINGS_DEFAULTS_REL", "how": "The installer stops when the file at the _mc path is not this version's copy. The twin is not covered." }
+      ],
+      "pinnedBy": [],
+      "residual": "A hook written into either file is compiled into the settings at the next run that uses it, and the AI tool then runs it. This row names no test."
+    },
+    {
+      "path": "node_modules/next, node_modules/playwright and node_modules/@playwright/test",
+      "registryKey": null,
+      "what": "The product's installed packages that the rendered check runs.",
+      "fact": "The rendered check runs this code only inside a first build started here or a sprint listed as open; it does not ask the project-checks switch.",
+      "readers": [
+        { "file": "scripts/first-build/check.js", "symbol": "startServer", "does": "Builds and starts the product with its own next." },
+        { "file": "scripts/first-build/check.js", "symbol": "loadPlaywright", "does": "Loads the product's Playwright as code." },
+        { "file": "scripts/first-build/check.js", "symbol": "runInstall", "does": "Runs the product's Playwright command file to download a browser." }
+      ],
+      "writer": [],
+      "guard": [
+        { "file": "scripts/first-build/check.js", "symbol": "firstBuildStarted", "how": "Outside a sprint, nothing is run without the first-build marker." },
+        { "file": "scripts/first-build/check.js", "symbol": "topLevelLink", "how": "A link at the project's top level stops the build, the server and the download." }
+      ],
+      "pinnedBy": [
+        { "file": "scripts/first-build/check.test.js", "title": "with no first-build marker the check starts nothing and says why" },
+        { "file": "scripts/first-build/check.test.js", "title": "with no first-build marker the real server step never runs a packages folder's next, nothing is written and the result is one line" }
+      ],
+      "residual": "Whatever these folders contain runs as the person during the check, with project checks off too. After the install any process in the project can write the marker."
+    },
+    {
+      "path": ".claude/framework-manifest.json",
+      "registryKey": null,
+      "what": "The project's copy of the list of shipped files and the version.",
+      "fact": "When the install record gives no installed version, the update takes the version it updates from in this file.",
+      "readers": [
+        { "file": "scripts/mc/update.js", "symbol": "currentManifest", "does": "Takes the version to update from, which picks the migrations that run." },
+        { "file": "scripts/hooks/lib/journal-paths.js", "symbol": "shippedDests", "does": "Takes the list of shipped paths." }
+      ],
+      "writer": [
+        { "file": "scripts/generate-framework-manifest.js", "symbol": "framework-manifest.json" },
+        { "file": "scripts/mc/scaffold-core.js", "symbol": "framework-manifest.json" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/scaffold-core.js", "symbol": "refusedLink", "how": "The installer does not write it through a link out of the project." }
+      ],
+      "pinnedBy": [],
+      "residual": "It is not byte-checked, so a changed version here can change which migrations an update runs when the record gives none. This row names no test."
+    },
+    {
+      "path": ".claude/commands, .claude/skills, the same two under ~/.claude, ~/.claude/plugins/installed_plugins.json and the plugin folders it names",
+      "registryKey": "commands",
+      "what": "The command and skill files the Skill-tool guard reads and the skill map lists.",
+      "fact": "The Skill-tool guard decides whether to refuse a call from the called name, the confirm-first list and what these files say.",
+      "readers": [
+        { "file": "scripts/hooks/lib/plain/guard.js", "symbol": "candidates", "does": "Finds and checks every skill file that answers to the called name." },
+        { "file": "scripts/hooks/lib/plain/catalog.js", "symbol": "readCatalog", "does": "Builds the skill map the prompt and session hooks use." },
+        { "file": "scripts/hooks/lib/plain/catalog.js", "symbol": "pluginBases", "does": "Takes the plugin folders from the installed-plugins list." }
+      ],
+      "writer": [
+        { "file": "scripts/mc-setup.js", "symbol": "installedByKind" }
+      ],
+      "guard": [
+        { "file": "scripts/mc/lib/install-preexisting.js", "symbol": "preexistingRefusals", "how": "The installer stops when a shipped file under the project's two folders is not this version's copy." }
+      ],
+      "pinnedBy": [],
+      "residual": "Files added here, and every file in the home and plugin folders, are never compared with anything: a skill file's own words decide whether the guard asks for the person's message. This row names no test."
+    },
+    {
+      "path": ".claude/runtime/.session-checkpoint.json",
+      "registryKey": null,
+      "what": "The periodic checkpoint of a session, with recent prompts.",
+      "fact": "It is loaded only when the main handoff gave no text and its own time stamp is under seven days old; its promptLog reaches the model under \"Recent user messages\".",
+      "readers": [
+        { "file": "scripts/hooks/session-start.js", "symbol": "checkpointPath", "does": "Puts the prompt log into the new session's context." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/session-tracker.js", "symbol": ".session-checkpoint.json" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "Anyone who can write the file can put words in front of the next session as the person's recent messages. This row names no test."
+    },
+    {
+      "path": ".claude/runtime/handoff-live-<sid>.md",
+      "registryKey": null,
+      "what": "The short live state saved for each session.",
+      "fact": "Session start puts one of these into the context (this session's, else the newest of any session) when it is under 72 hours old and newer than handoff.md, or there is no handoff.md.",
+      "readers": [
+        { "file": "scripts/hooks/session-start.js", "symbol": "HANDOFF_LIVE_RE", "does": "Picks a file and adds its text to the context, labelled by where it came from." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/handoff-live.js", "symbol": "handoff-live-" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/session-start.js", "symbol": "O_NOFOLLOW", "how": "Takes only a plain file, not a link." }
+      ],
+      "pinnedBy": [],
+      "residual": "Text written here by anyone can reach the next session. This row names no test."
+    },
+    {
+      "path": "~/.claude/teams/*/config.json, ~/.claude/runtime/.team-live-<sid> and .claude/runtime/.session-id",
+      "registryKey": null,
+      "what": "The AI tool's team files, the team heartbeat file and the session id.",
+      "fact": "team-guard opens or closes the Agent gate on these files, and a live team file also decides whether mode.json is believed.",
+      "readers": [
+        { "file": "scripts/hooks/team-guard.js", "symbol": "teamHeartbeatFresh", "does": "Takes the session id and looks for its heartbeat file." },
+        { "file": "scripts/hooks/team-guard.js", "symbol": "namedTeamVerified", "does": "Checks that a named team exists, is recent and has the face the mode requires." },
+        { "file": "scripts/hooks/team-guard.js", "symbol": "activeMultiAgentTeamPresent", "does": "Looks for a live team before believing a mode that turns the gate off." },
+        { "file": "scripts/hooks/session-start.js", "symbol": "teamsRoot", "does": "Looks for the mode's team at session start." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/session-start.js", "symbol": ".team-live-" },
+        { "file": "scripts/hooks/session-start.js", "symbol": "sessionIdPath" }
+      ],
+      "guard": [
+        { "file": "scripts/hooks/team-guard.js", "symbol": "configTeamCarriesConductor", "how": "A heartbeat file counts only when some team file also has the required face." },
+        { "file": "scripts/hooks/team-guard.js", "symbol": "isProjectScopedTeam", "how": "With a project slug, a team counts for readiness only when its name or a member's folder ties it to this project." }
+      ],
+      "pinnedBy": [],
+      "residual": "All are plain files that any process running as the person can write: a hand-made team file can open the gate, or stop a solo claim from being believed. This row names no test."
+    },
+    {
+      "path": ".claude/agents/_org/mode-lifecycle.json",
+      "registryKey": null,
+      "what": "Each mode's faces and whether it needs a team.",
+      "fact": "team-guard takes from this file which modes need a team and which face that team must have.",
+      "readers": [
+        { "file": "scripts/hooks/lib/mode-lifecycle.js", "symbol": "loadModes", "does": "Reads the file for the hooks." },
+        { "file": "scripts/hooks/team-guard.js", "symbol": "requiresTeamMode", "does": "Decides whether a mode has a readiness gate." },
+        { "file": "scripts/hooks/session-start.js", "symbol": "registryFaces", "does": "Decides which team the mode note names." }
+      ],
+      "writer": [],
+      "guard": [
+        { "file": "scripts/hooks/lib/mode-lifecycle.js", "symbol": "isWellFormedEntry", "how": "A missing or malformed entry falls back to built-in values; a well-formed edit is taken as written." }
+      ],
+      "pinnedBy": [],
+      "residual": "It is a shipped file the project can change after the install: a well-formed edit can turn that readiness gate off. This row names no test."
+    },
+    {
+      "path": "TRACKER.md",
+      "registryKey": null,
+      "what": "The project's tracker.",
+      "fact": "When its checks pass, session start tells the model it is the enforced source of truth and outranks memory; a failing tracker blocks the session's end only with TRACKER_GATE_ENFORCE=1.",
+      "readers": [
+        { "file": "scripts/hooks/tracker-start-of-work.js", "symbol": "TRACKER.md", "does": "Runs the tracker checks and tells the model the result." },
+        { "file": "scripts/hooks/tracker-completion-gate.js", "symbol": "TRACKER.md", "does": "Warns, or blocks, at session end when the checks fail." }
+      ],
+      "writer": [
+        { "file": "scripts/trackers/init.js", "symbol": "TRACKER.md" }
+      ],
+      "guard": [],
+      "pinnedBy": [],
+      "residual": "The checks do not tell who wrote it, so project text that came with the folder gets that standing once it passes them. This row names no test."
+    }
+  ],
+  "leftOut": [
+    { "key": "sprintTickets", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "betaSystem", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "decisionPolicy", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "currentStage", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "judgmentModel", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "decisionLedger", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "betaHonestyWaivers", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "architectureRoot", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "requireGraph", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "goldenPaths", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "sprintPlanContracts", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "sprintIssues", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "sprintRegressionCorpus", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "sprintFullAutonomy", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "sprintFullReports", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "sprintRalph", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "sprintRequirements", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "contractsSchemas", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "contractsValidator", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "etcEvalPacks", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "betaConsultDir", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "reviewsDir", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "arbitrationDir", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "modelsResearchDir", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "growthRuntimeDir", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "adminPreviewDir", "reason": "Read only by a command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "adrIndex", "reason": "Shipped; read by a check command the person or a sprint runs on purpose; no routine code acts on it." },
+    { "key": "skillCatalog", "reason": "The registry marks it removed since 2.3.0; nothing writes or reads it." },
+    { "key": "watchDir", "reason": "Dev tooling that is not shipped; no shipped code acts on it." },
+    { "key": "contractsValidatorTest", "reason": "Shipped; a self-test run on purpose; no routine code acts on it." },
+    { "key": "contractsFixtures", "reason": "Shipped; test data for that self-test; no routine code acts on it." },
+    { "key": "plans", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "providerTrace", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "recurringIssuesFile", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "enforcementDebt", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "specGraph", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "dispatchDeathsFile", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "providerTierConfig", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "sprintProgress", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "sprintCheckpoints", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "sprintIssuesLedger", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "research", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "imports", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "etcDecisions", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "epsilonPromptsDir", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "certAttestDir", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "skillUsageFile", "reason": "Record only: written, printed or counted, and no reader acts on what it says." },
+    { "key": "tracesFile", "reason": "Its content is read only by a hook that ships switched off; no registered hook or routine step reads it (one write guard matches its name)." },
+    { "key": "content", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "favorites", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "karpathyRuns", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "integrationsRoot", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "judgmentRecommendations", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "betaSourceData", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "lexicon", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "contractsSpec", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "etcConsults", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "notesDir", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "portfolioHome", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "portfolioRegistry", "reason": "Not read by any shipped code; only written instructions for the agent, or nothing, use it." },
+    { "key": "auditsRoot", "reason": "Only its presence is checked, by a check the update runs before it starts; nothing reads its contents." },
+    { "key": "requirements", "reason": "Not read under this key name: the same folder is classified in the row of another key." },
+    { "key": "docsRoot", "reason": "Not read under this key name: the same folder is classified in the row of another key." },
+    { "key": "briefsCurrent", "reason": "Not read under this key name: the same folder is classified in the row of another key." },
+    { "key": "clonesCurrent", "reason": "Not read under this key name: the same folder is classified in the row of another key." },
+    { "key": "importsCurrent", "reason": "Not read under this key name: the same folder is classified in the row of another key." }
+  ]
+}

@@ -6,11 +6,12 @@ const os = require("os");
 const path = require("path");
 const http = require("http");
 
-const setup = require("./phases/setup");
+const copy = (rel) => require(path.join(require("../scaffold/record.fixture").checkout(), "scripts", ...rel.split("/")));
+const setup = copy("bootstrap/phases/setup");
 const canon = require("./phases/canon");
 const roadmap = require("./phases/roadmap");
-const paint = require("./phases/paint");
-const { scaffoldApp } = require("../scaffold/app");
+const paint = copy("bootstrap/phases/paint");
+const { scaffoldApp } = copy("scaffold/app");
 const { renderScaffold } = require("../mc/generate-roadmap-scaffold");
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mc-phases-test-"));

@@ -299,7 +299,8 @@ screen and the person's typed OK stay as `/session:turbo` defines them), with th
 ```
 
 That line also brings the walk-away question (which exact push, publish or deploy commands may go out);
-the person answers it there, never the model.
+the person answers it there, never the model. In a session with nobody at the keyboard the walk-away mode
+cannot be switched on: say so and carry on without it.
 
 ## Recovery
 

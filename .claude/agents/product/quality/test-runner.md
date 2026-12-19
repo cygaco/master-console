@@ -72,7 +72,9 @@ curl -fs -o /dev/null -w "%{http_code}" http://localhost:3000/ 2>/dev/null
 ```
 
 If non-2xx (and no test fixture override), the Playwright config will boot one
-via its `webServer` block. That's fine — Playwright handles it. If port 3000
+via its `webServer` block. That's fine — Playwright handles it. A run that needs
+its own server goes through `node scripts/first-build/serve.js -- <command>`,
+which starts it, sets `BASE_URL` and stops it afterwards. If port 3000
 is stuck on a stale process, the config's `reuseExistingServer: true` connects
 to whatever's there.
 

@@ -4,6 +4,20 @@ const fs = require("fs");
 const path = require("path");
 const { PROJECT, relPath, PATHS } = require("./lib/paths");
 const { log: centralLog, getSessionId } = require("./lib/logger");
+const { assertInside, writeAtomic } = require("./lib/plain/safefs");
+
+function insideRel(target, kind = "file") {
+  if (typeof target !== "string") return null;
+  const rel = path.relative(PROJECT, path.resolve(PROJECT, target));
+  if (path.isAbsolute(rel) || rel.split(path.sep)[0] === "..") return null;
+  if (!rel) return kind === "dir" ? rel : null;
+  try {
+    assertInside(PROJECT, rel, kind);
+  } catch {
+    return null;
+  }
+  return rel;
+}
 
 let manifest = {};
 try {
@@ -13,9 +27,17 @@ try {
 } catch {
 }
 
-const canonicalDir = manifest.canonical_dir
-  ? path.join(PROJECT, manifest.canonical_dir)
-  : path.join(PROJECT, "requirements", "00-canonical");
+const DEFAULT_CANONICAL_DIR = "requirements/00-canonical";
+let canonicalDir = DEFAULT_CANONICAL_DIR;
+if (manifest.canonical_dir) {
+  const rel = insideRel(manifest.canonical_dir, "dir");
+  if (rel !== null) canonicalDir = rel;
+  else {
+    process.stderr.write(
+      `[pulse] canonical_dir not used (outside the project or through a link): ${manifest.canonical_dir}; using ${DEFAULT_CANONICAL_DIR}\n`,
+    );
+  }
+}
 const SPEC_GRAPH_FILE = path.join(canonicalDir, "SPEC_GRAPH.json");
 const FIELD_REGISTRY_FILE = path.join(canonicalDir, "FIELD_REGISTRY.json");
 const PRECEDENCE_FILE = path.join(canonicalDir, "PRECEDENCE.json");
@@ -138,15 +160,30 @@ function isoNow() {
 }
 
 function readJSON(file) {
+  const rel = insideRel(file);
+  if (rel === null) {
+    process.stderr.write(`[pulse] not read (outside the project): ${file}\n`);
+    return null;
+  }
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
+    return JSON.parse(fs.readFileSync(path.join(PROJECT, rel), "utf8"));
   } catch {
     return null;
   }
 }
 
+function writeInside(rel, content) {
+  try {
+    writeAtomic(PROJECT, rel, content);
+    return true;
+  } catch (e) {
+    process.stderr.write(`[pulse] not written: ${rel}: ${e.message}\n`);
+    return false;
+  }
+}
+
 function writeJSON(file, data) {
-  fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n", "utf8");
+  writeInside(file, JSON.stringify(data, null, 2) + "\n");
 }
 
 function getMode() {
@@ -454,7 +491,14 @@ function isStaleOnlyChange(oldStr, newStr) {
 }
 
 function addStaleMarker(consumerPath, sourcePath, ts) {
-  const abs = path.join(PROJECT, consumerPath);
+  const rel = insideRel(consumerPath);
+  if (rel === null) {
+    process.stderr.write(
+      `[pulse] not marked (outside the project): ${consumerPath}\n`,
+    );
+    return false;
+  }
+  const abs = path.join(PROJECT, rel);
   if (!fs.existsSync(abs)) return false;
 
   let content = fs.readFileSync(abs, "utf8");
@@ -463,8 +507,7 @@ function addStaleMarker(consumerPath, sourcePath, ts) {
   if (content.includes(`STALE: ${sourcePath}`)) return false;
 
   content = marker + "\n" + content;
-  fs.writeFileSync(abs, content, "utf8");
-  return true;
+  return writeInside(rel, content);
 }
 
 function resolveConsumers(rel, graph) {

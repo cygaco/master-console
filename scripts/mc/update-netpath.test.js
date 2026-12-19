@@ -75,29 +75,30 @@ for (const [shape, share] of SHARES) {
       });
     }
 
-    for (const [name, value, where] of [
-      ["manifest.json", { mc: { source: share } }, /a network path is refused: \.claude\/manifest\.json mc\.source/],
-      ["framework-installed.json", { source: share }, /a network path is refused: \.claude\/framework-installed\.json source/],
+    for (const [name, value] of [
+      ["manifest.json", { mc: { source: share } }],
+      ["framework-installed.json", { source: share }],
     ]) {
-      test(`update ${mode}: a network source in ${name} (${shape}) is refused with no call`, (t) => {
+      test(`update ${mode}: a network source in ${name} (${shape}) is not read as a source`, (t) => {
         const { base, root } = sandbox(t);
         record(root, name, value);
         const r = child(base, root, UPDATE, ["--to", VERSION, "--target", root, mode]);
         noCalls(r);
-        assert.match(r.stderr, where);
+        assert.notStrictEqual(r.status, 0, r.said);
+        assert.match(r.stderr, /Pass the folder that holds it: --source <folder>\./);
       });
     }
   }
 
-  test(`the capsule check: network hints (${shape}) are refused with no call`, (t) => {
+  test(`the capsule check: network hints (${shape}) are not searched, with no call`, (t) => {
     const { base, root } = sandbox(t);
     record(root, "manifest.json", { mc: { source: share } });
     record(root, "framework-installed.json", { source: share });
     const r = child(base, root, RESOLVABLE, ["--to", VERSION, "--target", root, "--json"]);
     noCalls(r);
-    assert.match(r.stderr, /a network path is refused: \.claude\/manifest\.json mc\.source/);
-    assert.match(r.stderr, /a network path is refused: \.claude\/framework-installed\.json source/);
-    assert.strictEqual(JSON.parse(r.stdout).status, "red");
+    const out = JSON.parse(r.stdout);
+    assert.strictEqual(out.status, "red");
+    assert.deepStrictEqual(out.evidence.searched.map((s) => s.kind), ["self"]);
   });
 
   test(`the capsule check: a network --source (${shape}) is red with no call and no other source taken`, (t) => {
@@ -146,11 +147,12 @@ for (const [shape, share] of SHARES) {
     assert.ok(!/sibling-clone/.test(r.said), r.said);
   });
 
-  test(`the bootstrap: a network install source (${shape}) is refused with no call`, (t) => {
+  test(`the bootstrap: a network install source (${shape}) is not read as a source`, (t) => {
     const { base, root } = sandbox(t);
     record(root, "framework-installed.json", { source: share });
     const r = child(base, root, BOOTSTRAP, ["--root", root, "--dry-run"]);
     noCalls(r);
-    assert.match(r.stderr, /^a network path is refused: \.claude\/framework-installed\.json source\r?$/m);
+    assert.strictEqual(r.status, 3, r.said);
+    assert.match(r.stderr, /^bootstrap: pass the Master Console folder to copy from: --source <folder>\.\r?$/m);
   });
 }

@@ -2,8 +2,8 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
-const { spawnSync } = require("child_process");
 const { isNetworkPath, REFUSAL_MESSAGE } = require("../hooks/lib/network-path");
+const { spawnTool } = require("../hooks/lib/tool-path");
 
 const USAGE = "usage: node scripts/growth/launch-film-kit.js --to <folder> [--dry-run] [--json]";
 const INSTALL_OUTPUTS = ["package-lock.json", "node_modules"];
@@ -75,7 +75,7 @@ function refuseLinksInside(io, dir) {
 
 function gitTopLevel(dir) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith("GIT_")));
-  const r = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", env, timeout: 30000, windowsHide: true });
+  const r = spawnTool("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", env, timeout: 30000, windowsHide: true, avoid: [dir] });
   return r.status === 0 ? r.stdout.trim() : null;
 }
 

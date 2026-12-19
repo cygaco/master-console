@@ -55,7 +55,7 @@ git branch --show-current
 curl -fs -o /dev/null -w "%{http_code}" http://localhost:3000/ 2>/dev/null
 ```
 If the dev server is not running, BAIL — design review needs a live render:
-`{"verdict":"FAIL","bail":"no-dev-server","reason":"start with: PORT=3000 npm run dev"}`
+`{"verdict":"FAIL","bail":"no-dev-server","reason":"run the walkthrough with: node scripts/first-build/serve.js -- <command>"}`
 If the branch doesn't match `{{WORKTREE_BRANCH}}`, BAIL `cwd-mismatch` (you'd review stale
 files). If `{{UNIT}}` has no UI surface (pure backend/lib change), BAIL
 `{"verdict":"SKIP","reason":"no-ui-surface"}`.

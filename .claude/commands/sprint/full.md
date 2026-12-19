@@ -39,6 +39,7 @@ Do NOT use `/sprint:full` for:
   [--autonomy conservative|moderate|aggressive] \
   [--scope minimal_safe|recommended|expanded] \
   [--documentation-scale auto|xs|s|m|l|xl] \
+  [--profile light|full] \
   [--mode solo|adhoc] \
   [--sprint <SP-id>] \
   [--resume] \
@@ -72,6 +73,27 @@ contracts (validation + failure modes) live in
 Hard ceilings are enumerated in `scripts/sprint/full.js#HARD_CEILINGS`
 and re-stated (informational) in the autonomy config's `hard_ceilings[]`
 field. The orchestrator refuses to start if the config tries to drift.
+
+## The light profile
+
+The budget of a sprint is `light` or `full`. Light is chosen by itself for a first sprint (no sprint of the
+project has ended yet) and said in the run's first line; `--profile full` chooses the full one, and
+`--profile light` chooses light on a later sprint. Light starts one builder, makes one code read, asks the judge
+once (at plan; an ESCALATE stops the run), and leaves the release step out of a first sprint. It keeps one
+security read by a lab other than the builder's, every stop condition, the test stages and the rendered check.
+
+The light path needs none of Master Console's own scripts read. Each step is one command or one file:
+
+1. The direction, first: `node scripts/first-build/design.js --sprint <id>`
+2. Requirements, written from the brief, the direction (`_requirements/01-design-system/DIRECTION.md`) and the first-version list (`_mc/templates/first-version/FIRST_VERSION.md`): `.claude/project/sprint/requirements/<id>/prd.md`
+3. One builder, on a prompt file that names those requirements and the direction: `node scripts/dispatch-claude.js frontend-builder <prompt-file> --model sonnet -w`
+4. Install, build and test, with its commits on the sprint branch: `npm install && npm run build && npm test`
+5. The walkthrough, written as the product's own test `tests/walkthrough.test.js`, run with the server up: `node scripts/first-build/serve.js -- node --test tests/walkthrough.test.js`
+6. The rendered check: `node scripts/first-build/check.js --sprint <id>`. If it says Playwright is not installed, run the command it names once, then run the check again.
+7. The one security read, on a prompt file that holds the change: `node scripts/dispatch-agent.js security-reviewer <prompt-file>` (name the model that answered; when no other lab is signed in, Claude reads it and the report says "reviewed by Claude only — no second lab")
+8. One round of fixes for what the checks and the read found, then steps 4 to 6 again.
+
+A change whose code writes local storage adds that folder to the ignore file in the same change.
 
 ## Procedure
 

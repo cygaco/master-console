@@ -22,6 +22,7 @@ function env() {
   fs.writeFileSync(registryPath, JSON.stringify({ roles }));
   fs.writeFileSync(manifestPath, JSON.stringify({ agentProviders: {} }));
   const opts = { registryPath, manifestPath, projectRoot: dir, presetsDir, logPath };
+  opts.fromThisInstall = () => true;
   const calls = [];
   opts.applySave = (input) => {
     calls.push(input);

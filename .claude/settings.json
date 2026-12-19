@@ -143,6 +143,13 @@
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/change-trailer-guard.js"
             ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/commit-data-guard.js"
+            ]
           }
         ]
       },
@@ -210,6 +217,13 @@
             "command": "node",
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/change-trailer-guard.js"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/commit-data-guard.js"
             ]
           }
         ]
@@ -299,6 +313,13 @@
             "command": "node",
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/self-mod-governance.js"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/first-build-guard.js"
             ]
           },
           {
@@ -655,6 +676,13 @@
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/operator-contract-lint.js"
             ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/first-build-guard.js"
+            ]
           }
         ]
       }
@@ -727,6 +755,6 @@
     ]
   },
   "_compiledBy": "mc/settings-compiler/v1",
-  "_defaultsSha": "1d8b335d8080fc7310e5c3b76b562b7d2163c23b8db0ab0be274205509b2d534",
+  "_defaultsSha": "cf4d2d851b636dc63d74bc22809efec19f12e435e2875a284cdd26b1e34ced66",
   "_localSha": null
 }

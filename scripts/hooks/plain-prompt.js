@@ -55,9 +55,17 @@ function namesLine(stored, prompt, names, core) {
 }
 
 let waMsg = '';
+let fbCtx = '';
 function emit(obj) {
-  const out = waMsg ? { ...obj, systemMessage: waMsg } : obj;
+  let o = obj;
+  if (fbCtx) {
+    const h = (obj && obj.hookSpecificOutput) || { hookEventName: 'UserPromptSubmit' };
+    const prior = typeof h.additionalContext === 'string' && h.additionalContext ? `\n\n${h.additionalContext}` : '';
+    o = { ...obj, hookSpecificOutput: { ...h, additionalContext: fbCtx + prior } };
+  }
+  const out = waMsg ? { ...o, systemMessage: waMsg } : o;
   waMsg = '';
+  fbCtx = '';
   process.stdout.write(JSON.stringify(out));
 }
 
@@ -110,6 +118,7 @@ async function main() {
     } catch { return false; }
   };
   const first = record();
+  try { fbCtx = require('../first-build/start.js').onPrompt(event, root) || ''; } catch { fbCtx = ''; }
 
   if (where.envOff()) return;
   const cfg = where.readConfig(root);
@@ -138,6 +147,6 @@ async function main() {
 }
 
 main().catch(() => {}).then(() => {
-  if (waMsg) { try { emit({}); } catch { } }
+  if (waMsg || fbCtx) { try { emit({}); } catch { } }
   process.exit(0);
 });

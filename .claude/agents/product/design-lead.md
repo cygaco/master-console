@@ -12,7 +12,7 @@ tools: [Read, Grep, Glob]
 model: claude-opus-5-5
 provider: openai
 provider_model: gpt-6.3-astra
-provider_reasoning_effort: xhigh
+provider_reasoning_effort: high
 provider_fallback: claude
 layer: product
 effort: xhigh

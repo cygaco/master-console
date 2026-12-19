@@ -98,3 +98,22 @@ test("--tracked outside a git repo fails closed", () => {
   assert.strictEqual(r.status, 1, r.out);
   assert.ok(/git ls-files failed/.test(r.out), r.out);
 });
+
+test("a file name with a hyphen before 'paths.test' in a code span is not a token", () => {
+  const dir = fixture();
+  fs.writeFileSync(
+    path.join(dir, "names.md"),
+    "Tests: `scripts/hooks/lib/storage-paths.test.js` and `scripts/mc/hand-run-record-paths.test.js`.\n",
+  );
+  const r = gate(dir);
+  assert.strictEqual(r.status, 0, r.out);
+  assert.ok(!r.report.findings.some((f) => f.file === "names.md"), r.out);
+});
+
+test("a real unknown token in prose is still a finding", () => {
+  const dir = fixture();
+  fs.writeFileSync(path.join(dir, "prose.md"), "Events go to paths.notARegisteredKey today.\n");
+  const r = gate(dir);
+  assert.strictEqual(r.status, 1, r.out);
+  assert.ok(r.report.findings.some((f) => f.file === "prose.md"), r.out);
+});

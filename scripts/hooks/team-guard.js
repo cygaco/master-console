@@ -3,6 +3,7 @@
 const mcEnv = require("./lib/mc-env");
 const fs = require("fs");
 const path = require("path");
+const { isReadOnlyRole } = require("./lib/read-only-role");
 
 let modeFaces;
 try {
@@ -417,6 +418,15 @@ process.stdin.on("end", () => {
       const heartbeatCorroborated =
         configTeamCarriesConductor(conductor) && teamHeartbeatFresh(projectDir);
       const teamLive = teamReady || heartbeatCorroborated;
+      if (
+        !teamLive &&
+        isReadOnlyRole(agentType, {
+          projectDir,
+          homeDir: process.env.HOME || process.env.USERPROFILE || "",
+        }).readOnly
+      ) {
+        process.exit(0);
+      }
       if (hardGate && killSwitch && !teamLive) {
         attestTeamGateKillSwitch(
           killSwitchEnv ? "env:MC_DISABLE_TEAM_GATE" : "marker:.team-gate-off",
@@ -437,8 +447,7 @@ process.stdin.on("end", () => {
               `Agent(subagent_type:"beta", name:"Beta", run_in_background:true) (the first ` +
               `spawn implicitly creates the session-scoped team — TeamCreate/TeamDelete were ` +
               `REMOVED in Claude Code v2.1.178). Then dispatch workers as named subagents. ` +
-              `Bootstrap calls (faces / explore / plan) are allowed. Kill-switch: ` +
-              `MC_DISABLE_TEAM_GATE=1 or touch .claude/runtime/.team-gate-off.`,
+              `Bootstrap calls (faces / explore / plan) and roles that only read are allowed.`,
           }),
         );
         process.exit(0);

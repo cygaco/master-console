@@ -73,6 +73,8 @@ Only these three go to the operator, plus the one stated exception below (a habi
 - **Spend of $5 or more** — API costs, paid plans already signed up for
 - **An irreversible action** — deleting data, rewriting history, force-pushing, exposing a credential, a secret or a user's data off this machine
 
+Building is not publishing: a page in the product's own code is not a publication, prices written in its code are a draft the founder sets before launch, and a checkout that runs only in the payment provider's test mode is labelled test; deploying, pushing to a public repository and posting stay the founder's call.
+
 **Never allowed** (`CLAUDE.md` § Autonomy) — signing up for services, making purchases, deleting backup branches. These are not asked about; they are not done.
 
 **Everything else is decided internally.** An internal, undoable call that β would approve goes ahead; the operator gets one line saying what was decided and its real undo: a revert, a backup id or a command that exists, never an abstract claim that it can be undone. One β would refuse is not made. An ESCALATE costs hours when the operator is away, so when unsure about an internal undoable call, take the more reversible option and report it.

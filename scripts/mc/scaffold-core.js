@@ -303,7 +303,7 @@ function scaffoldProduct({ target, mcRoot, log }) {
   return { installedDelta: installed };
 }
 
-function populateMcMirror({ target, mcRoot, shipManifest, log, HEADER = "", RESET = "", priorInstallRecord }) {
+function populateMcMirror({ target, mcRoot, shipManifest, log, HEADER = "", RESET = "", priorInstallRecord, evidenceRecord }) {
   const TARGET = target;
   const MC = mcRoot;
   let installed = 0;
@@ -326,6 +326,7 @@ function populateMcMirror({ target, mcRoot, shipManifest, log, HEADER = "", RESE
         mcRoot: MC,
         shipManifest,
         priorInstallRecord,
+        evidenceRecord,
       });
       mirrorWriteFailures = pr.writeFailed || [];
       if (!pr.ok && pr.code === 2) {
@@ -448,10 +449,47 @@ const SHIPPED_PROVIDER_DEFAULTS = Object.freeze({
   }),
 });
 
-function writeProductManifest({ target, interview = {}, stack = "unknown", framework = "unknown", mcVersion, log }) {
+const PROJECT_CHECKS_ON_COMMAND = "node scripts/bootstrap/spinup-orchestrate.js health --in-place --project-checks yes";
+const PROJECT_CHECKS_STAMP = "projectChecksInstallId";
+
+function settleProjectChecks(manifestFile, update, log) {
+  try {
+    const raw = decodeUtf8Strict(fs.readFileSync(manifestFile));
+    if (raw === null) {
+      log("warn", ".claude/manifest.json is not UTF-8 text; project checks could not be set off, nothing was written");
+      return { ok: false, changed: false };
+    }
+    const { setMcBoolean, removeMcKey } = require("./json-text-edit");
+    let on = false;
+    if (update) {
+      const man = JSON.parse(raw.replace(/^﻿/, ""));
+      const mc = man && man.mc;
+      on = mc === undefined || (!!mc && typeof mc === "object" && !Array.isArray(mc) &&
+        (!Object.prototype.hasOwnProperty.call(mc, "projectChecks") || mc.projectChecks === true));
+      if (!on) return { ok: true, changed: false };
+    }
+    let next = setMcBoolean(raw, "projectChecks", false);
+    if (next !== null) next = removeMcKey(next, PROJECT_CHECKS_STAMP);
+    if (next === null) {
+      log("warn", ".claude/manifest.json: project checks could not be set off, nothing was written (its settings are not in the expected shape)");
+      return { ok: false, changed: false };
+    }
+    if (next !== raw) writeViaTemp(manifestFile, Buffer.from(next, "utf8"));
+    if (update) {
+      log("ok", `Project checks are off after an update. To turn them back on, run in this folder: ${PROJECT_CHECKS_ON_COMMAND}`);
+    }
+    return { ok: true, changed: next !== raw };
+  } catch (e) {
+    log("warn", `.claude/manifest.json: project checks could not be set off, nothing was written (${e.message})`);
+    return { ok: false, changed: false };
+  }
+}
+
+function writeProductManifest({ target, interview = {}, stack = "unknown", framework = "unknown", mcVersion, log, update }) {
   const TARGET = target;
   let installed = 0;
   let projectChecksNotOff = false;
+  const sayOff = () => log("ok", `Project checks are off: this project's own lint, type and format programs do not run after edits. To turn them on, run in this folder: ${PROJECT_CHECKS_ON_COMMAND}`);
 
   const manifestFile = path.join(TARGET, ".claude/manifest.json");
   if (refusedLink(TARGET, manifestFile, log)) return { installedDelta: 0 };
@@ -542,28 +580,12 @@ function writeProductManifest({ target, interview = {}, stack = "unknown", frame
     fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
     log("ok", `Created manifest.json for "${projectName}"`);
     installed++;
+    if (!update) sayOff();
   } else {
-    const newInstall = !fs.existsSync(path.join(TARGET, ".claude", "framework-installed.json"));
-    let checksOff = false;
-    if (newInstall) {
-      try {
-        const raw = decodeUtf8Strict(fs.readFileSync(manifestFile));
-        if (raw === null) log("warn", ".claude/manifest.json is not UTF-8 text; project checks could not be set off, nothing was written");
-        if (raw !== null) {
-          const next = require("./json-text-edit").setMcBoolean(raw, "projectChecks", false);
-          if (next !== null && next === raw) checksOff = true;
-          if (next !== null && next !== raw) {
-            writeViaTemp(manifestFile, Buffer.from(next, "utf8"));
-            checksOff = true;
-            log("ok", "Set project checks off in the existing manifest.json");
-            installed++;
-          }
-        }
-      } catch (e) {
-        log("warn", `.claude/manifest.json: project checks could not be set off, nothing was written (${e.message})`);
-      }
-    }
-    if (newInstall && !checksOff) {
+    const checks = settleProjectChecks(manifestFile, update, log);
+    if (checks.changed) installed++;
+    if (checks.ok && !update) sayOff();
+    if (!checks.ok) {
       projectChecksNotOff = true;
       log("warn", "manifest.json restamp skipped: project checks could not be set off in it, so it is left as it is");
     } else try {

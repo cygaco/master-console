@@ -149,10 +149,79 @@ function isClaudePermissionSettings(v) {
 const claudeSettingsNeedsNative = (toolId, args, tool) =>
   toolId === "claude" && (args || []).includes("--settings") && tool.kind === "cmd-shim";
 
+function isPictureFile(v) {
+  if (typeof v !== "string" || !path.isAbsolute(v) || v.includes(",")) return false;
+  const file = path.resolve(v);
+  const same = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+  try {
+    if (!fs.lstatSync(file).isFile()) return false;
+  } catch {
+    return false;
+  }
+  for (const base of [PROJECT_ROOT, os.tmpdir()]) {
+    try {
+      const realBase = fs.realpathSync.native(base);
+      const realFile = fs.realpathSync.native(file);
+      for (const named of [path.resolve(base), realBase]) {
+        const rel = path.relative(named, file);
+        if (!rel || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) continue;
+        if (same(realFile, path.join(realBase, rel))) return true;
+      }
+    } catch {
+    }
+  }
+  return false;
+}
+
+function isPictureWorkFolder(dir, images) {
+  if (typeof dir !== "string" || !path.isAbsolute(dir)) return false;
+  if (!Array.isArray(images) || images.length < 1 || images.length > 2) return false;
+  const same = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const unlinked = (p) => same(fs.realpathSync.native(p), path.resolve(p));
+  try {
+    const folder = path.resolve(dir);
+    if (!unlinked(folder) || !fs.lstatSync(folder).isDirectory()) return false;
+    if (!same(fs.realpathSync.native(path.dirname(folder)), fs.realpathSync.native(os.tmpdir()))) return false;
+    if (!/^mc-picture-[A-Za-z0-9]{6}$/.test(path.basename(folder))) return false;
+    if (underNative(folder, PROJECT_ROOT) !== false) return false;
+    return images.every(
+      (img) => typeof img === "string" && path.isAbsolute(img) && same(path.dirname(path.resolve(img)), folder) && fs.lstatSync(img).isFile() && unlinked(img),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isOwnWorkFolder(dir) {
+  if (typeof dir !== "string" || !path.isAbsolute(dir)) return false;
+  const same = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const unlinked = (p) => same(fs.realpathSync.native(p), path.resolve(p));
+  try {
+    const folder = path.resolve(dir);
+    if (!unlinked(folder) || !fs.lstatSync(folder).isDirectory()) return false;
+    if (!same(fs.realpathSync.native(path.dirname(folder)), fs.realpathSync.native(os.tmpdir()))) return false;
+    if (!/^mc-design-[A-Za-z0-9]{6}$/.test(path.basename(folder))) return false;
+    if (underNative(folder, PROJECT_ROOT) !== false) return false;
+    const entries = fs.readdirSync(folder);
+    if (entries.length !== 1 || entries[0] !== "prompt.txt") return false;
+    const brief = path.join(folder, "prompt.txt");
+    return fs.lstatSync(brief).isFile() && unlinked(brief);
+  } catch {
+    return false;
+  }
+}
+
+function ownFolderFlagRefused(toolId, args, cwd) {
+  if (toolId !== "codex" || !args.includes("--skip-git-repo-check")) return null;
+  const images = args.filter((a, i) => args[i - 1] === "-i");
+  if (images.length ? isPictureWorkFolder(cwd, images) : isOwnWorkFolder(cwd)) return null;
+  return { ok: false, reaped: false, reason: "picture_flag_refused", detail: "--skip-git-repo-check is allowed only for a call sent from its own temporary folder, holding its pictures or only its brief", stdout: "", stderr: "", exitCode: null };
+}
+
 const ARG_POLICY = {
   codex: {
     subcommands: new Set(["exec"]),
-    boolFlags: new Set(["-"]),
+    boolFlags: new Set(["-", "--skip-git-repo-check"]),
     valueFlags: {
       "--sandbox": (v) => SANDBOX.test(v),
       "--disable": (v) => v === "code_mode_host",
@@ -161,6 +230,7 @@ const ARG_POLICY = {
       "--model": (v) => TOKEN.test(v),
       "-c": (v) => /^[a-z0-9_]+=[A-Za-z0-9._-]+$/i.test(v),
       "-o": (v) => isInRepo(v) || isUnderDir(v, os.tmpdir()),
+      "-i": isPictureFile,
     },
     positionals: (v) => v === "-",
   },
@@ -650,6 +720,8 @@ function treeKill(pid) {
 function safeSpawnSync(toolId, args, opts = {}) {
   const argCheck = assertArgs(toolId, args || []);
   if (!argCheck.ok) return { ok: false, reaped: false, reason: "arg_policy_violation", violations: argCheck.violations, stdout: "", stderr: "", exitCode: null };
+  const flagRefusal = ownFolderFlagRefused(toolId, args || [], opts.cwd);
+  if (flagRefusal) return flagRefusal;
   const tool = resolveTool(toolId, opts.resolve || {});
   if (!tool.ok) return { ok: false, reaped: false, reason: "tool_resolution_refused", detail: tool.reason, stdout: "", stderr: "", exitCode: null };
 
@@ -733,6 +805,8 @@ function safeSpawnFile(toolId, args, opts = {}) {
   }
   const argCheck = assertArgs(toolId, args || []);
   if (!argCheck.ok) return { ok: false, reaped: false, reason: "arg_policy_violation", violations: argCheck.violations, stdout: "", stderr: "", exitCode: null };
+  const flagRefusal = ownFolderFlagRefused(toolId, args || [], opts.cwd);
+  if (flagRefusal) return flagRefusal;
 
   const outFile = path.resolve(opts.outFile);
   const sentinel = outFile + ".done";
@@ -850,4 +924,4 @@ function safeSpawnFile(toolId, args, opts = {}) {
   };
 }
 
-module.exports = { isClaudePermissionSettings, claudeSettingsNeedsNative, nativeReal, underNative, npmCodexPackage, resolveTool, whichAll, toolVersion, compareVer, isNpmGlobalPath, pickCodexCandidate, assertArgs, normalizeStdin, treeKill, safeSpawnSync, safeSpawnFile, TOOL_IDS, ARG_POLICY, PROJECT_ROOT, CMDLINE_MAX, assembledCmdlineLen, AGY_FORBIDDEN_SKIP_PERM, AGY_NO_TOOLS_ARGS, AGY_NO_TOOLS_SETTINGS, withCodexHome, DEFAULT_CODEX_HOME, resolveCodexHome };
+module.exports = { isPictureWorkFolder, isOwnWorkFolder,isClaudePermissionSettings, claudeSettingsNeedsNative, nativeReal, underNative, npmCodexPackage, resolveTool, whichAll, toolVersion, compareVer, isNpmGlobalPath, pickCodexCandidate, assertArgs, normalizeStdin, treeKill, safeSpawnSync, safeSpawnFile, TOOL_IDS, ARG_POLICY, PROJECT_ROOT, CMDLINE_MAX, assembledCmdlineLen, AGY_FORBIDDEN_SKIP_PERM, AGY_NO_TOOLS_ARGS, AGY_NO_TOOLS_SETTINGS, withCodexHome, DEFAULT_CODEX_HOME, resolveCodexHome };

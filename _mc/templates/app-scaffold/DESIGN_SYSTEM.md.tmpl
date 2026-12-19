@@ -21,6 +21,14 @@ to the artifact contracts.
 | Primitives | `src/components/ui/` | `button`, `card`, `input`, `label`, `dialog` (baseline). |
 | Hardening | `next.config.ts` | Security headers (X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, HSTS). |
 
+## Layout and type
+
+- The app area uses the width: `max-w-[var(--width-app)]` (80rem). Never box an app screen in `max-w-2xl`.
+- Prose is capped at 48rem (`--width-prose`); a form at 28rem (`--width-form`).
+- Type steps: 14 / 16 / 20 / 24 / 30 / 48 px. Spacing sits on a 4 px grid.
+- A warning about something that cannot be undone uses the destructive token, bold, above its action.
+- The brand hue (`--brand` in `globals.css`) is the one value a design direction changes first; `--primary` and `--ring` follow it.
+
 ## Extend (do NOT hand-roll)
 
 Add more primitives with the standard tool — they land in `src/components/ui/`

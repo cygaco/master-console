@@ -35,11 +35,16 @@ function isInstallRecord(rec) {
   );
 }
 
+function isUnfinishedInstallRecord(rec) {
+  return !!rec && /^mc\/framework-installed\//.test(String(rec.$schema || "")) && rec.installInProgress === true;
+}
+
 function hasInstallRecord(root) {
   try {
     const fip = path.join(root, ".claude", "framework-installed.json");
     if (!fs.existsSync(fip)) return false;
-    return isInstallRecord(JSON.parse(fs.readFileSync(fip, "utf8").replace(/^﻿/, "")));
+    const rec = JSON.parse(fs.readFileSync(fip, "utf8").replace(/^﻿/, ""));
+    return isInstallRecord(rec) || isUnfinishedInstallRecord(rec);
   } catch {
     return false;
   }

@@ -580,9 +580,9 @@ function rollbackRecorded(txDir, targetRoot, snapshot, st) {
         refuseOutside(txDir, m.dest, outside, st);
         continue;
       }
-      const written = deltas.find(
-        (r) => r.kind === "metadata-written" && r.dest === m.dest,
-      );
+      const written = deltas
+        .filter((r) => r.kind === "metadata-written" && r.dest === m.dest)
+        .pop();
       if (written && written.sha256 !== current) {
         notRestored.add(m.dest);
         leave(m.dest);

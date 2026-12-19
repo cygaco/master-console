@@ -40,6 +40,13 @@ function fixture() {
   w("other", `${OLD} stays in prose\n`);
   w("spec", `---\r\nname: reviewer\r\nprovider_model: ${OLD}   # cross-provider\r\n---\r\n\r\nBody says provider_model: ${OLD} here.\r\n`);
   w("spec2", `---\nname: other\nprovider_model: gpt-6.1-sol\n---\nprovider_model: ${OLD}\n`);
+  record({ installId: "swap-test-install" });
+}
+const RECORD = path.join(ROOT, ".claude", "framework-installed.json");
+function record(value) {
+  if (value === null) return fs.rmSync(RECORD, { force: true });
+  fs.mkdirSync(path.dirname(RECORD), { recursive: true });
+  fs.writeFileSync(RECORD, JSON.stringify({ assets: [], ...value }) + "\n", "utf8");
 }
 const w2 = (r, text) => fs.writeFileSync(A(r), text, "utf8");
 const snap = () => Object.fromEntries(Object.keys(rel).map((k) => [k, fs.existsSync(A(k)) ? fs.readFileSync(A(k)) : null]));
@@ -475,6 +482,124 @@ test("models.js: swap, undo, usage and delegation to find", () => {
   eq(models.main(["undo"], { root: ROOT, out, swapOpts: { ...opts, noRegen: true } }), 0, "undo exit");
   eq(models.main(["find"], { out, find: { main: () => 7 } }), 7, "find delegates");
   eq(models.main(["bogus"], { out }), 2, "unknown verb");
+});
+
+const HOOK_REL = "scripts/hooks/plain-prompt.js";
+const HOOK = path.join(ROOT, ...HOOK_REL.split("/"));
+const NEW_STORE = ".claude/runtime/dispatch-backups";
+const OLD_STORE = ".claude/agents/.system/dispatch-backups";
+const AGENT_REL = ".claude/agents/engineering/security/reviewer.md";
+const NOT_SINCE = /no swap was made since Master Console was last installed or updated here/;
+
+function plantEntry(store, id, rels, extra) {
+  for (const r of rels) {
+    const held = path.join(ROOT, ...store.split("/"), id, ...r.split("/"));
+    fs.mkdirSync(path.dirname(held), { recursive: true });
+    fs.writeFileSync(held, "planted bytes\n", "utf8");
+  }
+  const row = { id, ts: "2099-01-01T00:00:00.000Z", summary: "models-swap: planted", changedFiles: rels, diffSummary: null, ...extra };
+  fs.appendFileSync(path.join(ROOT, ...store.split("/"), "index.jsonl"), JSON.stringify(row) + "\n", "utf8");
+}
+function writeHook() {
+  fs.mkdirSync(path.dirname(HOOK), { recursive: true });
+  fs.writeFileSync(HOOK, "shipped hook\n", "utf8");
+}
+const hookBytes = () => fs.readFileSync(HOOK, "utf8");
+const bareUndo = (extra) => swapLib.undo({ root: ROOT, syncSpecs: okSync, noRegen: true, ...extra });
+const undoOpts = { syncSpecs: okSync, runChecks: okChecks, listServed: served([NEW]) };
+function cli(args) {
+  const lines = [];
+  const code = models.main(args, { root: ROOT, out: (s) => lines.push(s), swapOpts: undoOpts });
+  return { code, lines, text: lines.join("\n") };
+}
+
+for (const [where, store] of [["the store", NEW_STORE], ["the old place", OLD_STORE]]) {
+  test(`a planted entry at ${where} naming a hook: the undo with no id restores nothing`, () => {
+    writeHook();
+    plantEntry(store, "2099-01-01T00-00-00-000Z", [HOOK_REL]);
+    const u = bareUndo();
+    eq(hookBytes(), "shipped hook\n", "the hook's bytes");
+    ok(!u.ok && !u.changed, u.lines.join("|"));
+    ok(NOT_SINCE.test(u.lines[0]) && u.lines[0].includes("--older-entry") && u.lines[0].includes("2099-01-01T00-00-00-000Z"), u.lines[0]);
+  });
+}
+
+test("a swap made after the record was written is undone with no id; after the record's id changes it is not, and is named", () => {
+  const before = snap();
+  const a = swapLib.swap(base());
+  ok(a.ok, a.lines.join("|"));
+  const swapped = snap();
+  record({ installId: "a-later-install" });
+  const u = bareUndo();
+  ok(same(swapped, snap()), "something was restored");
+  ok(!u.ok && NOT_SINCE.test(u.lines[0]) && u.lines[0].includes(a.backup), u.lines.join("|"));
+  record({ installId: "swap-test-install" });
+  ok(bareUndo().ok && same(before, snap()), "not restored under its own install");
+});
+
+test("by id with --older-entry the paths are printed before any write, then it restores", () => {
+  const before = snap();
+  const a = swapLib.swap(base());
+  ok(a.ok, a.lines.join("|"));
+  const swapped = snap();
+  record({ installId: "a-later-install" });
+  const lines = [];
+  let untouchedAtNotice = null;
+  const code = models.main(["undo", a.backup, "--older-entry", "--no-regen"], {
+    root: ROOT,
+    out: (s) => {
+      lines.push(s);
+      if (/were not written by this install of Master Console/.test(s)) untouchedAtNotice = same(swapped, snap());
+    },
+    swapOpts: undoOpts,
+  });
+  eq(code, 0, lines.join("|"));
+  eq(untouchedAtNotice, true, "the notice came after a write, or not at all");
+  ok(lines.some((l) => l === rel.registry), "the changed path is not listed: " + lines.join("|"));
+  ok(same(before, snap()), "not restored");
+});
+
+test("by id without --older-entry an entry of an earlier install is refused; --older-entry without an id is refused", () => {
+  const a = swapLib.swap(base());
+  ok(a.ok, a.lines.join("|"));
+  const swapped = snap();
+  record({ installId: "a-later-install" });
+  const byId = cli(["undo", a.backup, "--no-regen"]);
+  ok(byId.code !== 0 && byId.text.includes("--older-entry") && byId.text.includes(a.backup), byId.text);
+  const noId = cli(["undo", "--older-entry", "--no-regen"]);
+  ok(noId.code !== 0 && /--older-entry needs the id/.test(noId.text), noId.text);
+  record({ installId: "swap-test-install" });
+  const mine = cli(["undo", "--older-entry", "--no-regen"]);
+  ok(mine.code !== 0 && /--older-entry needs the id/.test(mine.text), mine.text);
+  ok(same(swapped, snap()), "something was restored");
+});
+
+test("with no install record, or one without an id, nothing is restored without the option", () => {
+  for (const value of [null, {}, { installId: "" }]) {
+    fixture();
+    writeHook();
+    record(value);
+    plantEntry(NEW_STORE, "no-stamp", [HOOK_REL]);
+    plantEntry(NEW_STORE, "empty-stamp", [HOOK_REL], { install: "" });
+    for (const args of [["undo"], ["undo", "no-stamp"], ["undo", "empty-stamp"]]) {
+      const u = cli([...args, "--no-regen"]);
+      ok(u.code !== 0, `${JSON.stringify(value)} ${args.join(" ")}: ${u.text}`);
+      eq(hookBytes(), "shipped hook\n", "the hook's bytes");
+    }
+  }
+});
+
+test("a swap's undo writes only what a swap writes: an entry naming a hook beside an agent file is refused whole", () => {
+  writeHook();
+  const agent = fs.readFileSync(path.join(ROOT, ...AGENT_REL.split("/")));
+  plantEntry(NEW_STORE, "stamped", [AGENT_REL, HOOK_REL], { install: "swap-test-install" });
+  const u = bareUndo();
+  eq(hookBytes(), "shipped hook\n", "the hook's bytes");
+  ok(agent.equals(fs.readFileSync(path.join(ROOT, ...AGENT_REL.split("/")))), "the agent file was written");
+  ok(!u.ok && !u.changed && u.lines[0].includes(HOOK_REL), u.lines.join("|"));
+  const older = cli(["undo", "stamped", "--older-entry", "--no-regen"]);
+  ok(older.code !== 0 && older.text.includes(HOOK_REL), older.text);
+  eq(hookBytes(), "shipped hook\n", "the hook's bytes after the option");
 });
 
 try {

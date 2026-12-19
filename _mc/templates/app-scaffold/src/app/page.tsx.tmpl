@@ -1,14 +1,7 @@
 "use client";
 
-import { Rocket } from "lucide-react";
+import { Gauge, Layers, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { evaluateTelemetryChain } from "@/lib/telemetry/chain";
 import {
   ACTIVATION_DEFINITION,
@@ -44,31 +37,51 @@ function handleCoreLoopExample() {
   });
 }
 
+const FEATURES = [
+  { icon: Layers, title: "Built on real primitives", text: "Buttons, cards and dialogs that already carry focus rings, tokens and accessible names." },
+  { icon: Gauge, title: "Responsive from day one", text: "Checked at desktop, tablet and phone widths, so nothing is clipped or scrolls sideways." },
+  { icon: ShieldCheck, title: "Hardened by default", text: "Security headers are set and the framework is not advertised in a response header." },
+];
+
 export default function Home() {
   return (
-    <main className="mx-auto flex min-h-screen max-w-2xl flex-col items-center justify-center gap-6 p-8">
-      <Card className="w-full">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Rocket className="size-5" aria-hidden />{" "}
-            <span>{{SLUG}}</span>
-          </CardTitle>
-          <CardDescription>
-            Scaffolded with MC - Next.js App Router, Tailwind v4, shadcn/ui,
-            Radix, Lucide. Build on the primitives in{" "}
-            <code className="rounded bg-muted px-1 py-0.5 text-sm">
-              src/components/ui
-            </code>{" "}
-            - never hand-roll a raw &lt;button&gt; or &lt;input&gt;.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-3">
-          <Button onClick={handleCoreLoopExample}>Primary</Button>
-          <Button variant="secondary">Secondary</Button>
-          <Button variant="outline">Outline</Button>
-          <Button variant="ghost">Ghost</Button>
-        </CardContent>
-      </Card>
-    </main>
+    <div className="flex min-h-screen flex-col">
+      <header className="border-b">
+        <div className="mx-auto flex w-full max-w-[var(--width-app)] items-center justify-between gap-4 px-4 py-3 sm:px-6">
+          <span className="text-lg font-semibold">{{SLUG}}</span>
+          <nav aria-label="Account" className="flex items-center gap-2">
+            <Button variant="ghost">Log in</Button>
+            <Button onClick={handleCoreLoopExample}>Sign up</Button>
+          </nav>
+        </div>
+      </header>
+      <main className="flex-1">
+        <section className="mx-auto flex w-full max-w-[var(--width-app)] flex-col items-start gap-6 px-4 py-16 sm:px-6 sm:py-24">
+          <h1 className="max-w-[var(--width-prose)] text-3xl font-semibold tracking-tight sm:text-5xl">
+            Say what {{SLUG}} does in one clear line
+          </h1>
+          <p className="max-w-[var(--width-prose)] text-lg text-muted-foreground">
+            Replace this line with who it is for and what they get.
+          </p>
+          <Button size="lg" onClick={handleCoreLoopExample}>Get started</Button>
+        </section>
+        <section aria-label="Features" className="mx-auto w-full max-w-[var(--width-app)] px-4 pb-16 sm:px-6">
+          <ul className="grid gap-6 sm:grid-cols-3">
+            {FEATURES.map(({ icon: Icon, title, text }) => (
+              <li key={title} className="flex flex-col gap-2 rounded-lg border bg-card p-5 text-card-foreground">
+                <Icon className="size-5 text-primary" aria-hidden />
+                <h2 className="text-xl font-semibold">{title}</h2>
+                <p className="text-sm text-muted-foreground">{text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </main>
+      <footer className="border-t">
+        <div className="mx-auto w-full max-w-[var(--width-app)] px-4 py-6 text-sm text-muted-foreground sm:px-6">
+          {{SLUG}}. Built from the MC scaffold.
+        </div>
+      </footer>
+    </div>
   );
 }

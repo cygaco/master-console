@@ -30,7 +30,7 @@ function replaceSpecModel(text, oldId, newId) {
   if (!re.test(m[2])) return text;
   return m[1] + m[2].replace(re, `$1${newId}`) + m[3] + text.slice(m[0].length);
 }
-function specFiles(root, oldId) {
+function agentFiles(root) {
   const out = [];
   const walk = (dir) => {
     let ents = [];
@@ -43,14 +43,17 @@ function specFiles(root, oldId) {
       if (e.name.startsWith(".")) continue;
       const p = path.join(dir, e.name);
       if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith(".md")) {
-        const text = read(p);
-        if (replaceSpecModel(text, oldId, "x") !== text) out.push(p);
-      }
+      else if (e.name.endsWith(".md")) out.push(p);
     }
   };
   walk(abs(root, ".claude/agents"));
   return out.sort();
+}
+function specFiles(root, oldId) {
+  return agentFiles(root).filter((p) => {
+    const text = read(p);
+    return replaceSpecModel(text, oldId, "x") !== text;
+  });
 }
 
 function presetFiles(root) {
@@ -67,6 +70,25 @@ function swapTargets(root) {
   const t = presetFiles(root).map((rel) => ({ rel, kind: "presets" }));
   t.push({ rel: REGISTRY, kind: "registry" }, { rel: PANEL, kind: "panel" });
   return t.filter((x) => fs.existsSync(abs(root, x.rel)));
+}
+
+function swapWritable(root) {
+  return new Set([
+    ...presetFiles(root),
+    REGISTRY,
+    PANEL,
+    CATALOG_ROWS,
+    ".claude/manifest.json",
+    ...agentFiles(root).map((p) => path.relative(root, p).split(path.sep).join("/")),
+  ]);
+}
+
+function withSwapList(refused, entry, root) {
+  const writable = swapWritable(root);
+  const named = new Set(refused.map((r) => r.rel));
+  const changed = Array.isArray(entry.changedFiles) ? entry.changedFiles : [entry.changedFiles];
+  const outside = [...changed, ...require("../dispatch/backup").createdIn(entry)].filter((rel) => !writable.has(rel) && !named.has(rel));
+  return [...refused, ...outside.map((rel) => ({ rel, why: "is not a file a model swap writes" }))];
 }
 
 function usesIn(root, rel, id) {
@@ -314,13 +336,14 @@ function refusedLines(back) {
   return back.refused.length ? back.refused.map(require("../dispatch/backup").refusedLine) : [];
 }
 
-function restoreFrom(root, api, id) {
+function restoreFrom(root, api, id, opts = { ownChange: true }) {
   const entry = api.listBackups().find((b) => b.id === id);
   if (!entry) throw new Error(`no backup named ${id}`);
   const ring = require("../dispatch/backup");
-  const bad = ring.entryRefusals(entry, root);
+  const bad = withSwapList(ring.entryRefusals(entry, root), entry, root);
   if (bad.length) return Object.assign({}, entry, { restoredCount: 0, refused: bad, stopped: ring.stopLine(bad) });
-  const res = api.restoreBackup(id) || {};
+  const res = api.restoreBackup(id, opts) || {};
+  if (res.stopped) return Object.assign({}, entry, { restoredCount: 0, refused: res.refused || [], stopped: res.stopped });
   let deleted = 0;
   for (const rel of ring.createdIn(entry)) {
     if (fs.existsSync(abs(root, rel))) {
@@ -484,21 +507,33 @@ function undo(o) {
   const api = backupApi(o);
   const closed = closedIds(api);
   const all = api.listBackups().filter((b) => String(b.summary || "").startsWith(`${KIND}:`));
+  const ring = require("../dispatch/backup");
+  if (o.olderEntry && !o.id) return fail("--older-entry needs the id of the backup: node scripts/models/models.js undo <id> --older-entry");
   let entry;
   if (o.id) {
     entry = all.find((b) => b.id === o.id);
     if (!entry) return fail(`no swap backup named ${o.id}`);
     if (closed.has(entry.id) && closed.get(entry.id) !== "undone") return fail(`swap ${entry.id} never took effect; nothing to undo`);
+    if (!o.olderEntry && !ring.fromThisInstall(entry)) return fail(ring.olderLine(entry.id));
   } else {
-    entry = all.find((b) => !closed.has(b.id));
+    const open = all.filter((b) => !closed.has(b.id));
+    entry = open.find((b) => ring.fromThisInstall(b));
+    if (!entry && open.length) {
+      const { safeValue } = require("../mc/provider-defaults");
+      return fail(
+        "no swap was made since Master Console was last installed or updated here; an earlier one is undone only by naming it, " +
+          `\`node scripts/models/models.js undo <id> --older-entry\` (ids: ${open.slice(0, 5).map((b) => safeValue(b.id)).join(", ")})`,
+      );
+    }
     if (!entry) return fail("no swap in effect to undo");
   }
-  const ring = require("../dispatch/backup");
-  const bad = ring.entryRefusals(entry, root);
+  const bad = withSwapList(ring.entryRefusals(entry, root), entry, root);
   if (bad.length) return fail(ring.stopLine(bad));
   const snap = takeBackup(root, api, entry.changedFiles.map((rel) => abs(root, rel)), { summary: `pre-undo snapshot before restoring ${entry.id}` });
   if (snap.error) return fail(snap.error);
-  const back = restoreFrom(root, api, entry.id);
+  const print = o.print || ((line) => process.stdout.write(`${line}\n`));
+  const back = restoreFrom(root, api, entry.id, o.olderEntry ? { olderEntry: true, onPreview: (lines) => lines.forEach(print) } : {});
+  if (back.stopped) return fail(back.stopped);
   closeBackup(api, entry.id, "undone");
   const sync = (o.syncSpecs || defaultSync)(root, false);
   const regen = o.noRegen ? null : (o.regen || defaultRegen)(root);

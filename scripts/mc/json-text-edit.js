@@ -52,31 +52,46 @@ function insertMember(text, node, key, literal, eol, unit) {
   return text.slice(0, last.value.end) + "," + sep + member + text.slice(last.value.end);
 }
 
-function setMcBoolean(text, key, value) {
+function removeMember(text, node, index) {
+  const { members } = node;
+  if (members.length === 1) return text.slice(0, node.start) + "{}" + text.slice(node.end);
+  if (index === 0) return text.slice(0, members[0].keyStart) + text.slice(members[1].keyStart);
+  return text.slice(0, members[index - 1].value.end) + text.slice(members[index].value.end);
+}
+
+function setMcLiteral(text, key, literal) {
   JSON.parse(text.replace(/^﻿/, ""));
   const bom = text.startsWith("﻿") ? "﻿" : "";
   const body = text.slice(bom.length);
   const eol = body.includes("\r\n") ? "\r\n" : "\n";
   const m = body.match(/^[ \t]+(?=")/m);
   const unit = m ? m[0] : "  ";
-  const literal = value ? "true" : "false";
   const root = scan(body);
   if (root.type !== "object") return null;
   if (root.members.filter((x) => x.key === "mc").length > 1) throw new Error("the setting 'mc' appears more than once, so nothing was changed");
   const mc = root.members.find((x) => x.key === "mc");
   let out;
   if (!mc) {
+    if (literal === null) return text;
     out = insertMember(body, root, "mc", `{${eol}${lineIndent(body, root.start)}${unit}${unit}${JSON.stringify(key)}: ${literal}${eol}${lineIndent(body, root.start)}${unit}}`, eol, unit);
   } else if (mc.value.type !== "object") {
     return null;
   } else {
     if (mc.value.members.filter((x) => x.key === key).length > 1) throw new Error(`the setting '${key}' appears more than once, so nothing was changed`);
-    const hit = mc.value.members.find((x) => x.key === key);
-    out = hit
-      ? body.slice(0, hit.value.start) + literal + body.slice(hit.value.end)
-      : insertMember(body, mc.value, key, literal, eol, unit);
+    const at = mc.value.members.findIndex((x) => x.key === key);
+    const hit = mc.value.members[at];
+    if (literal === null) out = hit ? removeMember(body, mc.value, at) : body;
+    else {
+      out = hit
+        ? body.slice(0, hit.value.start) + literal + body.slice(hit.value.end)
+        : insertMember(body, mc.value, key, literal, eol, unit);
+    }
   }
   return bom + out;
 }
 
-module.exports = { setMcBoolean };
+const setMcBoolean = (text, key, value) => setMcLiteral(text, key, value ? "true" : "false");
+const setMcString = (text, key, value) => setMcLiteral(text, key, JSON.stringify(String(value)));
+const removeMcKey = (text, key) => setMcLiteral(text, key, null);
+
+module.exports = { setMcBoolean, setMcString, removeMcKey };

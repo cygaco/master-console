@@ -239,6 +239,11 @@ node scripts/bootstrap/spinup-orchestrate.js [<step>] \
   consumer fulfills it then re-invokes `--resume`.
 - Phase-state persists to `.mc/spinup-state.json` (completed steps, `lastAttempt`,
   `finishedAt`); `--resume` runs the first missing steps, `<step>` re-runs exactly one.
+- The project folder comes only from where the setup runs or from `--repo-root`. A folder
+  saved in `.mc/spinup-state.json` that differs is ignored and named in one line, and nothing
+  saved there chooses a folder that is run or written. So after setup creates a new project,
+  continue it with `--repo-root <new folder>` (with `--intent` and `--name` again: the new
+  folder has no saved state yet), and pass again a brief that lies outside the folder.
 - Seam + anti-degrade + headless-contract tests: `node scripts/bootstrap/test-spinup-orchestrate.js`.
 
 ## The remote is the person's line

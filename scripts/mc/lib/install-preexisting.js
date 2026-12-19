@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { isFrameworkViewDest, destToMirrorRel } = require("../views/populate-source");
 const { safeValue } = require("../provider-defaults");
+const { INSTALL_RECORD_REL } = require("./install-record");
 
 const ACTION_FOLDERS = [
   ".claude/commands/",
@@ -16,6 +17,8 @@ const ACTION_FOLDERS = [
   "_mc/output-styles/",
   "_mc/rules/",
 ];
+
+const FIRST_BUILD_STATE = [".mc/first-build.json", ".mc/first-build"];
 
 const SETTINGS_DEFAULTS_REL = "_mc/settings/defaults.json";
 const MAX_NAMED = 5;
@@ -69,6 +72,34 @@ function nodeShadows(rel) {
     out.push(folder, `${folder}.js`, `${folder}.json`, `${folder}.node`, `${folder}/package.json`);
   }
   return out;
+}
+
+function shadowMap(covered) {
+  const out = new Map();
+  for (const rel of covered.keys()) {
+    for (const shadow of nodeShadows(rel)) {
+      if (!covered.has(shadow) && !out.has(shadow)) out.set(shadow, rel);
+    }
+  }
+  return out;
+}
+
+const shadowPaths = (mcRoot, shipManifest) => [...shadowMap(coveredPaths(mcRoot, shipManifest)).keys()];
+
+function shadowRefusals({ target, mcRoot, shipManifest }) {
+  const found = [];
+  for (const [shadow, rel] of shadowMap(coveredPaths(mcRoot, shipManifest))) {
+    let st;
+    try {
+      st = fs.lstatSync(path.join(target, ...shadow.split("/")));
+    } catch (e) {
+      if (e.code !== "ENOENT" && e.code !== "ENOTDIR") found.push({ rel: shadow, why: `cannot be checked (${e.code || "error"})` });
+      continue;
+    }
+    if (st.isDirectory() && !st.isSymbolicLink()) continue;
+    found.push({ rel: shadow, why: st.isSymbolicLink() ? "is a link" : `sits where Node looks before ${rel}` });
+  }
+  return found;
 }
 
 function shippedTemplatePaths(shipManifest) {
@@ -233,21 +264,34 @@ function preexistingRefusals({ target, mcRoot, shipManifest }) {
     if (!bytes.equals(shippedBytes)) flag(rel, "is not this version's copy");
   }
 
-  for (const rel of covered.keys()) {
-    for (const shadow of nodeShadows(rel)) {
-      if (covered.has(shadow) || found.has(shadow)) continue;
+  for (const rel of FIRST_BUILD_STATE) {
+    const parts = rel.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const sub = parts.slice(0, i).join("/");
       let st;
       try {
-        st = fs.lstatSync(path.join(target, ...shadow.split("/")));
+        st = fs.lstatSync(path.join(target, ...parts.slice(0, i)));
       } catch (e) {
-        if (e.code === "ENOENT" || e.code === "ENOTDIR") continue;
-        flag(shadow, `cannot be checked (${e.code || "error"})`);
-        continue;
+        if (e.code === "ENOENT") break;
+        flag(sub, `cannot be checked (${e.code || "error"})`);
+        break;
+      }
+      if (i === parts.length) {
+        flag(rel, "is the first build's own state, which only a first build started after the install writes");
+        break;
       }
       if (st.isDirectory() && !st.isSymbolicLink()) continue;
-      flag(shadow, st.isSymbolicLink() ? "is a link" : `sits where Node looks before ${rel}`);
+      flag(sub, st.isSymbolicLink() ? "is a link where Master Console keeps its first-build state" : "is not a folder where Master Console keeps its first-build state");
+      break;
     }
   }
+
+  try {
+    if (fs.lstatSync(path.join(target, ...INSTALL_RECORD_REL.split("/"))).isSymbolicLink()) flag(INSTALL_RECORD_REL, "is a link");
+  } catch {
+  }
+
+  for (const { rel, why } of shadowRefusals({ target, mcRoot, shipManifest })) flag(rel, why);
 
   scanTemplatesFolder(target, new Set([...covered.keys(), ...shippedTemplatePaths(shipManifest)]), flag);
 
@@ -256,18 +300,31 @@ function preexistingRefusals({ target, mcRoot, shipManifest }) {
 
 function refusalLines(refusals, { verbose = false } = {}) {
   const isLink = (r) => r.why === "is a link";
-  const others = refusals.filter((r) => !isLink(r));
+  const isFirstBuild = (r) => r.rel === ".mc" || FIRST_BUILD_STATE.includes(r.rel);
+  const firstBuild = refusals.filter((r) => !isLink(r) && isFirstBuild(r));
+  const others = refusals.filter((r) => !isLink(r) && !isFirstBuild(r));
   const named = others.slice(0, MAX_NAMED).map((r) => safeValue(r.rel));
   const more = others.length - named.length;
-  const lines = [
-    others.length === 0
-      ? "Not installed: a folder on the way to Master Console's files, or a file at one of their paths, is a link, so nothing was installed."
-      : `Not installed: ${others.length} file(s) here sit at Master Console's own paths or where Node would load them before its files, ` +
+  const lines = [];
+  if (others.length > 0) {
+    lines.push(
+      `Not installed: ${others.length} file(s) here sit at Master Console's own paths or where Node would load them before its files, ` +
         `and are not this version's copies, so the installer runs nothing in this folder: ${named.join(", ")}${more > 0 ? ` and ${more} more; --verbose lists them` : ""}. ` +
         "Move them out of the way, or put back this version's copy of one that sits at one of its own paths, then run the installer line again. " +
         "If one of them is your project's own file, leave it: Master Console cannot be installed beside it in this version. " +
         "A project that already runs Master Console updates with /mc:update.",
-  ];
+    );
+  } else if (firstBuild.length === 0) {
+    lines.push("Not installed: a folder on the way to Master Console's files, or a file at one of their paths, is a link, so nothing was installed.");
+  }
+  if (firstBuild.length > 0) {
+    lines.push(
+      `${others.length > 0 ? "Also here" : "Not installed, so nothing was changed"}: ${firstBuild.map((r) => safeValue(r.rel)).join(", ")}. ` +
+        "That is where a first build that Master Console started in this project keeps its state; " +
+        "if you started this project's first build here, move `.mc/first-build.json` and `.mc/first-build` out of the project, run the installer line again, then put them back; " +
+        "if you did not, leave them out: your install did not write them.",
+    );
+  }
   if (verbose) for (const r of refusals) lines.push(`  ${safeValue(r.rel)}: ${r.why}`);
   else for (const r of refusals.filter(isLink)) lines.push(`  ${safeValue(r.rel)}: is a link, so nothing is written through it`);
   return lines;
@@ -282,6 +339,8 @@ function gateLines({ target, mcRoot, verbose = false }) {
 
 module.exports = {
   preexistingRefusals,
+  shadowPaths,
+  shadowRefusals,
   linkedParents,
   gateRels,
   refusalLines,
@@ -289,4 +348,5 @@ module.exports = {
   readShipManifest,
   ACTION_FOLDERS,
   OWN_WRITE_FOLDERS,
+  FIRST_BUILD_STATE,
 };

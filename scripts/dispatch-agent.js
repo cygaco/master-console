@@ -729,6 +729,17 @@ const providerOverride = rawProviderOverride
     rawProviderOverride.toLowerCase()
   : null;
 const modelOverride = (parseFlag("--model") || "").trim() || null;
+const images = [];
+for (let i = 0; i < restArgs.length; i++) {
+  if (restArgs[i] !== "--image") continue;
+  const value = restArgs[++i];
+  if (!value || value.startsWith("-")) {
+    console.error(JSON.stringify({ ok: false, error: "--image needs a file" }));
+    process.exit(2);
+  }
+  images.push(path.resolve(value));
+}
+const ownFolder = restArgs.includes("--own-folder");
 const domainFlag = parseFlag("--domain");
 let presetId = null;
 try {
@@ -857,6 +868,15 @@ if (resolveOnly) {
   process.exit(0);
 }
 const promptBytes = Buffer.byteLength(prompt, "utf8");
+
+if (images.length && provider !== "openai") {
+  console.log(JSON.stringify({ ok: false, provider, role, error: `the ${role} role resolves to ${provider}, which cannot take a picture here` }));
+  process.exit(1);
+}
+if (ownFolder && provider !== "openai") {
+  console.log(JSON.stringify({ ok: false, provider, role, error: `the ${role} role resolves to ${provider}, which cannot be run from its own folder here` }));
+  process.exit(1);
+}
 
 const dispatchId = presetId || makeDispatchId();
 const dispatchStartedAt = new Date().toISOString();
@@ -1015,13 +1035,14 @@ try {
   const roleModel = resolution ? resolution.model : getRoleModel(role);
   const withPropagatedTimeout = (opts) =>
     propagatedChildBaseMs != null ? { ...opts, timeoutMs: propagatedChildBaseMs } : opts;
-  const runOpts = target.runOpts;
+  const runOpts = { ...target.runOpts, ...(images.length ? { images } : {}), ...(ownFolder ? { ownFolder: true } : {}) };
   result = runProvider(role, prompt, withPropagatedTimeout(runOpts));
 
   if (
     result &&
     !result.ok &&
     result.quota &&
+    !images.length && !ownFolder &&
     !providerOverride &&
     !modelOverride &&
     result.provider &&
