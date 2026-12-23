@@ -20,6 +20,8 @@ function readTracker(root, rel) {
 
 const text = (v) => (typeof v === "string" ? v.trim() : "");
 
+const REQUEST_CAP = 3000;
+
 function openSprint(root, id) {
   if (typeof id !== "string" || !SPRINT_ID.test(id)) return { why: "no sprint id was given in the expected form" };
   const reg = readTracker(root, path.relative(PROJECT, PATHS.sprintActiveRegistry));
@@ -28,12 +30,12 @@ function openSprint(root, id) {
   const status = text(entry.status).toLowerCase();
   if (!status || CLOSED.has(status)) return { why: `sprint ${id} is not open (status: ${status || "none"})` };
   const own = readTracker(root, path.join(path.relative(PROJECT, PATHS.sprintSprints), id, "current.yaml")) || {};
+  const request = text(own.request).slice(0, REQUEST_CAP);
   const brief = [
     ["Sprint", text(own.title) || text(entry.title)],
-    ["Goal", text(own.goal)],
-    ["Request", text(own.request)],
+    ["Request", request],
   ].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
-  return { brief: brief || "(the sprint's record names no title, goal or request)" };
+  return { brief: brief || "(the sprint's record names no title or request)", request: Boolean(request) };
 }
 
 function sprintArg(argv) {

@@ -26,9 +26,12 @@ function get(flag) {
 const id = get("--id");
 const title = get("--title");
 if (!id || !title) {
-  process.stderr.write("Usage: --id <id> --title <title>\n");
+  process.stderr.write("Usage: --id <id> --title <title> [--request <text>]\n");
   process.exit(2);
 }
+const REQUEST_CAP = 3000;
+const requestGiven = typeof get("--request") === "string" ? get("--request").trim() : "";
+const request = requestGiven.slice(0, REQUEST_CAP);
 
 const repo = SPRINT.PROJECT;
 const regPath = SPRINT.activeRegistry;
@@ -45,6 +48,10 @@ const pointer = `.claude/project/sprint/sprints/${id}`;
 
 if (reg.sprints.some((s) => s.id === id)) {
   process.stderr.write(`sprint ${id} already exists\n`);
+  process.exit(1);
+}
+if (fs.existsSync(path.join(repo, pointer, "current.yaml"))) {
+  process.stderr.write(`sprint ${id} was not opened: its folder ${pointer} already holds a record this command did not write; choose another id\n`);
   process.exit(1);
 }
 
@@ -88,7 +95,7 @@ for (const t of [
   const outPath = path.join(sprintDir, t.out);
   if (fs.existsSync(outPath)) continue;
   const tmplText = readText(path.join(tmplDir, t.tmpl));
-  const extra = t.out === "current.yaml" ? { base_commit: baseCommit } : {};
+  const extra = t.out === "current.yaml" ? { base_commit: baseCommit, ...(request ? { request } : {}) } : {};
   if (tmplText !== null) {
     const tail = Object.entries(extra)
       .map(([k, v]) => `${k}: ${JSON.stringify(v)}\n`)
@@ -100,6 +107,11 @@ for (const t of [
   }
 }
 process.stdout.write(`tracker: current.yaml + progress.yaml ready for ${id}\n`);
+process.stdout.write(
+  request
+    ? `request: ${request.length} characters of the person's request written into the sprint's record${requestGiven.length > REQUEST_CAP ? ` (cut from ${requestGiven.length})` : ""}\n`
+    : "request: none given; the design step will write the direction from the sprint's title alone\n",
+);
 
 try {
   const ledger = require("./ledger");

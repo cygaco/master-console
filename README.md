@@ -2,11 +2,15 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.8.0
-**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.8.0))
+**Version:** 2.8.1
+**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.8.1))
 **Skills:** 242 slash commands
 **Hooks:** 87 automated hooks
 **License:** [AGPL-3.0](LICENSE)
+
+## New in 2.8.1
+
+A patch release of four fixes for a sprint's own flow. In a project made from the public copy, the merge guard no longer refuses a sprint's merge over Master Console's own pages or over the form the installer writes the settings file in; on a sprint the design step now sends the person's own request with the sprint's title; and a builder that can run past nine minutes runs in the background form, so its record says what happened. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## New in 2.8.0
 

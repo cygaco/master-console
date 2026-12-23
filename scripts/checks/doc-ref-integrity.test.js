@@ -351,5 +351,110 @@ ok("ADVERSARIAL (disk): a tree with no role signals keeps the full check", () =>
   assert.strictEqual(status, 1);
 });
 
+const FRAMEWORK_DOC = ".claude/commands/session/end.md";
+const FRAMEWORK_TEXT = "Run `node scripts/watch/scorecard.js --lines`.\n";
+const FRAMEWORK_HASH = require("crypto").createHash("sha256").update(FRAMEWORK_TEXT).digest("hex");
+function installedProject(record) {
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), "dri-installed-"));
+  fs.mkdirSync(path.join(proj, ".claude", "commands", "session"), { recursive: true });
+  fs.writeFileSync(path.join(proj, ".claude", "framework-installed.json"), JSON.stringify(record));
+  fs.writeFileSync(path.join(proj, ...FRAMEWORK_DOC.split("/")), FRAMEWORK_TEXT);
+  return proj;
+}
+const TRUSTED = (extra) => ({
+  $schema: "mc/framework-installed/v2",
+  installId: "install-test-1",
+  assets: [{ kind: "commands", src: FRAMEWORK_DOC, dest: FRAMEWORK_DOC, owner: "framework", installedHash: FRAMEWORK_HASH, currentHashAtInstall: FRAMEWORK_HASH }],
+  ...(extra || {}),
+});
+function runCheckArgs(proj, args, extraEnv) {
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: proj, ...(extraEnv || {}) };
+  delete env.MC_REPO_ROLE;
+  delete env.WARPOS_REPO_ROLE;
+  const r = spawnSync("node", [CHECK, "--json", "--enforce", ...(args || [])], { env, encoding: "utf8" });
+  return { status: r.status, out: JSON.parse(r.stdout) };
+}
+
+ok("INSTALLED (disk): a document the install placed is not read, so its dead reference does not stop a merge", () => {
+  const proj = installedProject(TRUSTED());
+  const { status, out } = runCheckArgs(proj);
+  assert.strictEqual(status, 0, JSON.stringify(out.problems));
+  assert.strictEqual(out.frameworkDocsNotRead, 1);
+  assert.ok(out.notes.some((n) => /1 framework document\(s\) not read here/.test(n)), JSON.stringify(out.notes));
+});
+
+ok("ADVERSARIAL (disk): in that installed project the project's own document is still read and still breaks", () => {
+  const proj = installedProject(TRUSTED());
+  fs.writeFileSync(path.join(proj, "NOTES.md"), "see `scripts/no-such.js`\n");
+  const { status, out } = runCheckArgs(proj);
+  assert.strictEqual(status, 1);
+  assert.deepStrictEqual(out.findings.map((f) => `${f.file}|${f.target}`), ["NOTES.md|scripts/no-such.js"]);
+});
+
+ok("ADVERSARIAL (disk): a framework page the project changed is the project's, and is read", () => {
+  const proj = installedProject(TRUSTED());
+  fs.appendFileSync(path.join(proj, ...FRAMEWORK_DOC.split("/")), "And see `scripts/no-such-either.js`.\n");
+  const { status, out } = runCheckArgs(proj);
+  assert.strictEqual(status, 1);
+  assert.strictEqual(out.frameworkDocsNotRead, 0);
+  assert.ok(out.findings.some((f) => f.file === FRAMEWORK_DOC && f.target === "scripts/no-such-either.js"), JSON.stringify(out.findings));
+});
+
+ok("ADVERSARIAL (disk): --public-copy reads every document, even pages an install record lists", () => {
+  const { status, out } = runCheckArgs(installedProject(TRUSTED()), ["--public-copy"]);
+  assert.strictEqual(status, 1);
+  assert.strictEqual(out.frameworkDocsNotRead, 0);
+  assert.ok(out.findings.some((f) => f.file === FRAMEWORK_DOC));
+});
+
+ok("ADVERSARIAL (disk): an install record without an install id keeps the full check", () => {
+  const rec = TRUSTED();
+  delete rec.installId;
+  const { status, out } = runCheckArgs(installedProject(rec));
+  assert.strictEqual(status, 1);
+  assert.strictEqual(out.frameworkDocsNotRead, 0);
+  assert.ok(out.findings.some((f) => f.file === FRAMEWORK_DOC));
+});
+
+ok("ADVERSARIAL (disk): an install record marked in progress keeps the full check", () => {
+  const { status, out } = runCheckArgs(installedProject(TRUSTED({ installInProgress: true })));
+  assert.strictEqual(status, 1);
+  assert.ok(out.findings.some((f) => f.file === FRAMEWORK_DOC));
+});
+
+ok("ADVERSARIAL (disk): the framework repo reads every document, whatever an asset list says", () => {
+  const proj = installedProject(TRUSTED());
+  fs.writeFileSync(path.join(proj, ".claude", "manifest.json"), JSON.stringify({ repoRole: "canonical" }));
+  const { status, out } = runCheckArgs(proj);
+  assert.strictEqual(status, 1);
+  assert.strictEqual(out.frameworkDocsNotRead, 0);
+});
+
+ok("ADVERSARIAL (disk): the role override variable cannot switch the framework documents off", () => {
+  const proj = installedProject(TRUSTED());
+  fs.writeFileSync(path.join(proj, ".claude", "manifest.json"), JSON.stringify({ repoRole: "canonical" }));
+  const { status } = runCheckArgs(proj, [], { MC_REPO_ROLE: "consumer", WARPOS_REPO_ROLE: "consumer" });
+  assert.strictEqual(status, 1);
+});
+
+ok("PUBLIC COPY (disk): --public-copy allows the framework-source-only list, and a test the copy lacks still fails", () => {
+  const proj = sealedProject("canonical");
+  fs.writeFileSync(path.join(proj, "AGENTS.md"), "Emit with `scripts/public-repo/generate.js`.\n");
+  const clean = runCheckArgs(proj, ["--public-copy"]);
+  assert.strictEqual(clean.status, 0, JSON.stringify(clean.out.problems));
+  assert.strictEqual(clean.out.allowedInstallAbsent, 1);
+  fs.writeFileSync(path.join(proj, "CLAUDE.md"), "Enforcer: `scripts/hooks/plain-guard.test.js`.\n");
+  const dirty = runCheckArgs(proj, ["--public-copy"]);
+  assert.strictEqual(dirty.status, 1);
+  assert.deepStrictEqual(dirty.out.findings.map((f) => f.target), ["scripts/hooks/plain-guard.test.js"]);
+});
+
+ok("ADVERSARIAL (disk): without --public-copy the same tree breaks on the framework-source ref too", () => {
+  const proj = sealedProject("canonical");
+  fs.writeFileSync(path.join(proj, "AGENTS.md"), "Emit with `scripts/public-repo/generate.js`.\n");
+  const { status } = runCheckArgs(proj);
+  assert.strictEqual(status, 1);
+});
+
 console.log(`\ndoc-ref-integrity: ${pass}/${pass + fail} pass`);
 process.exit(fail ? 1 : 0);

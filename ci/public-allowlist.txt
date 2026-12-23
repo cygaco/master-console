@@ -791,9 +791,9 @@ framework/admin-panel-registry.json
 framework/hooks.registry.json
 framework/panel-registry.json
 framework/paths.registry.json
-framework/releases/2.8.0/checksums.json
-framework/releases/2.8.0/framework-manifest.json
-framework/releases/2.8.0/release.json
+framework/releases/2.8.1/checksums.json
+framework/releases/2.8.1/framework-manifest.json
+framework/releases/2.8.1/release.json
 framework/state-table.json
 install.ps1
 package.json

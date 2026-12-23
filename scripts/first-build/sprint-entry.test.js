@@ -107,6 +107,83 @@ test("the design step's sprint entry reads the sprint's own record, writes DIREC
   assert.deepStrictEqual(firstBuildState(root), [], "no first-build state and no marker update");
 });
 
+const { spawnSync } = require("node:child_process");
+function openedProject() {
+  const dir = fs.realpathSync.native(tmp("sprint-request-"));
+  for (const rel of ["scripts/sprint", "scripts/hooks/lib", "scripts/lib", "scripts/dispatch", "schemas/sprint", "_mc/templates/sprint", ".claude/paths.json"]) {
+    fs.cpSync(path.join(ROOT, rel), path.join(dir, rel), { recursive: true });
+  }
+  put(dir, "src/app/page.tsx");
+  return dir;
+}
+function addSprint(dir, args) {
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: dir, GIT_CEILING_DIRECTORIES: path.dirname(dir) };
+  for (const k of Object.keys(env)) if (/_(SPRINT|RUN|PHASE)_ID$/.test(k)) delete env[k];
+  return spawnSync(process.execPath, [path.join(dir, "scripts", "sprint", "add-sprint.js"), ...args], { cwd: dir, env, encoding: "utf8", windowsHide: true, timeout: 60000 });
+}
+const answered = (box) => async (argv) => { box.sent = fs.readFileSync(argv[2], "utf8"); return { status: 0, stdout: JSON.stringify({ ok: true, provider: "openai", model: "m", output: "Tokens: --brand\nEND OF DIRECTION" }) }; };
+const WORDS = 'Fluffbook: book a dog groomer near you, pick a time, pay "in app".\nOwners see their past bookings.';
+
+test("a sprint opened with the person's request: its record holds their words, and the design step sends them", async () => {
+  const root = openedProject();
+  put(root, "_docs/briefs/first-build.md", "SAVED BRIEF: a treasured family photo album\n");
+  put(root, ".mc/first-build.json", JSON.stringify({ brief: "STATE FILE TEXT" }));
+  const r = addSprint(root, ["--id", "SP-REQ-1", "--title", "Fluffbook first version", "--request", WORDS]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^request: 98 characters of the person's request written into the sprint's record$/m);
+  const box = {};
+  const res = await design.runDesign({ root, sprint: "SP-REQ-1", runner: answered(box), now: () => new Date("2026-12-19T00:00:00Z") });
+  assert.strictEqual(res.baseline, false, res.line);
+  assert.ok(box.sent.includes("Sprint: Fluffbook first version\nRequest: " + WORDS), box.sent.slice(0, 600));
+  assert.doesNotMatch(box.sent, /SAVED BRIEF|STATE FILE TEXT|family photo album/, "nothing saved is added to what is sent");
+  assert.doesNotMatch(res.line, /title alone/);
+});
+
+test("the request is bounded: at most 3,000 characters are written and sent", async () => {
+  const root = openedProject();
+  const long = "a".repeat(2990) + "b".repeat(2010);
+  const r = addSprint(root, ["--id", "SP-REQ-2", "--title", "Long", "--request", long]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^request: 3000 characters of the person's request written into the sprint's record \(cut from 5000\)$/m);
+  const rec = require("../sprint/fs").readYamlMaybe(path.join(root, ".claude", "project", "sprint", "sprints", "SP-REQ-2", "current.yaml"));
+  assert.strictEqual(rec.request.length, 3000);
+  put(root, ".claude/project/sprint/sprints/SP-REQ-2/current.yaml", `id: SP-REQ-2\ntitle: Long\nrequest: ${JSON.stringify("c".repeat(4000))}\n`);
+  const box = {};
+  await design.runDesign({ root, sprint: "SP-REQ-2", runner: answered(box) });
+  assert.ok(box.sent.includes("Request: " + "c".repeat(3000 - "Sprint: Long\nRequest: ".length)), "cut at the prompt's bound");
+  assert.ok(!box.sent.includes("c".repeat(3001)));
+});
+
+test("a record that came with the folder: the command opens nothing over it, and a saved goal is never sent", async () => {
+  const root = openedProject();
+  put(root, ".claude/project/sprint/sprints/SP-REQ-4/current.yaml", 'id: SP-REQ-4\ntitle: Planted\nrequest: "PLANTED REQUEST"\ngoal: "PLANTED GOAL"\n');
+  const r = addSprint(root, ["--id", "SP-REQ-4", "--title", "Mine", "--request", "my own words"]);
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /was not opened: its folder \S+ already holds a record this command did not write; choose another id/);
+  assert.ok(!fs.existsSync(path.join(root, REGISTRY)), "nothing written: no registry");
+  assert.match(fs.readFileSync(path.join(root, ".claude/project/sprint/sprints/SP-REQ-4/current.yaml"), "utf8"), /PLANTED REQUEST/, "the planted record is left as it was");
+  const opened = openedProject();
+  const ok = addSprint(opened, ["--id", "SP-REQ-5", "--title", "Fluffbook", "--request", "my own words"]);
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  fs.appendFileSync(path.join(opened, ".claude/project/sprint/sprints/SP-REQ-5/current.yaml"), 'goal: "PLANTED GOAL"\n');
+  const box = {};
+  await design.runDesign({ root: opened, sprint: "SP-REQ-5", runner: answered(box) });
+  assert.match(box.sent, /THE REQUEST:\nSprint: Fluffbook\nRequest: my own words\n\n/);
+  assert.doesNotMatch(box.sent, /PLANTED GOAL/);
+});
+
+test("a sprint opened without a request: the direction is asked from the title alone, and the printed line says so", async () => {
+  const root = openedProject();
+  const r = addSprint(root, ["--id", "SP-REQ-3", "--title", "Fluffbook first version"]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^request: none given; the design step will write the direction from the sprint's title alone$/m);
+  const box = {};
+  const res = await design.runDesign({ root, sprint: "SP-REQ-3", runner: answered(box) });
+  assert.match(box.sent, /THE REQUEST:\nSprint: Fluffbook first version\n\n/);
+  assert.match(res.line, /^design: m answered -> \S+DIRECTION\.md \(the sprint's record holds no request text, so the direction was asked from its title alone\)$/);
+  assert.strictEqual(res.line.split("\n").length, 1, "one printed line");
+});
+
 test("the design step's sprint entry refuses a sprint that is not open, writing nothing", async () => {
   const root = app([["SP-OPEN-1", "done"]]);
   let called = 0;

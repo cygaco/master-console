@@ -20,7 +20,7 @@ ADR-0059 counts a pasted document as the person's message. So a long document th
 ## Consequences
 
 - **Security-relevant.** It supersedes ADR-0059's consequence "A pasted document counts as the person's". It keeps ADR-0059's "Who is speaking is decided by a property" as it is.
-- **Enforcers.** `scripts/hooks/lib/plain/paste.test.js`, `scripts/hooks/plain-asked.test.js`, `scripts/hooks/plain-guard.test.js`, `scripts/hooks/lib/plain/asked.test.js`, `scripts/plain/status.test.js` and `scripts/hooks/plain-hooks.test.js`.
+- **Enforcers.** `scripts/hooks/lib/plain/paste.test.js`, `scripts/hooks/plain-asked.test.js`, `scripts/hooks/lib/plain/asked.test.js`, `scripts/plain/status.test.js` and `scripts/hooks/plain-hooks.test.js`.
 - **Not detected.** Nothing detects an app update that stops marking pastes. The "last" date in the `/plain` line is the only signal.
 - **Unmarked pastes.** A paste the app does not mark counts as typed. The smallest marked paste seen was several hundred characters, and a short multi-line paste may not be marked. So a short pasted document with a deploy command may still count.
 - **A mention of the mark.** A typed message that only mentions "pasted_content" is unclean, so a "typed only" command in it is refused.

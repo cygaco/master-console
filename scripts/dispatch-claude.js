@@ -71,7 +71,7 @@ function usage(msg) {
       provider: PROVIDER,
       error: msg,
       usage:
-        "node scripts/dispatch-claude.js <role> <prompt-file | '-'> [--model <m>] (-w | --worktree <path>)  # build roles REQUIRE -w or --worktree",
+        "node scripts/dispatch-claude.js <role> <prompt-file | '-'> [--model <m>] (-w | --worktree <path>) [--background]  # build roles REQUIRE -w or --worktree",
     }),
   );
   process.exit(2);
@@ -99,6 +99,7 @@ function resolveEffectiveEffort(requested, modelId) {
 const worktree = parseFlag("--worktree");
 const passW = argv.includes("-w");
 const reviewFallback = argv.includes("--review-fallback");
+const backgroundFlag = argv.includes("--background");
 
 if (isNetworkPath(promptArg)) usage(REFUSAL_MESSAGE("the prompt file"));
 if (argv.some((a, i) => argv[i - 1] === "--worktree" && isNetworkPath(a))) usage(REFUSAL_MESSAGE("--worktree"));
@@ -391,8 +392,14 @@ if (isBuildChainRole(role)) {
 
 const TIMEOUT_MS = foregroundAwareTimeout(
   parseInt(process.env.DISPATCH_BUILDER_TIMEOUT_MS || `${DEFAULT_TIMEOUT_MS}`, 10),
-  {},
+  { background: backgroundFlag },
 );
+const BACKGROUND_FORM = backgroundFlag || mcEnv.readEnv("DISPATCH_BACKGROUND") === "1";
+if (!BACKGROUND_FORM && isBuildChainRole(role)) {
+  process.stderr.write(
+    `[dispatch-claude] foreground form: this builder is stopped at ${TIMEOUT_MS % 1000 === 0 ? `${TIMEOUT_MS / 1000} s` : `${TIMEOUT_MS} ms`} (the foreground bound); a build that may take longer runs with --background, started as a background command\n`,
+  );
+}
 
 const runCwd = worktreeValid && worktreeReal ? worktreeReal : AGENT_ROOT;
 const childEnv = { ...process.env, CLAUDE_PROJECT_DIR: AGENT_ROOT };
@@ -665,7 +672,9 @@ if (reaped) {
     reason,
     hint:
       reason === "builder_timeout_reap"
-        ? `claude -p --agent ${role} exceeded ${TIMEOUT_MS}ms bound and was killed (likely harness reap / hang).`
+        ? BACKGROUND_FORM
+          ? `claude -p --agent ${role} exceeded ${TIMEOUT_MS}ms bound and was killed (likely harness reap / hang).`
+          : `claude -p --agent ${role} was stopped at the foreground bound (${TIMEOUT_MS} ms); its worktree may hold work it made; a build that may take longer runs with --background, started as a background command.`
         : reason === "builder_zero_byte_reap"
           ? `claude -p --agent ${role} produced 0 bytes of stdout (silent reap — the silent-reap signature).`
           : reason === "builder_spawn_failed"

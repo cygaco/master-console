@@ -82,11 +82,15 @@ project has ended yet) and said in the run's first line; `--profile full` choose
 once (at plan; an ESCALATE stops the run), and leaves the release step out of a first sprint. It keeps one
 security read by a lab other than the builder's, every stop condition, the test stages and the rendered check.
 
-The light path needs none of Master Console's own scripts read. Each step is one command or one file:
+The light path needs none of Master Console's own scripts read. Each step is one command or one file. The sprint is opened
+with the person's own words of this command: `node scripts/sprint/add-sprint.js --id <id> --title "<title>" --request
+"<the request this command was given, word for word>"` (Step 1, item 2 below).
 
-1. The direction, first: `node scripts/first-build/design.js --sprint <id>`
+1. The direction, first: `node scripts/first-build/design.js --sprint <id>` (it sends the sprint's title and the request
+   written when the sprint was opened; a sprint opened without one gets a direction from its title alone, and the line
+   it prints says so)
 2. Requirements, written from the brief, the direction (`_requirements/01-design-system/DIRECTION.md`) and the first-version list (`_mc/templates/first-version/FIRST_VERSION.md`): `.claude/project/sprint/requirements/<id>/prd.md`
-3. One builder, on a prompt file that names those requirements and the direction: `node scripts/dispatch-claude.js frontend-builder <prompt-file> --model sonnet -w`
+3. One builder, on a prompt file that names those requirements and the direction, in the background form: `node scripts/dispatch-claude.js frontend-builder <prompt-file> --model sonnet -w --background`, started as a background command (the Bash tool's background option) and waited for until it ends. A build can take longer than the foreground form's bound (at most 540 s), which stops the builder there and records it as failed while its work exists; in the background form it keeps its full bound (20 minutes by default) and its record in `.claude/runtime/dispatch-completions.jsonl` says what happened. The same form for the fix round's builder in step 8.
 4. Install, build and test, with its commits on the sprint branch: `npm install && npm run build && npm test`
 5. The walkthrough, written as the product's own test `tests/walkthrough.test.js`, run with the server up: `node scripts/first-build/serve.js -- node --test tests/walkthrough.test.js`
 6. The rendered check: `node scripts/first-build/check.js --sprint <id>`. If it says Playwright is not installed, run the command it names once, then run the check again.
@@ -109,8 +113,17 @@ sets up state that the orchestrator can't infer:
    most recent matching file in `.mc/`.
 2. **Ensure a sprint id exists.** If the operator didn't pass
    `--sprint <SP-id>`, run `node scripts/sprint/add-sprint.js --id
-   <new-id> --title "<derived>"` to mint a new sprint in the
-   registry. The orchestrator will use it.
+   <new-id> --title "<derived>" --request "<the request this command was given, word for word>"`
+   to mint a new sprint in the registry. The orchestrator will use it.
+   `--request` carries the person's own words of this command, as one
+   quoted argument (at most 3,000 characters are kept; blank space at
+   either end is not), with a new id: a folder that already holds that
+   sprint's record is refused, and nothing is opened. It is written into
+   the sprint's record, and the design step sends it with the title (the
+   two together within 3,000 characters). Pass
+   nothing else there: not a saved brief, a state file or the roadmap.
+   Without it the design step writes the direction from the title alone,
+   and its printed line says so.
 3. **Pre-flight check.** Run
    `node scripts/sprint/validate-autonomy-config.js` to confirm the
    preset bundle at `paths.sprintFullAutonomy` is healthy. Refuse to

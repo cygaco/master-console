@@ -185,6 +185,46 @@ function fmtJson(obj) {
   return JSON.stringify(obj, null, 2) + "\n";
 }
 
+function keysSorted(v) {
+  if (Array.isArray(v)) return v.map(keysSorted);
+  if (v && typeof v === "object") {
+    return Object.fromEntries(Object.keys(v).sort().map((k) => [k, keysSorted(v[k])]));
+  }
+  return v;
+}
+
+function registeredHooks(hooks) {
+  if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) return null;
+  const lines = [];
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) return null;
+    for (const group of groups) {
+      if (!group || typeof group !== "object" || Array.isArray(group)) return null;
+      if (Object.keys(group).some((k) => k !== "hooks" && k !== "matcher")) return null;
+      if (!Array.isArray(group.hooks)) return null;
+      if (group.matcher !== undefined && typeof group.matcher !== "string") return null;
+      const matcher = group.matcher === undefined || group.matcher === "*" ? "" : group.matcher;
+      for (const handler of group.hooks) {
+        if (!handler || typeof handler !== "object" || Array.isArray(handler)) return null;
+        lines.push(JSON.stringify([event, matcher, keysSorted(handler)]));
+      }
+    }
+  }
+  return lines.sort();
+}
+
+function sameRegisteredHooks(a, b) {
+  let x;
+  let y;
+  try {
+    x = registeredHooks(a);
+    y = registeredHooks(b);
+  } catch {
+    return false;
+  }
+  return !!x && !!y && x.length === y.length && x.every((line, i) => line === y[i]);
+}
+
 function main() {
   const registry = readRegistry();
 
@@ -205,14 +245,18 @@ function main() {
   }
 
   const merged = { ...existing, hooks: buildSettingsHooks(registry) };
-  const settingsRes = writeIfChanged(OUT_SETTINGS, fmtJson(merged));
+  let settingsRes = writeIfChanged(OUT_SETTINGS, fmtJson(merged));
+  if (CHECK_MODE && settingsRes.stale && sameRegisteredHooks(existing.hooks, merged.hooks)) {
+    settingsRes = { changed: false, file: OUT_SETTINGS, otherForm: true };
+  }
   const results = [manifestRes, settingsRes].filter(Boolean);
 
   console.log(`\nscripts/hooks/build.js — registry v${registry.version}`);
   for (const r of results) {
     const rel = path.relative(ROOT, r.file).replace(/\\/g, "/");
     if (CHECK_MODE) {
-      console.log(`  ${r.stale ? "STALE" : "ok   "}  ${rel}`);
+      const note = r.otherForm ? " (the same hooks; the text is not the hook build's own)" : "";
+      console.log(`  ${r.stale ? "STALE" : "ok   "}  ${rel}${note}`);
     } else if (r.changed) {
       console.log(`  wrote  ${rel}`);
     } else {

@@ -145,11 +145,13 @@ async function runDesign({ root, sprint, runner = defaultRunner, now = () => new
   const records = inSprint ? RECORDS : ".mc/first-build";
   if (!inSprint && !firstBuildStarted(root)) return { notStarted: true, baseline: false, model: "", reason: NOT_STARTED, file: out, line: `design: not run: ${NOT_STARTED}` };
   let brief = "";
+  let titleOnly = "";
   if (inSprint) {
     const refused = (why) => ({ refused: true, baseline: false, model: "", reason: why, file: out, line: `design: not run: ${oneLine(why)}` });
     const open = openSprint(root, sprint);
     if (!open.brief) return refused(open.why);
     brief = open.brief;
+    if (!open.request) titleOnly = " (the sprint's record holds no request text, so the direction was asked from its title alone)";
     let kept = false;
     try { kept = fs.existsSync(safefs.assertInside(root, "_requirements/01-design-system/DIRECTION.md")); } catch { }
     if (kept) return { kept: true, baseline: false, model: "", reason: "", file: out, line: `design: kept the existing direction (${path.relative(root, out)}); move that file away to ask for a new one` };
@@ -191,9 +193,9 @@ async function runDesign({ root, sprint, runner = defaultRunner, now = () => new
   safefs.ensureDir(root, "_requirements/01-design-system");
   safefs.writeAtomic(root, "_requirements/01-design-system/DIRECTION.md", text);
   if (!inSprint) updateMarker(root, { designAt: now().toISOString(), designBy: baseline ? "baseline" : model });
-  const line = baseline
+  const line = (baseline
     ? `design: the shipped baseline (${oneLine(reason)}) -> ${path.relative(root, out)}`
-    : `design: ${model} answered -> ${path.relative(root, out)}`;
+    : `design: ${model} answered -> ${path.relative(root, out)}`) + titleOnly;
   return { baseline, model: baseline ? "baseline" : model, reason, file: out, line };
 }
 

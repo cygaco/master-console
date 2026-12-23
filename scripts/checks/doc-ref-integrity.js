@@ -272,7 +272,40 @@ function isInstalledProduct() {
   }
 }
 
-function run() {
+function frameworkDocSet() {
+  let rec = null;
+  try {
+    rec = require("../mc/lib/install-record").readTrustedRecord(ROOT);
+  } catch {
+    return null;
+  }
+  if (!rec) return null;
+  let cHash = null;
+  try {
+    cHash = require("../mc/lib/content-hash");
+  } catch {
+    return null;
+  }
+  const set = new Set();
+  for (const a of rec.assets) {
+    if (!a || typeof a.dest !== "string" || !a.dest) continue;
+    const rel = norm(a.dest).replace(/^\.\//, "");
+    if (!rel.toLowerCase().endsWith(".md")) continue;
+    const want = [a.installedHash, a.currentHashAtInstall].filter((h) => typeof h === "string" && h);
+    if (!want.length) continue;
+    let now = [];
+    try {
+      const file = path.join(ROOT, rel);
+      now = [cHash.contentHash(file), cHash.rawHash(file)];
+    } catch {
+      continue;
+    }
+    if (want.some((w) => now.some((h) => cHash.hashMatches(h, w)))) set.add(rel);
+  }
+  return set;
+}
+
+function run({ publicCopy = false } = {}) {
   const notes = [];
   let allowlist;
   try {
@@ -285,6 +318,14 @@ function run() {
     files = scanFiles();
   } catch (e) {
     return { ok: false, fatal: true, problems: [`canon scan failed: ${e.message}`], notes };
+  }
+  const installed = isInstalledProduct();
+  const frameworkDocs = installed && !publicCopy ? frameworkDocSet() : null;
+  let frameworkDocsNotRead = 0;
+  if (frameworkDocs) {
+    const own = files.filter((rel) => !frameworkDocs.has(norm(rel)));
+    frameworkDocsNotRead = files.length - own.length;
+    files = own;
   }
   const legacy = loadLegacyRename();
   const refs = [];
@@ -303,21 +344,28 @@ function run() {
   }
 
   const legacyRename = { active: legacy.active, surface: legacy.surface, expires: legacy.expires, reason: legacy.reason };
-  const installed = isInstalledProduct();
   const { findings, allowed, allowedRenamed, allowedInstallAbsent } = evaluate({
     refs,
     allowlist,
     legacyRename,
-    installAbsent: installed ? allowlist.installAbsent : null,
+    installAbsent: installed || publicCopy ? allowlist.installAbsent : null,
   });
 
   notes.push(
     `${files.length} canon doc(s) · ${refs.length} repo-path ref(s) · ${findings.length} broken · ${allowed.length - allowedRenamed - allowedInstallAbsent} allowed-absent · ${allowedRenamed} allowed-renamed`,
   );
-  if (installed) notes.push(`${allowedInstallAbsent} refs to framework files an install does not carry`);
+  if (installed && !publicCopy) {
+    notes.push(
+      frameworkDocs
+        ? `${frameworkDocsNotRead} framework document(s) not read here (the install placed them; their references are checked when the framework is released)`
+        : "every document read: the install record is not one the install reader trusts",
+    );
+    notes.push(`${allowedInstallAbsent} refs to framework files an install does not carry`);
+  }
+  if (publicCopy) notes.push(`public copy: ${allowedInstallAbsent} refs to files the public copy leaves out by design`);
   notes.push(`legacy-rename tolerance ${legacyRename.active ? "ON" : "OFF"}: ${legacyRename.reason}`);
   const problems = findings.map((f) => f.message);
-  return { ok: findings.length === 0, fatal: false, problems, notes, findings, allowed, allowedRenamed, allowedInstallAbsent, legacyRename, installed };
+  return { ok: findings.length === 0, fatal: false, problems, notes, findings, allowed, allowedRenamed, allowedInstallAbsent, legacyRename, installed, publicCopy, frameworkDocsNotRead, docsRead: files.length };
 }
 
 function main() {
@@ -326,7 +374,7 @@ function main() {
     process.argv.includes("--enforce") || mcEnv.readEnv("DOC_REF_INTEGRITY_ENFORCE") === "block";
   let res;
   try {
-    res = run();
+    res = run({ publicCopy: process.argv.includes("--public-copy") });
   } catch (e) {
     const msg = String((e && e.message) || e);
     process.stdout.write(
@@ -365,6 +413,7 @@ module.exports = {
   scanFiles,
   loadAllowlist,
   isInstalledProduct,
+  frameworkDocSet,
   isExternalOrAnchor,
   resolveLegacyRename,
   loadLegacyRename,

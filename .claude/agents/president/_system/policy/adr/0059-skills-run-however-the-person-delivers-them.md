@@ -33,7 +33,7 @@ What does not change: no confirmation step is added; the red lines (a new public
 - **Who is speaking is decided by a property.** A message whose first non-space characters are an opening or closing tag ('<' followed by a letter of any script, '_', ':' or '/') other than the paste mark's is not the person, whatever the tag: another agent's message, a notification, or a wrapper an app update adds. Known effect: a person's own message that begins with '<' and one of those characters does not count as theirs. Test: `scripts/hooks/lib/plain/asked.test.js`.
 - **Plain words can miss.** A long message that asks in plain words without naming the skill is not matched by the router, so the refusal tells the person to name it (/x).
 - **No record, no allow.** A session without a person (E), or a record that cannot be read, leaves a deny-class skill refused.
-- **Tests that pin the rule:** `scripts/hooks/plain-guard.test.js` (the guard), `scripts/turbo/walkaway-texts.test.js` and `scripts/hooks/lib/plain/permission-skills.test.js` (the `ask-first` flag on the 14 files).
+- **Tests that pin the rule:** `scripts/hooks/lib/plain/asked.test.js` (the guard's person-asked rule), `scripts/turbo/walkaway-texts.test.js` and `scripts/hooks/lib/plain/permission-skills.test.js` (the `ask-first` flag on the 14 files).
 
 ## Supersedes
 

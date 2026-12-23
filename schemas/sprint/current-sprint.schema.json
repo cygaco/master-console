@@ -59,6 +59,11 @@
       "description": "HEAD of the repo when the sprint was created. The sprint's own commits are base_commit..HEAD. Null or absent on stores that never recorded one."
     },
     "source_request": { "type": "string" },
+    "request": {
+      "type": "string",
+      "maxLength": 3000,
+      "description": "The person's own words of the command that opened the sprint (add-sprint.js --request), at most 3,000 characters, blank space at either end not kept. Written only when the command opens the sprint (it opens nothing over a record already in the sprint's folder). The design step sends them with the title."
+    },
     "interpreted_intent": { "type": "string" },
     "plan_contract": {
       "type": ["string", "null"],

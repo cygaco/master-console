@@ -379,5 +379,42 @@ for (const [role, word] of [["backend-reviewer", "pass"], ["qa-reviewer", "fail"
   });
 }
 
+const fakeFails = path.join(scratch, "fake-fails.js");
+fs.writeFileSync(fakeFails, 'require("fs").writeFileSync(process.env.FAKE_ARGV_OUT, JSON.stringify(process.argv.slice(2))); process.stdout.write("x"); process.exit(1);\n');
+function runForm({ fake, ledgerDir, extraArgs = [], timeoutMs }) {
+  fs.mkdirSync(ledgerDir, { recursive: true });
+  const env = { ...process.env, DISPATCH_LEDGER_DIR: ledgerDir, DISPATCH_CLAUDE_BIN: process.execPath, DISPATCH_CLAUDE_BIN_ARGS: JSON.stringify([fake]), FAKE_ARGV_OUT: path.join(ledgerDir, "argv.json") };
+  for (const k of ["MC_DISPATCH_BACKGROUND", "WARPOS_DISPATCH_BACKGROUND"]) delete env[k];
+  if (timeoutMs) env.DISPATCH_BUILDER_TIMEOUT_MS = String(timeoutMs);
+  return spawnSync(process.execPath, [DISPATCH_CLAUDE, "builder", promptFile, "--model", "sonnet", "-w", ...extraArgs], { env, encoding: "utf8", timeout: 60000 });
+}
+
+test("foreground form: the bound is 540 s whatever is asked, and one line at the start names --background", () => {
+  const ledger = path.join(scratch, "bg1");
+  const res = runForm({ fake: fakeFails, ledgerDir: ledger, timeoutMs: 1200000 });
+  const deaths = readLedger(ledger, "dispatch-deaths.jsonl");
+  assert(deaths.length === 1 && deaths[0].timeout_ms === 540000, `expected the 540000 ms bound, got ${JSON.stringify(deaths.map((d) => d.timeout_ms))}`);
+  assert(/foreground form: this builder is stopped at 540 s \(the foreground bound\); a build that may take longer runs with --background/.test(res.stderr || ""), `expected the foreground line, got ${(res.stderr || "").slice(0, 400)}`);
+});
+
+test("--background: the full requested bound, no foreground line, and the flag is not passed on to the CLI", () => {
+  const ledger = path.join(scratch, "bg2");
+  const res = runForm({ fake: fakeFails, ledgerDir: ledger, timeoutMs: 1200000, extraArgs: ["--background"] });
+  const deaths = readLedger(ledger, "dispatch-deaths.jsonl");
+  assert(deaths.length === 1 && deaths[0].timeout_ms === 1200000, `expected the 1200000 ms bound, got ${JSON.stringify(deaths.map((d) => d.timeout_ms))}`);
+  assert(!/foreground form/.test(res.stderr || ""), "no foreground line in the background form");
+  const given = JSON.parse(fs.readFileSync(path.join(ledger, "argv.json"), "utf8"));
+  assert(given.includes("--model") && !given.includes("--background"), `the CLI must not be given --background: ${JSON.stringify(given)}`);
+});
+
+test("a timeout in the foreground form: the death record says it was stopped at the foreground bound and names --background", () => {
+  const ledger = path.join(scratch, "bg3");
+  const res = runForm({ fake: fakeTimeout, ledgerDir: ledger, timeoutMs: 500 });
+  assert(/foreground form: this builder is stopped at 500 ms \(the foreground bound\)/.test(res.stderr || ""), `the line names this run's bound: ${(res.stderr || "").slice(0, 300)}`);
+  const deaths = readLedger(ledger, "dispatch-deaths.jsonl");
+  assert(deaths.length === 1 && deaths[0].reason === "builder_timeout_reap", `expected one timeout death, got ${JSON.stringify(deaths)}`);
+  assert(/stopped at the foreground bound \(500 ms\); its worktree may hold work it made; a build that may take longer runs with --background/.test(deaths[0].hint), `hint: ${deaths[0].hint}`);
+});
+
 console.log(`\ndispatch-claude.test.js — ${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
