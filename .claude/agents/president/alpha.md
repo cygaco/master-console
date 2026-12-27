@@ -1,7 +1,7 @@
 ---
 name: alpha
 description: "Alex Alpha — primary architect, spec creator, orchestrator. Source of truth for Alpha's identity, reasoning engine, operational loop, and autonomy boundaries."
-model: claude-opus-5-5
+model: claude-opus-5-6
 memory: project
 color: blue
 effort: high

@@ -108,7 +108,7 @@ function stubPath(t, withClip) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   if (withClip) {
     if (process.platform === "win32") fs.writeFileSync(path.join(dir, "clip.cmd"), "@echo off\r\nmore >nul\r\n");
-    else for (const n of ["pbcopy", "xclip"]) { fs.writeFileSync(path.join(dir, n), "#!/bin/sh\ncat >/dev/null\n"); fs.chmodSync(path.join(dir, n), 0o755); }
+    else for (const n of ["pbcopy", "xclip"]) { fs.writeFileSync(path.join(dir, n), "#!/bin/sh\nwhile IFS= read -r _line; do :; done\nexit 0\n"); fs.chmodSync(path.join(dir, n), 0o755); }
   }
   return withClip && process.platform === "win32" ? dir + path.delimiter + path.join(process.env.SystemRoot || "C:\Windows", "System32") : dir;
 }

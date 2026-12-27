@@ -66,12 +66,99 @@ t("PATHS.<key> in a comment is not present in the code view", () => {
 
 console.log("real-repo graph");
 const graph = buildRequireGraph(ROOT);
-const reqEdge = (from, to) => graph.edges.some((e) => e.kind === "require" && e.from === from && e.to === to);
+
+const SRC_LIST = path.join(ROOT, "scripts", "public-repo", "allowlist.txt");
+const PUB_LIST = path.join(ROOT, "ci", "public-allowlist.txt");
+const IS_PUBLIC_COPY = !fs.existsSync(SRC_LIST) && fs.existsSync(PUB_LIST);
+const shipped = (rel) => {
+  if (!IS_PUBLIC_COPY) return false;
+  return fs.readFileSync(PUB_LIST, "utf8").split(/\r?\n/).map((l) => l.trim()).some((l) => l && !l.startsWith("#") && l === rel);
+};
+function matchClose(code, open) {
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    if (code[i] === "{") depth++;
+    else if (code[i] === "}" && --depth === 0) return i;
+  }
+  return -1;
+}
+function requireSites(code, spec) {
+  const esc = spec.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
+  const re = new RegExp(`\\brequire\\(\\s*["']${esc}["']\\s*\\)`, "g");
+  const out = [];
+  let m;
+  while ((m = re.exec(code))) out.push(m.index);
+  return out;
+}
+function insideTry(code, idx) {
+  const re = /\btry\s*\{/g;
+  let m;
+  while ((m = re.exec(code)) && m.index < idx) {
+    const open = m.index + m[0].length - 1;
+    const close = matchClose(code, open);
+    if (close > idx) return true;
+  }
+  return false;
+}
+function afterExistsGuard(code, idx, name) {
+  let outer = -1;
+  for (let i = 0; i < idx; i++) {
+    if (code[i] !== "{") continue;
+    const close = matchClose(code, i);
+    if (close > idx) { outer = i; break; }
+  }
+  if (outer < 0) return false;
+  return new RegExp(`\\bfs\\.existsSync\\(\\s*${name}\\s*\\)`).test(code.slice(outer, idx));
+}
+const reqEdge =(from, to) => graph.edges.some((e) => e.kind === "require" && e.from === from && e.to === to);
 
 t("every static relative require resolves (missing[] empty)", () => {
-  const unexpected = graph.missing.filter((m) => !/(^|\/)open-source\/[^/]+$/.test(String(m.spec)));
-  assert.strictEqual(unexpected.length, 0, JSON.stringify(unexpected.slice(0, 3)));
+  const GUARDED_ABSENT = [
+    { file: "scripts/hooks/session-start.js", spec: "../watch/startup-lines", target: "scripts/watch/startup-lines.js", guard: "try" },
+    { file: "scripts/mc/update.js", spec: "../../migrations/2.3.1-to-2.3.2/001-untrack-transients", target: "migrations/2.3.1-to-2.3.2/001-untrack-transients.js", guard: "exists" },
+  ];
+  const refused = [];
+  const guardedAbsent = (m) => {
+    const g = GUARDED_ABSENT.find((x) => x.file === m.file && x.spec === m.spec);
+    if (!g || !IS_PUBLIC_COPY || fs.existsSync(path.join(ROOT, ...g.target.split("/"))) || shipped(g.target)) return false;
+    let code;
+    try { code = scanSource(fs.readFileSync(path.join(ROOT, ...g.file.split("/")), "utf8")).code; } catch { return false; }
+    const sites = requireSites(code, g.spec);
+    if (!sites.length) { refused.push(`${g.file}: no require("${g.spec}") found`); return false; }
+    const bad = sites.filter((i) => !(g.guard === "try" ? insideTry(code, i) : afterExistsGuard(code, i, "UNTRACK_STEP")));
+    if (bad.length) { refused.push(`${g.file}: unguarded require("${g.spec}") at line ${code.slice(0, bad[0]).split("\n").length}`); return false; }
+    return true;
+  };
+  const unexpected = graph.missing.filter((m) => !/(^|\/)open-source\/[^/]+$/.test(String(m.spec)) && !guardedAbsent(m));
+  assert.strictEqual(unexpected.length, 0, JSON.stringify(unexpected.slice(0, 3)) + (refused.length ? ` exemption refused: ${refused.join("; ")}` : ""));
   assert.ok(graph.counts.filesScanned > 500, `scanned ${graph.counts.filesScanned}`);
+});
+t("guard-check self-test: a guarded require is GREEN, an unguarded one is RED (the exemption never runs in the source tree)", () => {
+  const spec = "../x/y";
+  const sites = (c) => requireSites(c, spec);
+  const tryGreen = 'function f() {\n  try {\n    const { a } = require("../x/y");\n    if (a) { a(); }\n  } catch {\n    return;\n  }\n}\n';
+  const tryRedBare = 'function f() {\n  const { a } = require("../x/y");\n}\n';
+  const tryRedCatch = 'function f() {\n  try {\n    g();\n  } catch {\n    const { a } = require("../x/y");\n  }\n}\n';
+  const tryRedSecond = 'try { require("../x/y"); } catch {}\nfunction f() {\n  return require("../x/y");\n}\n';
+  assert.deepStrictEqual(sites(tryGreen).map((i) => insideTry(tryGreen, i)), [true], "require inside try body");
+  assert.deepStrictEqual(sites(tryRedBare).map((i) => insideTry(tryRedBare, i)), [false], "bare require is unguarded");
+  assert.deepStrictEqual(sites(tryRedCatch).map((i) => insideTry(tryRedCatch, i)), [false], "require in the catch block is unguarded");
+  assert.deepStrictEqual(sites(tryRedSecond).map((i) => insideTry(tryRedSecond, i)), [true, false], "a second, unguarded occurrence is seen");
+  const exGreen = 'function f() {\n  if (!fs.existsSync(UNTRACK_STEP)) {\n    return null;\n  }\n  const s = require("../x/y");\n}\n';
+  const exRed = 'function f() {\n  const s = require("../x/y");\n}\nfunction g() {\n  if (!fs.existsSync(UNTRACK_STEP)) return null;\n}\n';
+  const exRedAfter = 'function f() {\n  const s = require("../x/y");\n  if (!fs.existsSync(UNTRACK_STEP)) return null;\n}\n';
+  assert.deepStrictEqual(sites(exGreen).map((i) => afterExistsGuard(exGreen, i, "UNTRACK_STEP")), [true], "existsSync before the require");
+  assert.deepStrictEqual(sites(exRed).map((i) => afterExistsGuard(exRed, i, "UNTRACK_STEP")), [false], "an existsSync in another function does not count");
+  assert.deepStrictEqual(sites(exRedAfter).map((i) => afterExistsGuard(exRedAfter, i, "UNTRACK_STEP")), [false], "an existsSync after the require does not count");
+});
+t("guard checks hold on the real callers (when their requires are present)", () => {
+  const code = (rel) => scanSource(fs.readFileSync(path.join(ROOT, ...rel.split("/")), "utf8")).code;
+  const ss = code("scripts/hooks/session-start.js");
+  const ssSites = requireSites(ss, "../watch/startup-lines");
+  assert.ok(ssSites.length > 0 && ssSites.every((i) => insideTry(ss, i)), "session-start.js: every require of ../watch/startup-lines is inside try");
+  const up = code("scripts/mc/update.js");
+  const upSites = requireSites(up, "../../migrations/2.3.1-to-2.3.2/001-untrack-transients");
+  assert.ok(upSites.length > 0 && upSites.every((i) => afterExistsGuard(up, i, "UNTRACK_STEP")), "update.js: every require of 001-untrack-transients follows fs.existsSync(UNTRACK_STEP)");
 });
 t("5 known require edges", () => {
   assert.ok(reqEdge("scripts/sprint/epsilon-runtime.js", "scripts/sprint/hook-points.js"));

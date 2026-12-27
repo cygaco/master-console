@@ -9,7 +9,7 @@ description: >-
   Growth application of the shared clarity-is-king). Apex of the Growth
   domain; sibling of director-of-product / director-of-engineering.
 tools: [Read, Grep, Glob]
-model: claude-opus-5-5
+model: claude-opus-5-6
 provider: openai
 provider_model: gpt-6.3-astra
 provider_reasoning_effort: high

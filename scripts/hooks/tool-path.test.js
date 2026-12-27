@@ -527,5 +527,44 @@ ok("T5 a child's PATH keeps only absolute entries", () => {
   assert.ok(!("PATH" in mixed), "the existing key is kept, not a second one added");
 });
 
+function canLink() {
+  const d = mkdtemp("tp-link-");
+  try { fs.symlinkSync(process.execPath, path.join(d, "probe")); return true; } catch { return false; }
+}
+const t6 = WIN || canLink() ? ok : (name) => console.log(`  skip  ${name} (this machine cannot make symbolic links)`);
+
+ok("T6 nodeOnlyDir on Windows gives node's own folder unchanged", () => {
+  if (!WIN) return;
+  const { nodeOnlyDir } = require("./lib/tool-path");
+  assert.strictEqual(nodeOnlyDir(mkdtemp("tp-nod-")), path.dirname(process.execPath));
+});
+t6("T6 nodeOnlyDir elsewhere gives a folder with node in it, no codex, claude or agy, and node runs from it", () => {
+  if (WIN) return;
+  const { nodeOnlyDir } = require("./lib/tool-path");
+  const parent = mkdtemp("tp-nod-");
+  const dir = nodeOnlyDir(parent);
+  assert.ok(dir && path.isAbsolute(dir), "a folder");
+  assert.strictEqual(path.dirname(dir), parent, "inside the folder it was given");
+  const names = fs.readdirSync(dir);
+  assert.ok(names.includes("node"), "node is there");
+  for (const n of names) assert.ok(["node", "npm", "npx", "corepack"].includes(n), `only node's own commands: ${n}`);
+  for (const tool of ["codex", "claude", "agy"]) {
+    for (const ext of ["", ".exe", ".cmd", ".bat", ".com", ".ps1"]) assert.ok(!fs.existsSync(path.join(dir, tool + ext)), `${tool + ext} is in the folder`);
+  }
+  assert.strictEqual(fs.realpathSync(path.join(dir, "node")), fs.realpathSync(process.execPath));
+  const r = cp.spawnSync(path.join(dir, "node"), ["-p", "40+2"], { encoding: "utf8" });
+  assert.strictEqual(r.status, 0, String(r.stderr));
+  assert.strictEqual(r.stdout.trim(), "42");
+  assert.strictEqual(nodeOnlyDir(parent), dir, "a second call on the same folder works");
+});
+t6("T6 nodeOnlyDir gives null when the folder cannot be made", () => {
+  if (WIN) return;
+  const { nodeOnlyDir } = require("./lib/tool-path");
+  const parent = mkdtemp("tp-nod-");
+  const file = path.join(parent, "a-file");
+  fs.writeFileSync(file, "x");
+  assert.strictEqual(nodeOnlyDir(file), null);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

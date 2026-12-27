@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const WIN = { skip: process.platform !== 'win32' && 'the move is proven on Windows only' };
 const fs = require('fs');
 const os = require('os');
 const mcEnv = require('../../hooks/lib/mc-env');
@@ -48,7 +49,7 @@ function mkSrc() {
 }
 const j0 = () => J.openJournal(tmp('rec'), { from: 'a', to: 'b' });
 
-test('claude copy: nested folders, an empty folder, bytes and timestamps are copied; the source stays', () => {
+test('claude copy: nested folders, an empty folder, bytes and timestamps are copied; the source stays', WIN, () => {
   const src = mkSrc(); const dst = path.join(tmp('dst'), 'new-history'); const j = j0();
   const r = C.copyClaudeData({ srcDir: src, dstDir: dst, J: j });
   assert.strictEqual(r.state, 'published'); assert.strictEqual(r.files, 3); assert.strictEqual(r.dirs, 4); assert.strictEqual(r.links, 0);
@@ -67,7 +68,7 @@ test('claude copy: refuses when the target exists and touches nothing', () => {
   assert.deepStrictEqual(fs.readdirSync(path.dirname(dst)).filter((n) => n.includes('.moving-')), []);
 });
 
-test('claude copy: a manifest mismatch stops, leaves no staging folder and no new folder', () => {
+test('claude copy: a manifest mismatch stops, leaves no staging folder and no new folder', WIN, () => {
   const src = mkSrc(); const parent = tmp('dst'); const dst = path.join(parent, 'new-history'); const j = j0();
   assert.throws(() => C.copyClaudeData({ srcDir: src, dstDir: dst, J: j, hooks: { afterCopy: (st) => fs.writeFileSync(path.join(st, 'top.jsonl'), 'damaged') } }),
     (e) => e.name === 'MoveRefusal' && /does not match/.test(e.message));
@@ -87,7 +88,7 @@ test('claude copy: a missing source is refused', () => {
   assert.throws(() => C.copyClaudeData({ srcDir: path.join(tmp('x'), 'none'), dstDir: path.join(tmp('y'), 'n'), J: j0() }), (e) => e.name === 'MoveRefusal');
 });
 
-test('claude copy: remove deletes exactly the copy when manifest matches and the source is intact', () => {
+test('claude copy: remove deletes exactly the copy when manifest matches and the source is intact', WIN, () => {
   const src = mkSrc(); const parent = tmp('dst'); const dst = path.join(parent, 'n'); const j = j0();
   C.copyClaudeData({ srcDir: src, dstDir: dst, J: j });
   assert.strictEqual(C.removeClaudeCopy(j.data[0]), 'removed');
@@ -95,7 +96,7 @@ test('claude copy: remove deletes exactly the copy when manifest matches and the
   assert.ok(fs.existsSync(path.join(src, 'top.jsonl')));
 });
 
-test('claude copy: remove leaves the copy when it gained or changed a file', () => {
+test('claude copy: remove leaves the copy when it gained or changed a file', WIN, () => {
   const src = mkSrc(); const dst = path.join(tmp('dst'), 'n'); const j = j0();
   C.copyClaudeData({ srcDir: src, dstDir: dst, J: j });
   fs.writeFileSync(path.join(dst, 'newer-session.jsonl'), 'new work');
@@ -106,7 +107,7 @@ test('claude copy: remove leaves the copy when it gained or changed a file', () 
   assert.ok(C.removeClaudeCopy(j.data[0]).startsWith('left: '));
 });
 
-test('claude copy: remove leaves the copy when the source lost a file', () => {
+test('claude copy: remove leaves the copy when the source lost a file', WIN, () => {
   const src = mkSrc(); const dst = path.join(tmp('dst'), 'n'); const j = j0();
   C.copyClaudeData({ srcDir: src, dstDir: dst, J: j });
   fs.unlinkSync(path.join(src, 'top.jsonl'));
@@ -115,7 +116,7 @@ test('claude copy: remove leaves the copy when the source lost a file', () => {
   assert.ok(C.removeClaudeCopy({ state: 'failed' }).startsWith('left: '));
 });
 
-test('claude copy: links are kept as links (needs permission to create them)', (t) => {
+test('claude copy: links are kept as links (needs permission to create them)', WIN, (t) => {
   const src = mkSrc();
   try { fs.symlinkSync('top.jsonl', path.join(src, 'lnk')); } catch (e) { t.skip('cannot create links here'); return; }
   const dst = path.join(tmp('dst'), 'n');

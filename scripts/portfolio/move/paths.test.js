@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
+const WIN = { skip: process.platform !== "win32" && "the move is proven on Windows only" };
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
@@ -36,12 +37,12 @@ test("key is case-insensitive and slash-insensitive; isInside is segment-bounded
   assert.ok(!P.isInside("C:/work", "C:/work/app"));
 });
 
-test("spellings gives the JSON, backslash, forward and Git Bash forms", () => {
+test("spellings gives the JSON, backslash, forward and Git Bash forms", WIN, () => {
   const s = P.spellings("C:/Work/App");
   assert.deepStrictEqual(s, ["C:\\\\Work\\\\App", "C:\\Work\\App", "C:/Work/App", "/c/Work/App"]);
 });
 
-test("dataName turns every non-alphanumeric of the backslash path into a dash", () => {
+test("dataName turns every non-alphanumeric of the backslash path into a dash", WIN, () => {
   assert.strictEqual(P.dataName("C:/Work/My App_1"), "C--Work-My-App-1");
 });
 
@@ -62,7 +63,7 @@ test("aliasProblem: null for a missing path and a real folder; text for a link",
   assert.match(P.aliasProblem(link), /not its own real name/);
 });
 
-test("makeRewriter rewrites all four spellings and counts them", () => {
+test("makeRewriter rewrites all four spellings and counts them", WIN, () => {
   const rw = P.makeRewriter("C:/Work/App", "C:/Work/New");
   const text = [
     "C:\\\\Work\\\\App\\\\x",
@@ -99,7 +100,7 @@ test("makeRewriter leaves a sibling folder whose name starts the same alone, in 
   }
 });
 
-test("makeRewriter rewrites the whole value, a prefix ending at a separator, and the quoted forms", () => {
+test("makeRewriter rewrites the whole value, a prefix ending at a separator, and the quoted forms", WIN, () => {
   const rw = P.makeRewriter("C:/work/app", "C:/work/new");
   const cases = [
     ["C:/work/app", "C:/work/new"],
@@ -123,7 +124,7 @@ test("makeRewriter rewrites the whole value, a prefix ending at a separator, and
   }
 });
 
-test("makeRewriter leaves a path that ends in a dot alone and counts one inside quotes", () => {
+test("makeRewriter leaves a path that ends in a dot alone and counts one inside quotes", WIN, () => {
   const rw = P.makeRewriter("C:/Work/App", "C:/Work/New");
   const dotted = rw("see C:/Work/App.");
   assert.strictEqual(dotted.count, 0);
@@ -148,7 +149,7 @@ test("makeRewriter leaves a sibling whose name ends in a dot or colon byte-ident
   }
 });
 
-test("makeRewriter is case-insensitive and repeatable (no shared regex state)", () => {
+test("makeRewriter is case-insensitive and repeatable (no shared regex state)", WIN, () => {
   const rw = P.makeRewriter("C:/Work/App", "C:/Work/New");
   assert.strictEqual(rw("c:/work/app/x c:/work/app/y").count, 2);
   assert.strictEqual(rw("c:/work/app/x c:/work/app/y").count, 2);

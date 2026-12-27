@@ -25,7 +25,7 @@ function project(manifestText) {
   return { registryPath: REGISTRY, manifestPath, projectRoot: REPO, presetsDir: PRESETS, logPath: path.join(dir, "log.jsonl") };
 }
 
-const NAMED = JSON.stringify({ agentProviders: { [ROLE]: { provider: "claude", model: "claude-opus-5-5", effort: "high" } } });
+const NAMED = JSON.stringify({ agentProviders: { [ROLE]: { provider: "claude", model: "claude-opus-5-6", effort: "high" } } });
 const PROVIDER_ONLY = JSON.stringify({ agentProviders: { [ROLE]: "claude" } });
 const OVERLAY = JSON.stringify({ modelPreset: "spend-more-on-claude", agentProviders: {} });
 const DEFAULT_PLUS_PIN = JSON.stringify({ agentProviders: { [ROLE]: { provider: "claude", model: "claude-fable-5-2", effort: "high" } } });
@@ -114,6 +114,6 @@ test("SNAPSHOT is frozen and an unreadable manifest is carried as an error, not 
   assert.strictEqual(bad.data, null);
   assert.match(bad.error, /manifest/);
   const r = MR.resolveRole(ROLE, { ...project("{not json"), channel: "in-process" });
-  assert.deepStrictEqual([r.model, r.spawn.pinned], ["claude-opus-5-5", false]);
+  assert.deepStrictEqual([r.model, r.spawn.pinned], ["claude-opus-5-6", false]);
   assert.match(r.warning || "", /could not be read/);
 });

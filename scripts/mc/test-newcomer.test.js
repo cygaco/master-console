@@ -87,7 +87,7 @@ test("a public tree generator that refuses (exit 2) is a failure, not a skip", (
     fs.mkdirSync(path.join(repo, "scripts", "public-repo"), { recursive: true });
     fs.copyFileSync(SCRIPT, path.join(repo, "scripts", "mc", "test-newcomer.js"));
     fs.mkdirSync(path.join(repo, "scripts", "hooks", "lib"), { recursive: true });
-    for (const f of ["mc-env.js", "split-brain-core.js"]) fs.copyFileSync(path.join(__dirname, "..", "hooks", "lib", f), path.join(repo, "scripts", "hooks", "lib", f));
+    for (const f of ["mc-env.js", "split-brain-core.js", "tool-path.js"]) fs.copyFileSync(path.join(__dirname, "..", "hooks", "lib", f), path.join(repo, "scripts", "hooks", "lib", f));
     fs.writeFileSync(path.join(repo, "scripts", "public-repo", "generate.js"), "console.error('refused: content');process.exit(2);\n");
     const identity = path.join(repo, "identity.json");
     fs.writeFileSync(identity, "{}");
@@ -122,6 +122,68 @@ test("git calls ignore a caller's repository variables", () => {
   } finally {
     fs.rmSync(other, { recursive: true, force: true });
     fs.rmSync(tree, { recursive: true, force: true });
+  }
+});
+
+for (const name of ["gemini", "gemini.exe", "gemini.cmd", "gemini.ps1", "claude", "codex", "agy"]) {
+  test(`a scoped PATH holding ${name} beside git is refused`, () => {
+    const tree = fakeTree({ "README.md": "nothing here\n" });
+    const stubs = fs.mkdtempSync(path.join(os.tmpdir(), "newcomer-stub-path-"));
+    try {
+      for (const f of [process.platform === "win32" ? "git.exe" : "git", name]) fs.writeFileSync(path.join(stubs, f), "");
+      const noCallerPath = Object.fromEntries(Object.keys(process.env).filter((k) => /^path$/i.test(k)).map((k) => [k, undefined]));
+      const r = runCheck(["--public-tree", tree], SCRIPT, { ...noCallerPath, PATH: stubs });
+      assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+      assert.match(r.stdout, /^newcomer check FAILED: the scoped PATH holds an AI tool/);
+      assert.ok(r.stdout.includes(path.join(stubs, name)), r.stdout);
+      assert.strictEqual(leftovers(r.tmp).length, 0, "the temp folder is removed at the end");
+    } finally {
+      fs.rmSync(tree, { recursive: true, force: true });
+      fs.rmSync(stubs, { recursive: true, force: true });
+    }
+  });
+}
+
+test("the scoped PATH is exactly these folders, and no whole one holds an AI tool", (t) => {
+  const { scopedPath } = require(SCRIPT);
+  const win = process.platform === "win32";
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "newcomer-scoped-path-"));
+  try {
+    const gitName = win ? "git.exe" : "git";
+    const gitDir = String(process.env.PATH || process.env.Path || "").split(path.delimiter).filter(Boolean).find((d) => fs.existsSync(path.join(d, gitName)));
+    if (!gitDir) return t.skip("git is not on PATH; the check itself skips there");
+
+    const links = path.join(root, "bin", "node-bin");
+    let whole;
+    if (win) {
+      let top = gitDir;
+      while (!fs.existsSync(path.join(top, "usr", "bin")) && path.dirname(top) !== top) top = path.dirname(top);
+      whole = [path.dirname(process.execPath), gitDir, path.join(top, "usr", "bin"), path.join(process.env.SystemRoot || "C:\\Windows", "System32")];
+    } else {
+      whole = [gitDir, "/usr/bin", "/bin"];
+    }
+    whole = [...new Set(whole)];
+
+    const got = scopedPath(root);
+    assert.deepStrictEqual(got, win ? whole : [links, ...whole]);
+
+    if (win) {
+      assert.ok(!fs.existsSync(path.join(root, "bin")), "no links are made on Windows: node's own folder is whole");
+    } else {
+      const names = fs.readdirSync(links);
+      assert.ok(names.includes("node"));
+      for (const n of names) {
+        assert.ok(["node", "npm", "npx", "corepack"].includes(n), `${n} is in the folder of links`);
+        assert.ok(fs.lstatSync(path.join(links, n)).isSymbolicLink(), `${n} is a link`);
+      }
+    }
+
+    for (const dir of got) {
+      const tools = fs.readdirSync(dir).filter((n) => /^(claude|codex|agy|gemini)(\.(exe|com|cmd|bat|ps1))?$/i.test(n));
+      assert.deepStrictEqual(tools, [], `${dir} holds an AI tool`);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 

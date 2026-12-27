@@ -3,8 +3,8 @@
 const mcEnv = require("../hooks/lib/mc-env");
 const path = require("path");
 
-const HARNESS_FACE_MODEL = mcEnv.readEnv("HARNESS_FACE_MODEL") || "claude-opus-5-5";
-const HARNESS_WORKER_MODEL = mcEnv.readEnv("HARNESS_WORKER_MODEL") || "claude-sonnet-5-5";
+const HARNESS_FACE_MODEL = mcEnv.readEnv("HARNESS_FACE_MODEL") || "claude-opus-5-6";
+const HARNESS_WORKER_MODEL = mcEnv.readEnv("HARNESS_WORKER_MODEL") || "claude-sonnet-5-6";
 
 const TIER_CLAUDE_MODEL = Object.freeze({
   face: HARNESS_FACE_MODEL,

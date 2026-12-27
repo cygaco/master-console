@@ -1,0 +1,48 @@
+name: "First issue: a guard refused something harmless"
+description: A safety hook stopped a command or an edit that was plainly safe. Give us the exact command so it can become a test.
+title: "[hooks] <guard name> refused: <short command>"
+labels: ["good first issue", "hooks"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is for a guard that refused too much.
+        If you found the opposite, a guard that lets something risky through, that is a vulnerability:
+        do not post it here. Report it privately from the repository's Security tab (see SECURITY.md).
+  - type: input
+    id: guard
+    attributes:
+      label: Which guard
+      description: The name in the refusal message, or the file under scripts/hooks/ if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The exact command or edit that was refused
+      description: Copy it as it was sent. Replace private names or paths with placeholders of the same shape.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: The refusal message
+      description: Copy it as it was shown. Replace private names or paths with placeholders of the same shape.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is harmless
+      description: One or two sentences. What does the command do, and what could it not do?
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Version and system
+      placeholder: "Master Console 2.8.1, Windows 11, Bash tool"
+    validations:
+      required: true

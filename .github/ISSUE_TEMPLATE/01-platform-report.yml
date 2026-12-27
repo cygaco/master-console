@@ -1,0 +1,52 @@
+name: "First issue: try the install on macOS or Linux"
+description: Master Console is tested on Windows only. Install it on macOS or Linux and tell us what happened. About 20 minutes, no code needed.
+title: "[platform] Install on <your system>: <worked / failed at ...>"
+labels: ["good first issue", "platform"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The README says macOS and Linux are untested. One honest report from your machine is a real contribution.
+        Use an empty test folder, not a project you care about.
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      description: Operating system and version, Node.js version (`node --version`), Git version, Claude Code version.
+      placeholder: "macOS 15.2, Node 22.11, Git 2.47, Claude Code 2.1.150"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Master Console version
+      description: The "version" line in package.json of your clone.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you ran
+      description: The two README commands (clone, then the installer), plus /mc:health if you got that far.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened
+      description: Paste the installer's output and the first error, if any. Remove anything private (names, paths, keys) first.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Outcome
+      options:
+        - Installed and /mc:health ran
+        - Installed, but /mc:health reported problems
+        - The installer stopped with an error
+        - Something else
+    validations:
+      required: true

@@ -2,7 +2,7 @@
 name: delta
 description: "Alex Delta — standalone oneshot build orchestrator. Runs full skeleton builds autonomously with state machine, cycles, heartbeat, points, and learner analysis. Delta IS the session — not spawned by Alpha."
 tools: Agent, Bash, Read, Grep, Glob, Edit, Write
-model: claude-opus-5-5
+model: claude-opus-5-6
 maxTurns: 200
 memory: project
 color: orange
@@ -166,10 +166,10 @@ rm -f "$PROMPT_FILE"
 
 | Role | Provider | Model | Reasoning |
 |---|---|---|---|
-| `frontend-builder` / `backend-builder` / `security-builder` | claude | claude-sonnet-5-5 | `--effort high` |
-| `frontend-fixer` / `backend-fixer` / `security-fixer` | claude | claude-sonnet-5-5 | `--effort high` |
-| `frontend-reviewer` / `backend-reviewer` | claude | claude-opus-5-5 | high |
-| `qa-reviewer` | claude | claude-opus-5-5 | xhigh |
+| `frontend-builder` / `backend-builder` / `security-builder` | claude | claude-sonnet-5-6 | `--effort high` |
+| `frontend-fixer` / `backend-fixer` / `security-fixer` | claude | claude-sonnet-5-6 | `--effort high` |
+| `frontend-reviewer` / `backend-reviewer` | claude | claude-opus-5-6 | high |
+| `qa-reviewer` | claude | claude-opus-5-6 | xhigh |
 | `ops-analyst` (formerly `learner`) | openai | gpt-6.3-astra, then gpt-6.2-sol | `-c model_reasoning_effort=xhigh` |
 | `security-reviewer` | antigravity (agy) | gemini-4-neon-high | none (in the model name) |
 | `security-reviewer` (2nd pass) | openai | gpt-6.2-sol (`--provider openai`) | xhigh, passed in the call |

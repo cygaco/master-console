@@ -10,7 +10,7 @@ description: >-
   Product Priority over Severity. Sibling of product-lead and design-lead,
   scoped to quality judgment.
 tools: [Read, Grep, Glob, Agent]
-model: claude-opus-5-5
+model: claude-opus-5-6
 provider: claude
 effort: high
 layer: product

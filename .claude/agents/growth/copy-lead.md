@@ -9,7 +9,7 @@ description: >-
 tools: [Read, Grep, Glob]
 provider: openai
 provider_model: gpt-6.3-astra
-model: claude-opus-5-5
+model: claude-opus-5-6
 provider_reasoning_effort: xhigh
 layer: growth
 effort: xhigh

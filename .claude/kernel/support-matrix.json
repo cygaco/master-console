@@ -107,6 +107,12 @@
       "evidence_ref": "harness-spawn probe (transcript form): on Claude Code 2.1.318, Agent-tool spawns with model 'opus' served claude-opus-5-5 on every assistant turn, and the spec frontmatter effort arrived per turn (backend-fixer spec effort:high -> claude-opus-5-5 @ high, not the API default medium)."
     },
     {
+      "model": "claude-opus-5-6",
+      "channel": "harness",
+      "proven": false,
+      "evidence_ref": "The short name 'opus' resolves from the model list the Claude Code session loaded at start: a session started before claude-opus-5-6 was listed is served claude-opus-5-5. Not yet confirmed in a fresh session."
+    },
+    {
       "model": "gemini-4-argon-high",
       "channel": "agy",
       "proven": false,

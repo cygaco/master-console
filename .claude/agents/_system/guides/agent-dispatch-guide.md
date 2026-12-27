@@ -209,14 +209,14 @@ agree — keep them in sync.
 | conversion-lead | openai | gpt-6.3-astra xhigh, then gpt-6.2-sol — conversion copy + landing page |
 | marketing-lead | openai | gpt-6.3-astra high, then gpt-6.2-sol — paid media / campaigns / EQ scoring |
 | research-lead | antigravity | gemini-4-neon-high (agy "Gemini 4 Neon (High)"), then gemini-4-carbon-high in the role's model list — audience research, thinking-on |
-| frontend-reviewer | claude | claude-opus-5-5 high — code-quality review of the Claude FE builder (see CROSS-PROVIDER FALLBACK note below) |
-| backend-reviewer | claude | claude-opus-5-5 high — code-quality review of the Claude BE builder (see CROSS-PROVIDER FALLBACK note below) |
-| qa-reviewer | claude | claude-opus-5-5 xhigh — traceability + integrity + functional (see CROSS-PROVIDER FALLBACK note below) |
-| security-reviewer | antigravity | gemini-4-neon-high via agy (Gemini lab; individual gemini CLI sunset); gemini-4-carbon-high is next in the role's model list, but this role never moves down that list by itself (the single dispatch refuses instead) — 3-lab panel: + gpt-6.2-sol hunter (the registry's `second_pass`) + claude-opus-5-5@max in-process hunter + claude-opus-5-5 planner/judge (ADR-0016) |
+| frontend-reviewer | claude | claude-opus-5-6 high — code-quality review of the Claude FE builder (see CROSS-PROVIDER FALLBACK note below) |
+| backend-reviewer | claude | claude-opus-5-6 high — code-quality review of the Claude BE builder (see CROSS-PROVIDER FALLBACK note below) |
+| qa-reviewer | claude | claude-opus-5-6 xhigh — traceability + integrity + functional (see CROSS-PROVIDER FALLBACK note below) |
+| security-reviewer | antigravity | gemini-4-neon-high via agy (Gemini lab; individual gemini CLI sunset); gemini-4-carbon-high is next in the role's model list, but this role never moves down that list by itself (the single dispatch refuses instead) — 3-lab panel: + gpt-6.2-sol hunter (the registry's `second_pass`) + claude-opus-5-6@max in-process hunter + claude-opus-5-6 planner/judge (ADR-0016) |
 | cabinet | openai | freeform cross-provider consult / second opinion — NO strict output schema (formerly `advisor`/`consult`) |
 
 > **CROSS-PROVIDER FALLBACK — reduces independence.** When a provider's circuit breaker is tripped (for example
-> `openai` credits exhausted), its lanes can be repinned `openai → claude` / `claude-opus-5-5` on all four surfaces
+> `openai` credits exhausted), its lanes can be repinned `openai → claude` / `claude-opus-5-6` on all four surfaces
 > together — the registry, `providers.js`, `catalog.js`, and this table. A repin that lands in the code tables but
 > not the doc is the doc-vs-code drift class `dispatch-routing-parity.js` exists to catch.
 >
@@ -256,7 +256,7 @@ reviewer.
 **Security runs as a 3-lab panel.** `security-reviewer` (which supersedes `redteam`)
 fires the Gemini lab via Antigravity `agy` (primary, corpus-diverse — the individual
 `gemini` CLI is SUNSET, so the Gemini lab routes through agy), then a `gpt-6.2-sol`
-jailbreak pass (xhigh, passed in the call), then a `claude-opus-5-5` in-process hunter (last, so it never displaces
+jailbreak pass (xhigh, passed in the call), then a `claude-opus-5-6` in-process hunter (last, so it never displaces
 the cross-family coverage; ADR-0016). A second GPT pass via the `--provider openai`
 override keeps two-model-family coverage if the agy lane is unavailable — the verifiable
 GPT floor is where the binding default sits (ADR-0031).

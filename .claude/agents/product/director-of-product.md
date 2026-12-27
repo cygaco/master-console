@@ -8,7 +8,7 @@ description: >-
   Lean Product Development. Generalizes a roadmap-scoped Director-of-PM into
   a general callable agent.
 tools: [Read, Grep, Glob]
-model: claude-opus-5-5
+model: claude-opus-5-6
 provider: openai
 provider_model: gpt-6.3-astra
 provider_reasoning_effort: high

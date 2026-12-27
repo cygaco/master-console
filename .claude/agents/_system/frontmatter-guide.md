@@ -109,9 +109,11 @@ Allowed values:
 | Value | Meaning |
 |---|---|
 | ~~`inherit`~~ | **FORBIDDEN for registry-routed roles.** See note below. |
-| `sonnet` | Alias → `claude-sonnet-5-5` (latest Sonnet; Claude Code resolves the alias to the latest model) |
-| `opus` | Alias → `claude-opus-5-5` (latest Opus; API default effort is medium — set `effort:` explicitly) |
+| `sonnet` | Alias → `claude-sonnet-5-6` (latest Sonnet; Claude Code resolves the alias to the latest model) |
+| `opus` | Alias → `claude-opus-5-6` (latest Opus; API default effort is medium — set `effort:` explicitly) |
 | `haiku` | Alias → `claude-haiku-5-5` |
+| `claude-opus-5-6` | Explicit ID (the in-process opus pin since 2026-12-26) |
+| `claude-sonnet-5-6` | Explicit ID |
 | `claude-opus-5-5` | Explicit ID (the in-process opus pin since 2026-11-05) |
 | `claude-sonnet-5-5` | Explicit ID |
 | `claude-opus-4-8` | Explicit ID (legacy, still served) |
@@ -122,7 +124,7 @@ When `provider` is set to a non-Anthropic value, `model` is ignored for routing 
 > **`model: inherit` is FORBIDDEN for roles present in `role-registry.json`.**
 > The registry is the single routing source of truth (ADR-0008). Frontmatter `model:` must be kept in sync with the registry entry:
 >
-> - **Claude roles** (`provider: claude` or absent): set `model:` to the registry's `model` value (e.g. `claude-opus-5-5`).
+> - **Claude roles** (`provider: claude` or absent): set `model:` to the registry's `model` value (e.g. `claude-opus-5-6`).
 > - **Cross-provider roles** (`provider: openai` or `gemini`): the role is subprocess-dispatched; frontmatter `model:` only governs the Agent-tool / claude-fallback spawn path. Set it to the claude-fallback pin — `claude-opus-4-8` — not `inherit`.
 >
 > `inherit` silently causes the in-process Agent-tool spawn to inherit the caller's session model, bypassing registry routing. Enforcer: `scripts/checks/role-parity-scan.js` (model-pin check).

@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { PROJECT } = require("./lib/paths");
 const { logEvent } = require("./lib/logger");
-const { readShellCommand, unreadableLine } = require("./lib/shell-command");
+const { readShellCommand, unreadableLine, gitRuleView } = require("./lib/shell-command");
 
 const STORE_PATH = path.resolve(PROJECT, ".claude", "agents", "store.json");
 
@@ -71,8 +71,68 @@ function block(reason) {
   process.exit(0);
 }
 
+let rewrite = null;
+
 function allow() {
+  if (rewrite) console.log(rewrite);
   process.exit(0);
+}
+
+function shellStatements(text) {
+  const statements = [];
+  let words = [];
+  let word = null;
+  const add = (v, quoted) => {
+    word = word || { v: "", quoted: false };
+    word.v += v;
+    word.quoted = word.quoted || quoted;
+  };
+  const endWord = () => {
+    if (word) words.push(word);
+    word = null;
+  };
+  const endStatement = () => {
+    endWord();
+    if (words.length) statements.push(words);
+    words = [];
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const redirect = /[<>]/.test(text[i - 1] || "");
+    if (c === "\\") {
+      add(text[++i] || "", true);
+    } else if (c === "'" || c === '"') {
+      let v = "";
+      for (i++; i < text.length && text[i] !== c; i++) {
+        if (c === '"' && text[i] === "\\" && i + 1 < text.length) i++;
+        v += text[i];
+      }
+      add(v, true);
+    } else if (c === "#" && !word) {
+      while (i + 1 < text.length && text[i + 1] !== "\n") i++;
+    } else if (c === " " || c === "\t" || c === "\r") {
+      endWord();
+    } else if (c === "\n" || c === ";" || (c === "|" && !redirect) || (c === "&" && !redirect && text[i + 1] !== ">")) {
+      endStatement();
+    } else {
+      add(c, false);
+    }
+  }
+  endStatement();
+  return statements;
+}
+
+const GIT_WORD = /(?:^|[^\w-])git(?:\.exe)?$/;
+const FORCE_WORD = /^(?:--force(?:-with-lease|-if-includes)?(?:=|$)|-[46dnquv]*f|\+)/;
+
+function pushesWithForce(text, depth = 0) {
+  return shellStatements(text).some((words) => {
+    const push = words.findIndex(
+      (w, i) => i > 0 && w.v === "push" && !w.quoted && !words[i - 1].quoted && GIT_WORD.test(words[i - 1].v),
+    );
+    if (push >= 0 && words.slice(push + 1).some((w) => FORCE_WORD.test(w.v))) return true;
+    return depth < 4 && words.some((w) => w.quoted && /\s/.test(w.v) && pushesWithForce(w.v, depth + 1));
+  });
 }
 
 let input = "";
@@ -87,7 +147,8 @@ process.stdin.on("end", () => {
     }
 
     const command = sc.command;
-    const cmd = command.trim();
+    let cmd = command.trim();
+    let gcmd = gitRuleView(cmd);
 
     if (!cmd) {
       if (event.tool_response === undefined && sc.tool === "PowerShell" && (sc.encoded || sc.unreadable)) {
@@ -186,7 +247,7 @@ process.stdin.on("end", () => {
       }
     }
 
-    if (/git\s+branch\s+-[dD]\s+backup-/.test(cmd)) {
+    if (/git\s+branch\s+-[dD]\s+backup-/.test(gcmd)) {
       block(
         "Deleting backup branches blocked: backup branches are protected (CLAUDE.md).",
       );
@@ -229,21 +290,23 @@ process.stdin.on("end", () => {
               updatedInput: { command: stripped },
             },
           };
-          console.log(JSON.stringify(out));
-          process.exit(0);
+          rewrite = JSON.stringify(out);
+          cmd = stripped;
+          gcmd = gitRuleView(cmd);
         }
       }
     }
 
+    const nests = /\$\(|`|[<>]\(/.test(cmd);
     const subCmds = cmd
-      .split(/\s*(?:&&|\|\||\||;)\s*/)
+      .split(/\s*(?:&&|\|\||\||;|(?<![>&])&(?![>&0-9])|\r?\n)\s*/)
       .map((c) => c.trim())
       .filter(Boolean);
     const isSafeSub = (c) =>
       c.startsWith("cd ") ||
       c === "cd" ||
       ALLOWLIST.some((prefix) => c.startsWith(prefix));
-    const allSafe = subCmds.length > 0 && subCmds.every(isSafeSub);
+    const allSafe = !nests && subCmds.length > 0 && subCmds.every(isSafeSub);
     if (allSafe) {
       allow(cmd);
     }
@@ -351,7 +414,7 @@ process.stdin.on("end", () => {
       }
     }
 
-    if (/git\s+merge\s+agent\//.test(cmd)) {
+    if (/git\s+merge\s+agent\//.test(gcmd)) {
       const reqGate = path.join(PROJECT, "scripts", "requirements", "gate.js");
       if (require("fs").existsSync(reqGate)) {
         const { spawnSync } = require("child_process");
@@ -399,22 +462,21 @@ process.stdin.on("end", () => {
         cmd.slice(0, 100),
         `cycleStep=${cycleStep}`,
       );
-      process.exit(0);
     }
 
-    if (/git\s+reset\s+--hard/.test(cmd)) {
+    if (/git\s+reset\s+--hard/.test(gcmd)) {
       block(
         "git reset --hard blocked: destructive operation. Use git revert instead.",
       );
     }
 
-    if (/git\s+checkout\s+agent\//.test(cmd)) {
+    if (/git\s+checkout\s+agent\//.test(gcmd)) {
       block(
         "git checkout agent/* blocked: Boss should not switch to agent branches directly.",
       );
     }
 
-    if (/\bgit\s+checkout\s+--\s+(?:\.|src\/?|docs\/?)\s*$/.test(cmd)) {
+    if (/\bgit\s+checkout\s+--\s+(?:\.|src\/?|docs\/?)\s*$/m.test(gcmd)) {
       block(
         "wide git checkout blocked: use a path-specific restore for the exact files you intend to discard.",
       );
@@ -498,16 +560,17 @@ process.stdin.on("end", () => {
     }
 
     if (
-      /git\s+push\s+.*--force/.test(cmd) ||
-      /git\s+push\s+-f\b/.test(cmd) ||
-      /git\s+push\s+\S+\s+\+\S+/.test(cmd)
+      pushesWithForce(gcmd) ||
+      /git\s+push\s+.*--force/.test(gcmd) ||
+      /git\s+push\s+-f\b/.test(gcmd) ||
+      /git\s+push\s+\S+\s+\+\S+/.test(gcmd)
     ) {
       block(
         "git push force-push blocked: destructive operation. (matched: --force / -f / +refspec)",
       );
     }
 
-    if (/git\s+push\b.*karpathy-run\//.test(cmd)) {
+    if (/git\s+push\b.*karpathy-run\//.test(gcmd)) {
       block(
         "karpathy-run/* branches are experiment-only; never pushed to remote. Use /karpathy:integrate to land the winning variant onto a feature branch off main.",
       );

@@ -278,7 +278,6 @@ for (const [rel, args] of [
   ["generate-maps.js", []],
   ["manifest/cli.js", ["migrate", "--to", "9.9.9", "--apply"]],
   ["materialize-decisions.js", []],
-  ["one-off-sleep-2026-04-25.js", []],
   ["plain/status.js", ["off"]],
   ["portfolio/bootstrap.js", []],
   ["portfolio/clone.js", []],
@@ -296,6 +295,28 @@ for (const [rel, args] of [
     assertRefused(r, main, wt);
   });
 }
+
+test("a one-off script refuses a mismatch before it writes", () => {
+  const { main, wt } = makeCheckouts();
+  const beforeMain = snapshot(main);
+  const beforeWt = snapshot(wt);
+  const scriptDir = tempDir("project-root-oneoff-");
+  const script = path.join(scriptDir, "one-off-example.js");
+  fs.writeFileSync(
+    script,
+    [
+      `require(${JSON.stringify(path.join(REPO, "scripts", "sprint", "project-root.js"))}).requireProjectRoot("one-off-example");`,
+      `const { PROJECT } = require(${JSON.stringify(path.join(REPO, "scripts", "hooks", "lib", "paths.js"))});`,
+      `require("fs").appendFileSync(require("path").join(PROJECT, "ROADMAP.md"), "one-off line\\n");`,
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  const r = node([script], wt, { CLAUDE_PROJECT_DIR: main });
+  assert.strictEqual(snapshot(main), beforeMain, "the main checkout changed");
+  assert.strictEqual(snapshot(wt), beforeWt, "the worktree changed");
+  assertRefused(r, main, wt);
+});
 
 test("a tool outside the sprint folder, variable unset, writes the checkout it is run from", () => {
   const { main, wt } = makeCheckouts();

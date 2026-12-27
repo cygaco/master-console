@@ -120,6 +120,7 @@ test("a CLAUDE.md that is a link out of the project: the file outside is not wri
   const file = path.join(outside, "elsewhere.md");
   fs.writeFileSync(file, "outside text\n");
   if (!link(file, path.join(dir, "CLAUDE.md"), t)) return;
+  env.MC_SETUP_SIGNIN = "live";
   const r = install({ dir, env });
   assert.strictEqual(r.status, 0, (r.stdout + r.stderr).slice(-1500));
   assert.strictEqual(fs.readFileSync(file, "utf8"), "outside text\n");

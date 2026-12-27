@@ -1,0 +1,39 @@
+name: "First issue: plain words started the wrong skill, or none"
+description: You asked for something in everyday words and the assistant picked the wrong slash command, or did not pick one that fits.
+title: "[plain-words] \"<what you said>\" should start /<skill>"
+labels: ["good first issue", "plain-words"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Each report becomes one line in a skill's description or one routing test. You do not need to know how routing works.
+        `/plain` shows whether plain-words routing is on.
+  - type: textarea
+    id: said
+    attributes:
+      label: What you typed or dictated
+      description: Word for word, with the typos. Remove anything private.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: got
+    attributes:
+      label: What started
+      description: The skill that ran, or "none".
+    validations:
+      required: true
+  - type: input
+    id: wanted
+    attributes:
+      label: What should have started
+      description: The skill you expected, for example /roadmap:next. Browse `.claude/commands/` if you are not sure.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "Master Console 2.8.1, Claude Code 2.1.150"
+    validations:
+      required: true

@@ -14,7 +14,7 @@ test("the default preset's first design-lead entry is gpt-6.3-astra at high; the
   const chain = chains["design-lead"];
   assert.ok(Array.isArray(chain) && chain.length >= 2, "design-lead has a chain");
   assert.deepStrictEqual(chain[0], { provider: "openai", model: "gpt-6.3-astra", effort: "high" });
-  assert.deepStrictEqual(chain.slice(1).map((e) => `${e.provider}/${e.model}`), ["openai/gpt-6.2-sol", "antigravity/gemini-4-carbon-high", "claude/claude-opus-5-5"]);
+  assert.deepStrictEqual(chain.slice(1).map((e) => `${e.provider}/${e.model}`), ["openai/gpt-6.2-sol", "antigravity/gemini-4-carbon-high", "claude/claude-opus-5-6"]);
 });
 
 test("the registry pin and the role file's provider effort follow the preset's first entry", () => {

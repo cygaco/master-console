@@ -518,7 +518,7 @@ test("falsifier: the registry lookup goes through the injected runner, and the g
   try {
     assert.ok(propose2(fx, (n) => (n === "demo" ? { status: 0, stdout: "demo\n" } : { status: 1, stdout: "" })).proposal);
     const src = fs.readFileSync(path.join(__dirname, "walkaway.js"), "utf8");
-    const guard = src.slice(src.indexOf("// ---------- the guard ----------"), src.indexOf("// ---------- the screen ----------"));
+    const guard = src.slice(src.indexOf("function changedWhy("), src.indexOf("const LIMITS_LINE ="));
     assert.ok(guard.length > 200, "the guard section is found");
     assert.ok(!/child_process|spawn|execSync/.test(guard), "no process is started on the guard path");
   } finally { fx.cleanup(); }

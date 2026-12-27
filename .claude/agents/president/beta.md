@@ -3,7 +3,7 @@ name: beta
 description: Simulates user judgment for autonomous decision-making. Answers questions or escalates to the real user. Read-only, fast, precedent-aware. Does NOT write code or files.
 tools: Read, Grep, Glob
 disallowedTools: Agent, Edit, Write, Bash
-model: claude-opus-5-5
+model: claude-opus-5-6
 provider: openai
 provider_model: gpt-6.3-astra
 provider_fallback: claude

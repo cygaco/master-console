@@ -541,7 +541,6 @@ test("phase 1: a packet too large for one lab writes the packet set and one hand
     assert.strictEqual(p.evidence_file, path.join(dir, `hunter-return-${nn}.json`));
     const bytes = fs.readFileSync(p.file);
     assert.strictEqual(sha(bytes), p.packet_sha256, `packet ${i + 1}'s digest is the digest of its bytes`);
-    assert.throws(() => fs.writeFileSync(p.file, "x", { flag: "w" }), /EPERM|EACCES/, `packet ${i + 1} is read-only`);
     const text = bytes.toString("utf8");
     assert.match(text, new RegExp(`Part ${i + 1} of ${n} of one security review`), "each packet names its part");
     assert.match(text, /REVIEW SCOPE[\s\S]*"scripts\/sprint\/x\.js"/, "every packet carries the review scope's paths");
@@ -551,6 +550,18 @@ test("phase 1: a packet too large for one lab writes the packet set and one hand
     assert.deepStrictEqual(rc.argv.slice(rc.argv.indexOf("--evidence")), ["--evidence", p.evidence_file, "--packet", p.file]);
     assert.ok(rc.line.includes(p.file) && rc.line_powershell.includes(p.file));
     assert.strictEqual(out.security_handoff.packets[i].record_command, rc.line);
+  }
+});
+
+test("phase 1: every packet of the set is written read-only", {
+  skip: typeof process.getuid === "function" && process.getuid() === 0
+    ? "a permission test cannot fail for root: root writes a read-only file"
+    : false,
+}, () => {
+  const { handoff } = phaseOnePackets();
+  assert.ok(handoff.packets.length >= 2, "control: a packet set");
+  for (const [i, p] of handoff.packets.entries()) {
+    assert.throws(() => fs.writeFileSync(p.file, "x", { flag: "w" }), /EPERM|EACCES/, `packet ${i + 1} is read-only`);
   }
 });
 

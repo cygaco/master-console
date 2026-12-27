@@ -10,7 +10,7 @@ const SIGNIN_FUTURE_SKEW_MS = 5 * 60 * 1000;
 const SIGNIN_FALLBACK_FILE = "model-signin.json";
 const SIGNIN_PROVIDERS = ["claude", "openai", "antigravity"];
 const AGY_MAX_PROMPT_CHARS = 32000;
-const FAIL_SAFE = Object.freeze({ provider: "claude", model: "claude-opus-5-5", effort: "high" });
+const FAIL_SAFE = Object.freeze({ provider: "claude", model: "claude-opus-5-6", effort: "high" });
 const AGENT_TOOL_ALIASES = Object.freeze(["opus", "sonnet", "haiku", "fable"]);
 const PROVIDER_LABEL = { claude: "Claude", openai: "Codex (OpenAI)", antigravity: "Gemini (agy)" };
 

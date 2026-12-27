@@ -3,7 +3,7 @@ name: qa-reviewer
 description: "Parameterized QA Reviewer — three review scopes dispatched by the Quality Lead: functional (13 failure-mode personas, a scan pass then an analyze pass), traceability (6 req-reviewer checks + blocking rule), integrity (compliance COPY.md exact-match + hallucinated_dep + 5 violation types). Binding verdict. Does NOT write code."
 tools: Read, Grep, Glob
 disallowedTools: Edit, Write, Bash, Agent, NotebookEdit
-model: claude-opus-5-5
+model: claude-opus-5-6
 provider_reasoning_effort: xhigh
 maxTurns: 80
 color: yellow

@@ -390,7 +390,7 @@ function buildRules(sourcePrefix) {
         rel === "install.ps1" ||
         rel === "install.sh" ||
         rel.startsWith("tests/") ||
-        rel.startsWith(".github/") ||
+        (rel.startsWith(".github/") && !rel.startsWith(".github/ISSUE_TEMPLATE/")) ||
         rel.startsWith("migrations/") ||
         rel.startsWith("patterns/") ||
         rel.startsWith("fixtures/") ||
@@ -439,6 +439,9 @@ function buildRules(sourcePrefix) {
         rel === "SECURITY.md" ||
         rel === "CODE_OF_CONDUCT.md" ||
         rel === "CHANGELOG.md" ||
+        rel.startsWith(".github/ISSUE_TEMPLATE/") ||
+        rel.startsWith("oss-scanner/") ||
+        rel === ".dockerignore" ||
         rel.startsWith("docs/"),
       entry: () => ({
         owner: "project",

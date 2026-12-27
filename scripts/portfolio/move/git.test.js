@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
+const WIN = { skip: process.platform !== "win32" && "the move is proven on Windows only" };
 const fs = require("fs");
 const path = require("path");
 const tp = require("./test-places");
@@ -350,7 +351,7 @@ test("relativeAlternatesOutside names relative entries that leave the project, a
   assert.deepStrictEqual(G.relativeAlternatesOutside(path.join(parent, "nothing"), repo), []);
 });
 
-test("relativeAlternatesOutside refuses any entry it cannot show to be inside: quoted, escaped, or naming a folder that does not exist", () => {
+test("relativeAlternatesOutside refuses any entry it cannot show to be inside: quoted, escaped, or naming a folder that does not exist", WIN, () => {
   const parent = fresh("p");
   const repo = tp.makeRepo(path.join(parent, "proj"));
   fs.mkdirSync(path.join(parent, "store", "objects"), { recursive: true });

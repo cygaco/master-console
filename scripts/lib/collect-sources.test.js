@@ -1017,18 +1017,21 @@ test("the default transport: an answer that declares a length over the limit is 
 });
 
 test("the default transport: the size limit counts unpacked bytes, and a small packed answer is not unpacked whole", async () => {
-  const packed = zlib.gzipSync(Buffer.alloc(128 * 1024 * 1024, "a"));
-  assert.ok(packed.length < 1024 * 1024);
+  const member = zlib.gzipSync(Buffer.alloc(1024 * 1024, "a"));
+  const total = 64 * 1024 * 1024;
+  assert.ok(member.length < 16 * 1024);
   let at = 0;
   const body = new Readable({
     read() {
-      this.push(at < packed.length ? packed.subarray(at, (at += 256)) : null);
+      if (at >= total) return this.push(null);
+      at += member.length;
+      this.push(member);
     },
   });
   const net = overTheWire(() => ({ headers: { "content-encoding": "gzip" }, body }));
   assert.deepEqual(await net.get(), { reason: "too_large" });
   await turn();
-  assert.ok(at < packed.length, `${at} of ${packed.length}`);
+  assert.ok(at < total / 8, `${at} of ${total}`);
   assert.ok(body.destroyed);
 });
 

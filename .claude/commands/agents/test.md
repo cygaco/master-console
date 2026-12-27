@@ -14,7 +14,7 @@ Verify cross-provider dispatch works for one or all roles by sending a ≤200-by
 
 ```
 $ARGUMENTS  →  forwarded to: node scripts/agents/cli.js test
-  <role>                test exactly one role (e.g. reviewer, redteam)
+  <role>                test exactly one role by its registry id (e.g. cabinet, security-reviewer)
   --all                 test every role with manifest.agentProviders[role] !== "claude"
   --smoke               full dispatch-readiness sweep via provider-smoke --per-role
   --full                alias for --smoke
@@ -39,9 +39,9 @@ Provider Smoke — GREEN
   ok  openai   ok
 Per-role reachability (dispatch resolution path):
 ────────────────────────────────────────────────
-  ok   builder     claude  (default)
-  ok   reviewer    openai  gpt-5.6-sol
-  xx   redteam     gemini  gemini-3.1-pro-preview   model_unavailable: …
+  ok   backend-builder    claude       (default)
+  ok   cabinet            openai       gpt-6.3-astra
+  xx   security-reviewer  antigravity  gemini-4-neon-high   model_unavailable: …
 ```
 
 ## Exit codes
@@ -79,8 +79,8 @@ If `manifest.agentProviders` is empty or absent, prints `no non-claude roles in 
 ## Example
 
 ```bash
-$ node scripts/agents/cli.js test reviewer
-reviewer: ok provider=openai model=gpt-5.6-sol reply=PONG
+$ node scripts/agents/cli.js test cabinet
+cabinet: ok provider=openai model=gpt-6.3-astra reply=PONG
 
 $ node scripts/agents/cli.js test --smoke
 Provider Smoke — GREEN

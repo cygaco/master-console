@@ -558,4 +558,159 @@ function unreadableLine(reason) {
   return `This PowerShell command runs text the guards cannot read (${reason}). Run the command itself, written out, so the guards can read it.`;
 }
 
-module.exports = { readShellCommand, unreadableLine, psView, ALIAS_TABLE, ALIAS_FILE };
+const INERT_PROGRAMS = new Set(["cat", "echo", "printf", "grep", "true", "cd", "ls", "head", "tail", "wc", "pwd", "git"]);
+const INERT_GIT_VERBS = new Set(["commit", "tag", "add", "status", "log", "diff", "show", "push"]);
+
+const isLongOption = (word, names) => {
+  const name = word.startsWith("--") ? word.slice(2).split("=")[0] : "";
+  return name.length > 1 && names.some((n) => n.startsWith(name));
+};
+const readsFile = (word) => /^-[^-mSuCc]*[Ft]/.test(word) || isLongOption(word, ["file", "template", "pathspec-from-file"]);
+
+function withoutCarriedText(s) {
+  const statements = [{ words: [], bodies: [] }];
+  const pending = [];
+  let word = null;
+  let redirect = null;
+  let doubt = false;
+  const st = () => statements[statements.length - 1];
+  const add = (from, to, v) => {
+    if (!word) word = { from, to, v: "" };
+    word.v += v;
+    word.to = to;
+  };
+  const end = () => {
+    if (!word) return;
+    if (redirect === ">" && word.v !== "/dev/null") doubt = true;
+    if (!redirect) st().words.push(word);
+    word = null;
+    redirect = null;
+  };
+  const next = () => {
+    end();
+    statements.push({ words: [], bodies: [] });
+  };
+  let i = 0;
+  while (i < s.length && !doubt) {
+    const c = s[i];
+    if (c === "\\") {
+      if (s[i + 1] !== "\n") add(i, i + 2, s[i + 1] || "");
+      i += 2;
+    } else if (c === "'") {
+      const close = s.indexOf("'", i + 1);
+      if (close < 0) return s;
+      add(i, close + 1, s.slice(i + 1, close));
+      i = close + 1;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < s.length && s[j] !== '"') {
+        if (s[j] === "`" || (s[j] === "$" && s[j + 1] === "(")) return s;
+        j += s[j] === "\\" ? 2 : 1;
+      }
+      if (j >= s.length) return s;
+      add(i, j + 1, s.slice(i + 1, j));
+      i = j + 1;
+    } else if ("`(){}\r".includes(c) || (c === "$" && s[i + 1] === "'")) {
+      return s;
+    } else if (c === "#" && !word) {
+      while (i < s.length && s[i] !== "\n") i++;
+    } else if (c === " " || c === "\t") {
+      end();
+      i++;
+    } else if (c === "\n") {
+      next();
+      i++;
+      while (pending.length) {
+        const h = pending.shift();
+        const from = i;
+        let closed = false;
+        while (i < s.length && !closed) {
+          const nl = s.indexOf("\n", i);
+          const stop = nl < 0 ? s.length : nl;
+          const line = s.slice(i, stop);
+          if ((h.tabs ? line.replace(/^\t+/, "") : line) === h.delimiter) {
+            closed = true;
+            const body = s.slice(from, i);
+            if (!h.quoted && /`|\$\(/.test(body)) return s;
+            h.statement.bodies.push({ from, to: i });
+          }
+          i = stop + 1;
+        }
+        if (!closed) return s;
+      }
+    } else if (c === ";" || c === "|" || c === "&") {
+      next();
+      i++;
+    } else if (c === "<" && s[i + 1] === "<" && s[i + 2] !== "<") {
+      end();
+      const m = /^<<(-?)[ \t]*(\\?)(['"]?)([A-Za-z_][\w.-]*)\3(?=$|[\s;|&<>])/.exec(s.slice(i));
+      if (!m) return s;
+      pending.push({ tabs: m[1] === "-", quoted: !!(m[2] || m[3]), delimiter: m[4], statement: st() });
+      i += m[0].length;
+    } else if (c === ">" || c === "<") {
+      if (word && /^\d+$/.test(word.v)) word = null;
+      end();
+      const dup = c === ">" ? /^>&[12](?=$|[\s;|&<>])/.exec(s.slice(i)) : null;
+      if (dup) i += dup[0].length;
+      else {
+        redirect = c;
+        while (s[i] === c) i++;
+      }
+    } else {
+      add(i, i + 1, c);
+      i++;
+    }
+  }
+  end();
+  if (doubt || pending.length) return s;
+
+  const drop = [];
+  for (const { words, bodies } of statements) {
+    drop.push(...bodies);
+    if (!words.length) continue;
+    const program = words[0].v;
+    if (!INERT_PROGRAMS.has(program)) return s;
+    if (program === "echo" || program === "printf") drop.push(...words.slice(1));
+    if (program !== "git") continue;
+    let k = 1;
+    while (words[k] && words[k].v === "-C") k += 2;
+    const verb = words[k] ? words[k].v : "";
+    if (!INERT_GIT_VERBS.has(verb)) return s;
+    if (verb !== "commit" && verb !== "tag") {
+      if (words.slice(k + 1).some((w) => isLongOption(w.v, ["output"]))) return s;
+      continue;
+    }
+    for (k += 1; k < words.length; k++) {
+      const v = words[k].v;
+      if (readsFile(v)) return s;
+      if (/^(-[A-Za-z]*m|--message)$/.test(v)) {
+        if (words[k + 1]) drop.push(words[++k]);
+      } else if (/^(--message=|-m)/.test(v)) drop.push(words[k]);
+    }
+  }
+  let out = s;
+  for (const d of drop.sort((a, b) => b.from - a.from)) out = out.slice(0, d.from) + out.slice(d.to);
+  return out;
+}
+
+const QUOTED_RULE_WORD = /(["'])(git(?:\.exe)?|push|reset|branch|checkout|merge|--force(?:-with-lease)?|--hard|-[fdD]|\+[\w./-]+)\1/g;
+const QUOTED_GIT_PATH = /(?<=^|[\s;|&(])(["'])(?:[A-Za-z]:|[\\/.~])[^"'\n;|&]*[\\/]git(?:\.exe)?\1(?=\s)/g;
+
+const GIT_OPTION_VALUE = `(?:"[^"]*"|'[^']*'|[^\\s"']\\S*)`;
+const GIT_GLOBAL_OPTION =
+  `(?:-[Cc]\\s+${GIT_OPTION_VALUE}` +
+  `|--(?:git-dir|work-tree|namespace|super-prefix|config-env)(?:=|\\s+)${GIT_OPTION_VALUE}` +
+  `|--exec-path(?:=${GIT_OPTION_VALUE})?` +
+  `|--no-pager|--paginate|-[pP]|--no-replace-objects|--no-lazy-fetch|--no-optional-locks|--no-advice|--bare` +
+  `|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs)`;
+const GIT_WITH_OPTIONS = new RegExp(`\\bgit(?:\\.exe)?(?:\\s+${GIT_GLOBAL_OPTION})*(?=\\s)`, "g");
+
+function gitRuleView(text) {
+  return withoutCarriedText(String(text || ""))
+    .replace(/\\\r?\n/g, " ")
+    .replace(QUOTED_GIT_PATH, "git")
+    .replace(QUOTED_RULE_WORD, "$2")
+    .replace(GIT_WITH_OPTIONS, "git");
+}
+
+module.exports = { readShellCommand, unreadableLine, psView, gitRuleView, ALIAS_TABLE, ALIAS_FILE };

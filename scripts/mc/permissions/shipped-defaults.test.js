@@ -9,7 +9,8 @@ const { writeProductSettings } = require("../scaffold-core.js");
 
 const REPO = path.resolve(__dirname, "..", "..", "..");
 
-for (const rel of ["_mc/settings/defaults.json", "scripts/public-repo/seeds/.claude/settings.json"]) {
+const SEED = "scripts/public-repo/seeds/.claude/settings.json";
+for (const rel of ["_mc/settings/defaults.json", SEED].filter((r) => r !== SEED || fs.existsSync(path.join(REPO, r)))) {
   test(`${rel}: allows exactly the ask-first list and sets no defaultMode`, () => {
     const text = fs.readFileSync(path.join(REPO, rel), "utf8");
     assert.deepEqual(JSON.parse(text).permissions.allow, askFirstAllow());

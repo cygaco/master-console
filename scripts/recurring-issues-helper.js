@@ -29,23 +29,54 @@ const VALID_CATEGORIES = [
 ];
 const VALID_SEVERITIES = ["low", "medium", "high"];
 
-function readAll() {
-  if (!fs.existsSync(FILE)) return [];
-  const raw = fs.readFileSync(FILE, "utf8").trim();
+function normaliseStatus(e) {
+  if (e && typeof e.status === "string" && e.status.toLowerCase() === "closed") {
+    e.status = "resolved";
+  }
+  return e;
+}
+
+function mergeById(rows) {
+  const out = [];
+  const byId = new Map();
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    if (row.id === undefined || row.id === null || row.id === "") {
+      out.push(normaliseStatus({ ...row }));
+      continue;
+    }
+    const prior = byId.get(row.id);
+    if (prior) {
+      Object.assign(prior, row);
+      normaliseStatus(prior);
+    } else {
+      const entry = normaliseStatus({ ...row });
+      byId.set(row.id, entry);
+      out.push(entry);
+    }
+  }
+  return out;
+}
+
+function readAll(file = FILE) {
+  if (!fs.existsSync(file)) return [];
+  const raw = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "").trim();
   if (!raw) return [];
-  return raw.split("\n").flatMap((line) => {
+  const rows = raw.split(/\r?\n/).flatMap((line) => {
     try {
       return [JSON.parse(line)];
     } catch {
       return [];
     }
   });
+  return mergeById(rows);
 }
 
-function writeAll(entries) {
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  const text = entries.map((e) => JSON.stringify(e)).join("\n") + "\n";
-  fs.writeFileSync(FILE, text);
+function appendRow(row, file = FILE) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const old = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const gap = old && !old.endsWith("\n") ? "\n" : "";
+  fs.appendFileSync(file, gap + JSON.stringify(row) + "\n");
 }
 
 function nextId(entries) {
@@ -75,7 +106,7 @@ function slugMatchesTitle(a, b) {
   return minSize > 0 && intersect / minSize >= 0.7;
 }
 
-function cmdLog(args) {
+function cmdLog(args, file = FILE) {
   const [title, category, severity, ...contextParts] = args;
   const context = contextParts.join(" ");
   if (!title || !category || !severity || !context) {
@@ -93,10 +124,10 @@ function cmdLog(args) {
     process.exit(1);
   }
 
-  const entries = readAll();
+  const entries = readAll(file);
   const ts = new Date().toISOString();
   const existing = entries.find(
-    (e) => e.status !== "resolved" && slugMatchesTitle(e.title, title),
+    (e) => e.id && e.status !== "resolved" && slugMatchesTitle(e.title, title),
   );
 
   if (existing) {
@@ -110,7 +141,11 @@ function cmdLog(args) {
     ) {
       existing.severity = severity;
     }
-    writeAll(entries);
+    const { id, last_seen, count, instances } = existing;
+    appendRow(
+      { id, last_seen, count, instances, severity: existing.severity },
+      file,
+    );
     console.log(
       `incremented ${existing.id} "${existing.title}" (count=${existing.count}, severity=${existing.severity})`,
     );
@@ -131,14 +166,13 @@ function cmdLog(args) {
     permanent_fix: null,
     tags: [],
   };
-  entries.push(entry);
-  writeAll(entries);
+  appendRow(entry, file);
   console.log(`created ${entry.id} "${entry.title}" (severity=${severity})`);
 }
 
-function cmdList(args) {
+function cmdList(args, file = FILE) {
   const showAll = args.includes("--all");
-  const entries = readAll();
+  const entries = readAll(file);
   const filtered = showAll
     ? entries
     : entries.filter((e) => e.status !== "resolved");
@@ -176,23 +210,28 @@ function cmdList(args) {
   }
 }
 
-function cmdResolve(args) {
+function cmdResolve(args, file = FILE) {
   const [id, ...fixParts] = args;
   const fix = fixParts.join(" ");
   if (!id || !fix) {
     console.error('Usage: resolve <id> "<fix-summary>"');
     process.exit(1);
   }
-  const entries = readAll();
+  const entries = readAll(file);
   const e = entries.find((x) => x.id === id);
   if (!e) {
     console.error(`no issue ${id}`);
     process.exit(1);
   }
-  e.status = "resolved";
-  e.permanent_fix = fix;
-  e.last_seen = new Date().toISOString();
-  writeAll(entries);
+  appendRow(
+    {
+      id,
+      status: "resolved",
+      permanent_fix: fix,
+      last_seen: new Date().toISOString(),
+    },
+    file,
+  );
   console.log(`resolved ${id}: ${fix}`);
 }
 
@@ -235,23 +274,29 @@ function cmdScan() {
   );
 }
 
-const [cmd, ...args] = process.argv.slice(2);
-switch (cmd) {
-  case "log":
-    cmdLog(args);
-    break;
-  case "list":
-  case undefined:
-    cmdList(args);
-    break;
-  case "resolve":
-    cmdResolve(args);
-    break;
-  case "scan":
-    cmdScan();
-    break;
-  default:
-    console.error(`Unknown subcommand: ${cmd}`);
-    console.error("  list [--all] | log | resolve | scan");
-    process.exit(1);
+function main(argv) {
+  const [cmd, ...args] = argv;
+  switch (cmd) {
+    case "log":
+      cmdLog(args);
+      break;
+    case "list":
+    case undefined:
+      cmdList(args);
+      break;
+    case "resolve":
+      cmdResolve(args);
+      break;
+    case "scan":
+      cmdScan();
+      break;
+    default:
+      console.error(`Unknown subcommand: ${cmd}`);
+      console.error("  list [--all] | log | resolve | scan");
+      process.exit(1);
+  }
 }
+
+if (require.main === module) main(process.argv.slice(2));
+
+module.exports = { readAll, mergeById, cmdList, cmdLog, cmdResolve };

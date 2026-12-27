@@ -11,8 +11,9 @@ const TOP_MODEL = "claude-opus-4-8";
 const ALPHA_ALLOWED = [
   { model: "claude-fable-5-1", effort: "high" },
   { model: "claude-opus-5-5", effort: "high" },
+  { model: "claude-opus-5-6", effort: "high" },
 ];
-const DOER_MODELS = new Set(["claude-sonnet-5-5"]);
+const DOER_MODELS = new Set(["claude-sonnet-5-5", "claude-sonnet-5-6"]);
 const MAX_ALLOWED_ROLES = new Set(["security-reviewer"]);
 const ULTRA_MODELS = new Set(["gpt-5.6-sol", "gpt-5.6-terra"]);
 const VALID_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra", null]);
@@ -288,7 +289,7 @@ function main(argv) {
   }
   if (errors.length === 0) {
     process.stdout.write(
-      `OK   [${NAME}] model/effort chain intentional — alpha = opus-5-5 or fable-5-1 @ high, doers = sonnet-5-5, max = security-reviewer, ultra ∈ {sol, terra}, registry↔catalog↔providers agree\n`,
+      `OK   [${NAME}] model/effort chain intentional — alpha = opus-5-6, opus-5-5 or fable-5-1 @ high, doers = sonnet-5-6 or sonnet-5-5, max = security-reviewer, ultra ∈ {sol, terra}, registry↔catalog↔providers agree\n`,
     );
     return 0;
   }

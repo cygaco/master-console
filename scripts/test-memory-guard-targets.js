@@ -91,12 +91,12 @@ const cases = [
     expect: "allow",
     name: "git rm --cached learnings.jsonl after a ;-chained non-safe cmd",
   },
+
   {
     cmd: `git rm ${LEARN}`,
-    expect: "allow",
-    name: "git rm learnings.jsonl (tracked, recoverable delete)",
+    expect: "block",
+    name: "git rm learnings.jsonl (deletes the file from disk)",
   },
-
   {
     cmd: `echo x > ${EVENTS}`,
     expect: "block",

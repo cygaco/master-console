@@ -383,7 +383,7 @@ const realResolve = (root) => {
   return { r: MR.resolveRole(DOE, { ...o, channel: "in-process" }), def: MR.specDefault(DOE, o) };
 };
 const spawnDoe = (root, extra) => run(root, { subagent_type: DOE, prompt: "x", ...extra });
-const PRODUCT_DEFAULT = { model: "claude-opus-5-5", effort: "high" };
+const PRODUCT_DEFAULT = { model: "claude-opus-5-6", effort: "high" };
 
 test("REAL-1: a valid Claude pin in the manifest is enforced; only its alias + effort passes; the product default is untouched", () => {
   const root = realTree({ agentProviders: { [DOE]: { provider: "claude", model: "claude-fable-5-2", effort: "high" } } });
@@ -398,7 +398,7 @@ test("REAL-1: a valid Claude pin in the manifest is enforced; only its alias + e
 });
 
 test("REAL-2: a pin EQUAL to the product default is still a pin — a different alias is denied", () => {
-  const root = realTree({ agentProviders: { [DOE]: { provider: "claude", model: "claude-opus-5-5", effort: "high" } } });
+  const root = realTree({ agentProviders: { [DOE]: { provider: "claude", model: "claude-opus-5-6", effort: "high" } } });
   const { r, def } = realResolve(root);
   assert.deepEqual(def, PRODUCT_DEFAULT);
   assert.deepEqual([r.source, r.spawn.pinned, r.spawn.model, r.spawn.effort], ["user-pin", true, "opus", "high"]);
@@ -431,7 +431,7 @@ test("REAL-5: a provider-only entry (legacy string \"claude\", or {provider} wit
 });
 
 test("REAL-4: a non-default preset plus a pin never changes the product default the spec carries", () => {
-  const root = realTree({ modelPreset: "spend-more-on-claude", agentProviders: { [DOE]: { provider: "claude", model: "claude-opus-5-5", effort: "medium" } } });
+  const root = realTree({ modelPreset: "spend-more-on-claude", agentProviders: { [DOE]: { provider: "claude", model: "claude-opus-5-6", effort: "medium" } } });
   const { r, def } = realResolve(root);
   assert.deepEqual(def, PRODUCT_DEFAULT);
   assert.deepEqual([r.spawn.pinned, r.spawn.model, r.spawn.effort], [true, "opus", "medium"]);

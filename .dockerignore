@@ -1,0 +1,15 @@
+# Keeps local secrets, local run records and installed packages out of an image built from a working folder.
+# The supported build is from a clean clone (oss-scanner/Dockerfile); a clean clone holds none of these.
+# The .git folder is not left out: the image holds the checkout with its history.
+# Checked by scripts/checks/scanner-image.test.js.
+.env
+.env.*
+**/.env
+**/.env.*
+!**/*.example
+!**/*.tmpl
+runtime/
+.claude/runtime/
+.claude/settings.local.json
+node_modules
+**/node_modules

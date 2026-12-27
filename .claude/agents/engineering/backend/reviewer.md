@@ -3,7 +3,7 @@ name: backend-reviewer
 description: Reviews backend builder output for code quality only (Check-7 7A-7G + holdout-fixture + checkout check). Traceability and integrity are the qa-reviewer's scopes. Produces ReviewResult JSON. Does NOT write code.
 tools: Read, Grep, Glob
 disallowedTools: Edit, Write, Bash, Agent, NotebookEdit
-model: claude-opus-5-5
+model: claude-opus-5-6
 provider_reasoning_effort: high
 maxTurns: 40
 color: yellow

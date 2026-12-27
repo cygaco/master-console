@@ -8,7 +8,7 @@ description: >-
   contracts, and design-system adherence. Reports to the Director of Engineering.
   Does not build or author code; does not override a reviewer FAIL verdict.
 provider: claude
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 tools: [Read, Grep, Glob, Bash, Agent]
 layer: engineering/frontend

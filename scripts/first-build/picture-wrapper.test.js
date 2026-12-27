@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+const { nodeOnlyDir } = require("../hooks/lib/tool-path");
 const { judgePictures } = require("./picture");
 const { defaultRunner, parseEnvelope, runDesign } = require("./design");
 
@@ -59,7 +60,7 @@ function buildFake() {
 async function hermetic(fn) {
   const root = process.env.SystemRoot || process.env.windir || "C:\\Windows";
   const system = WIN ? path.join(root, "System32") : "/bin";
-  const dirs = [SHIMS, path.dirname(process.execPath), system];
+  const dirs = [SHIMS, nodeOnlyDir(BASE) || path.dirname(process.execPath), system];
   for (const dir of dirs.slice(1)) {
     for (const tool of ["codex", "claude", "agy"]) {
       for (const ext of ["", ".com", ".exe", ".bat", ".cmd", ".ps1"]) assert.ok(!fs.existsSync(path.join(dir, tool + ext)), `another ${tool} is on the test PATH: ${dir}`);

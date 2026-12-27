@@ -2,15 +2,24 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.8.1
-**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.8.1))
+**Version:** 2.8.2
+**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.8.2))
 **Skills:** 242 slash commands
 **Hooks:** 87 automated hooks
 **License:** [AGPL-3.0](LICENSE)
 
+**Quickstart, about two minutes.** In your project folder, clone the engine with `git clone https://github.com/cygaco/master-console.git ../master-console`, install it with `node ../master-console/scripts/mc-setup.js .`, then start a new Claude Code session in that folder and type `/mc:setup`. You need Claude Code, Node.js 20 or newer and Git. Each step is spelled out in [Five-minute path](#five-minute-path).
+
+## New in 2.8.2
+
+A patch release in three parts. The repository is ready for outside security review: the security policy names a second way to report and the times the maintainer aims for, and the folder `oss-scanner/` holds the files an outside security scanner reads. The shipped Claude models are Claude Opus 5.6 and Claude Sonnet 5.6. And the public copy's own test suite passes in a fresh clone of it, on Windows and in a Linux container with the network cut off. One outside security read of this release returned FAIL, and so did the same reader's check of the changes made for it; the changelog's Security review section says what was changed, what was not read and what stays open. Details: [CHANGELOG.md](CHANGELOG.md).
+
 ## New in 2.8.1
 
 A patch release of four fixes for a sprint's own flow. In a project made from the public copy, the merge guard no longer refuses a sprint's merge over Master Console's own pages or over the form the installer writes the settings file in; on a sprint the design step now sends the person's own request with the sprint's title; and a builder that can run past nine minutes runs in the background form, so its record says what happened. Details: [CHANGELOG.md](CHANGELOG.md).
+
+<details>
+<summary><strong>Earlier releases, 2.8.0 back to 2.3.0</strong> (click to open)</summary>
 
 ## New in 2.8.0
 
@@ -105,6 +114,8 @@ Running a newer copy's installer over an existing install of an older version do
 - Lighter review rules and faster hooks: one review round sized to the risk, and unused checks removed.
 - An install now copies every script its skills need; before, a few (such as the one behind `/models:check`) were left out, so those skills failed in an installed product. Update existing products.
 
+</details>
+
 ## Watch the launch film
 
 https://github.com/user-attachments/assets/c89ef43e-73c0-431a-a90f-00c9d091d5d2
@@ -130,7 +141,7 @@ Nothing is sent to us: no telemetry. Master Console keeps a journal of your sess
 
 - **Tested on Windows.** The installer is Node.js (`scripts/mc-setup.js`); `install.ps1` runs the same Node installer. macOS and Linux are untested.
 - **Prerequisites:** **Claude Code 2.1.139 or later** (the hooks use a form older versions do not run), **Node.js 20 or newer** (`package.json` declares `engines.node >= 20`), Git (on Windows: Git for Windows). Provider CLIs (OpenAI Codex, Antigravity) are optional; a missing CLI degrades to the fallback declared for that role.
-- **Maturity:** version 2.3.1 is a public beta: actively developed, single maintainer. Known issues and their workarounds are pinned in [issue #1](https://github.com/cygaco/master-console/issues/1). Deprecated aliases from the pre-2.0.0 names are removed in 3.0.0.
+- **Maturity:** a public beta: actively developed, single maintainer. The current version is at the top of this page. Known issues and their workarounds are pinned in [issue #1](https://github.com/cygaco/master-console/issues/1). Deprecated aliases from the pre-2.0.0 names are removed in 3.0.0.
 
 ## Five-minute path
 
@@ -197,7 +208,7 @@ Under Alex sit the **departments** — Product (with Quality), Engineering and G
 Around the agents:
 
 - **242 skills** — slash commands such as `/fix:fast`, `/research:deep`, `/sprint:full`, `/sleep:deep`. They live under `.claude/commands/<namespace>/<name>.md`.
-- **83 hooks** — things that happen automatically around every prompt, edit and command: secret scanning, formatting, path guards, dispatch guards, tracker validation. Registered in `.claude/settings.json`; the scripts are under `scripts/hooks/`.
+- **Hooks** — things that happen automatically around every prompt, edit and command: secret scanning, formatting, path guards, dispatch guards, tracker validation. Registered in `.claude/settings.json`; the scripts are under `scripts/hooks/`.
 - **Memory** — an append-only events log, scored learnings with a validation lifecycle, reasoning traces, and a sleep/dream consolidation cycle that prunes and promotes what the system learned.
 - **Enforcement** — every policy names an enforcer or logs the gap; `/scan:full` runs the whole enforcer suite; the sprint lifecycle refuses to close without real evidence.
 - **Cross-provider dispatch** — reviewers and judges can run on a different AI lab than the one that wrote the code, through each lab's own CLI.
@@ -285,6 +296,29 @@ This is on by default. Type `/plain` to see whether it is on and what it costs i
 
 Entering a mode only sets it up; nothing builds until you give an explicit task.
 
+## How it fits together
+
+```
+ You: plain words, or a /command
+        │
+        ▼
+ Claude Code session       Alex α plans and hands out the work; β gives a second opinion
+        │
+        │   every prompt, command, edit, skill start and agent spawn passes through
+        ▼
+ Hooks                     scripts/hooks/, wired in .claude/settings.json
+        │                  guards refuse, validators check, loggers record
+        │
+        ├──► Skills        .claude/commands/: the procedures the agents follow
+        ├──► Builders      each one in its own git worktree, never in your working folder
+        └──► Dispatch      scripts/dispatch/: reviewers, judges and the security panel, each through
+        │                  its AI lab's own command-line tool
+        ▼
+ Records in your project   events log, learnings, trackers and the evidence a release needs
+```
+
+The installer and the updater (`scripts/mc-setup.js`, `scripts/mc/update.js`) copy the framework into your project and keep your own edits. What the project treats as trusted, where untrusted input enters and how a security finding is rated are in the [threat model](oss-scanner/threat_model.md).
+
 ## Repository layout
 
 ```
@@ -296,7 +330,7 @@ Entering a mode only sets it up; nothing builds until you give an explicit task.
 │   ├── agents/             — president/ (the five faces), engineering/, product/, growth/, _org/ (role registry)
 │   ├── commands/           — the 242 skills, one .md per slash command, grouped by namespace
 │   ├── project/reference/  — reasoning frameworks, operational loop, sprint workflow reference
-│   └── settings.json       — compiled hook wiring (83 hooks)
+│   └── settings.json       — compiled hook wiring
 ├── scripts/                — hooks/, dispatch/, sprint/, paths/, checks/, mc/ (install + release engine)
 ├── framework/              — paths registry source (framework/paths.registry.json)
 ├── _requirements/          — spec templates: canonical brief, design system, architecture, features, ops, security, testing
@@ -364,17 +398,20 @@ This repository is a **generated distribution** of a private upstream. It contai
 
 Issues and patches are welcome. Pull requests from forks cannot pass the personal-content check by design (it needs private fingerprints), so maintainers port accepted changes upstream and they ship in the next generated release. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+New here? Opening a new issue offers five starter forms, each sized for a first contribution: try the install on macOS or Linux, fix one thing in the docs, report a guard that refused something harmless, report plain words that started the wrong skill, or write down a case no test covers.
+
 ## Documentation
 
 - [USER_GUIDE.md](USER_GUIDE.md) — how to actually use it day to day
 - [AGENTS.md](AGENTS.md) · [AGENT-STRUCTURE.md](AGENT-STRUCTURE.md) · [CLAUDE.md](CLAUDE.md) — the agent system and doctrine
 - [CHANGELOG.md](CHANGELOG.md) — what changed, release by release
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- [oss-scanner/threat_model.md](oss-scanner/threat_model.md) — the threat model: what is trusted, where untrusted input enters, how severity is rated
 
 ## Support
 
 - Run `/mc:health` first; it names the failing system and the fix.
-- Bugs and questions: [GitHub issues](https://github.com/cygaco/master-console/issues). Security reports: see [SECURITY.md](SECURITY.md) — private vulnerability reporting on the repository, no email.
+- Bugs and questions: [GitHub issues](https://github.com/cygaco/master-console/issues). Security reports: see [SECURITY.md](SECURITY.md) — private vulnerability reporting on the repository; never put the details in a public issue.
 
 ## License
 

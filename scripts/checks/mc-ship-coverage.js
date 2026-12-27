@@ -30,6 +30,8 @@ const KNOWN_NOT_SHIPPED = [
     reason: "top-level scripts not enumerated in TOP_LEVEL_SCRIPTS: the framework's own one-off, analysis, run-record and test scripts, which no install step or shipped script requires and no shipped skill tells the agent to run (scripts/points.js is named by the oneshot protocol, which says to skip that step)",
   },
 
+  { prefix: "scripts/capture-gh-traffic.mjs", reason: "the repository maintainer's GitHub traffic archiver, run by hand from the framework checkout: no install step, hook, shipped skill or shipped script requires or names it" },
+
   { prefix: "scripts/testsuite/enforce.js", reason: "absent on purpose: scripts/sprint/release.js reads its absence as a product install and skips the framework's regression-seed gate (it checks the file before requiring it)" },
   { prefix: "scripts/testsuite/run", reason: "the regression-seed runner and its test: it reads the framework's own registry (_requirements/07-testing/recurring-bug-classes.json), which a product does not carry; only enforce.js runs it" },
 

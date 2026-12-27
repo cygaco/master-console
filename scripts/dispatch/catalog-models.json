@@ -83,6 +83,53 @@
       "id": "gpt-6.3-astra",
       "displayName": "gpt-6.3-astra",
       "effortLevels": ["low", "medium", "high", "xhigh", "max", "ultra"]
+    },
+    {
+      "provider": "claude",
+      "id": "claude-opus-5-6",
+      "displayName": "Claude Opus 5.6",
+      "effortLevels": ["low", "medium", "high", "xhigh", "max"],
+      "contextTokens": 1000000,
+      "maxOutputTokens": 128000,
+      "pricing": {
+        "inPerMTok": 4,
+        "outPerMTok": 20
+      }
+    },
+    {
+      "provider": "claude",
+      "id": "claude-sonnet-5-6",
+      "displayName": "Claude Sonnet 5.6",
+      "effortLevels": ["low", "medium", "high", "xhigh", "max"],
+      "contextTokens": 1000000,
+      "maxOutputTokens": 128000,
+      "pricing": {
+        "inPerMTok": 2,
+        "outPerMTok": 10
+      }
+    },
+    {
+      "provider": "antigravity",
+      "id": "gemini-helium-low",
+      "displayName": "Gemini Helium (Low)"
+    },
+    {
+      "provider": "antigravity",
+      "id": "gemini-helium-medium",
+      "displayName": "Gemini Helium (Medium)"
+    },
+    {
+      "provider": "antigravity",
+      "id": "gemini-helium-high",
+      "displayName": "Gemini Helium (High)"
+    },
+    {
+      "provider": "antigravity",
+      "id": "gemini-helium-xhigh",
+      "displayName": "Gemini Helium (XHigh)"
     }
-  ]
+  ],
+  "defaults": {
+    "claude": "claude-opus-5-6"
+  }
 }

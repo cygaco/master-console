@@ -6,8 +6,11 @@ const os = require("os");
 const path = require("path");
 const ps = require("./providers-status");
 
-const OTHER_A = "C:/secret/other-project-alpha";
-const OTHER_B = "C:/secret/other-project-beta";
+const BASE = process.platform === "win32" ? "C:" : "";
+const WORK = BASE + "/work";
+const MINE = WORK + "/mine";
+const OTHER_A = BASE + "/secret/other-project-alpha";
+const OTHER_B = BASE + "/secret/other-project-beta";
 const OTHER_FIELD = "PRIVATE-FIELD-VALUE-123";
 const AGY_OK = "gemini-4-argon-high\tGemini 4 Argon (High)\n";
 
@@ -86,9 +89,9 @@ test("trust: this folder's flag only; two other projects and other fields never 
   const home = fakeHome({
     [OTHER_A]: { hasTrustDialogAccepted: true, secret: OTHER_FIELD },
     [OTHER_B]: { hasTrustDialogAccepted: false },
-    "C:/work/mine": { hasTrustDialogAccepted: true },
+    [MINE]: { hasTrustDialogAccepted: true },
   });
-  const r = await ps.status({ ...tools({ claude: CLAUDE_OK, codex: "missing", agy: "missing" }), home, root: "C:/work/mine", gitRoot: "C:/work/mine" });
+  const r = await ps.status({ ...tools({ claude: CLAUDE_OK, codex: "missing", agy: "missing" }), home, root: MINE, gitRoot: MINE });
   assert.strictEqual(r.claude.folderTrusted, true);
   const both = JSON.stringify(r) + "\n" + ps.render(r);
   for (const leak of [OTHER_A, OTHER_B, "other-project", OTHER_FIELD, "example.invalid", "secret"]) {
@@ -99,9 +102,9 @@ test("trust: this folder's flag only; two other projects and other fields never 
 
 test("trust: a folder with no entry is not trusted yet; a folder inside a trusted one is", () => {
   const home = fakeHome({ [OTHER_A]: { hasTrustDialogAccepted: true } });
-  assert.strictEqual(ps.readFolderTrust({ home, root: "C:/work/mine", gitRoot: "C:/work/mine" }), false);
-  const home2 = fakeHome({ "C:/work": { hasTrustDialogAccepted: true } });
-  assert.strictEqual(ps.readFolderTrust({ home: home2, root: "C:/work/mine", gitRoot: "C:/work/mine" }), true);
+  assert.strictEqual(ps.readFolderTrust({ home, root: MINE, gitRoot: MINE }), false);
+  const home2 = fakeHome({ [WORK]: { hasTrustDialogAccepted: true } });
+  assert.strictEqual(ps.readFolderTrust({ home: home2, root: MINE, gitRoot: MINE }), true);
 });
 
 test("trust: a missing or unreadable config is unknown", () => {
@@ -112,11 +115,11 @@ test("trust: a missing or unreadable config is unknown", () => {
 });
 
 test("it never writes the user config", async () => {
-  const home = fakeHome({ "C:/work/mine": { hasTrustDialogAccepted: true } });
-  const f = path.join(home, ".claude.json");
+  const home = fakeHome({ [MINE]: { hasTrustDialogAccepted: true } });
+  const f =path.join(home, ".claude.json");
   const before = fs.readFileSync(f);
   const mtime = fs.statSync(f).mtimeMs;
-  await ps.status({ ...tools({ claude: CLAUDE_OK, codex: "missing", agy: "missing" }), home, root: "C:/work/mine", gitRoot: "C:/work/mine" });
+  await ps.status({ ...tools({ claude: CLAUDE_OK, codex: "missing", agy: "missing" }), home, root: MINE, gitRoot: MINE });
   assert.ok(before.equals(fs.readFileSync(f)));
   assert.strictEqual(fs.statSync(f).mtimeMs, mtime);
   assert.deepStrictEqual(fs.readdirSync(home), [".claude.json"]);

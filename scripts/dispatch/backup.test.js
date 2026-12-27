@@ -436,7 +436,10 @@ ok("a plain backup and restore of the project's own files still restores them, w
   assert.strictEqual(fs.readFileSync(own, "utf8"), "before\n");
 });
 
-ok("a write that fails is listed with its code", () => {
+const IS_ROOT = typeof process.getuid === "function" && process.getuid() === 0;
+if (IS_ROOT) {
+  console.log("  skip  a write that fails is listed with its code (a permission test cannot fail for root: root writes a read-only file)");
+} else ok("a write that fails is listed with its code", () => {
   const own = path.join(ROOT, "read-only.txt");
   fs.writeFileSync(own, "before\n", "utf8");
   const made = backup.createBackup([own], { summary: "read only" });

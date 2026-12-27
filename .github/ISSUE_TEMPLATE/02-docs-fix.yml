@@ -1,0 +1,39 @@
+name: "First issue: fix one thing in the docs"
+description: A wrong number, a dead link, a step that no longer matches what the tool does, or a sentence you had to read twice.
+title: "[docs] <file>: <what is wrong>"
+labels: ["good first issue", "documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Small and exact beats big and vague: one place, what it says, what it should say.
+        Good places to look: README.md, USER_GUIDE.md, CONTRIBUTING.md, and the first lines of a skill under `.claude/commands/`.
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: File and heading (or line), at the version you read.
+      placeholder: "README.md, 'Quick start', version 2.8.1"
+    validations:
+      required: true
+  - type: textarea
+    id: says
+    attributes:
+      label: What it says now
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: should
+    attributes:
+      label: What it should say
+      description: Your wording, ready to paste. If you are not sure of the fact, say how you checked.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: checked
+    attributes:
+      label: How you checked
+      description: For a number or a command, the command you ran and what it printed.
+      render: text

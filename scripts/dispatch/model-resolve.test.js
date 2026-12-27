@@ -63,14 +63,14 @@ test("every preset x every registry role x 4 sign-in combos x both channels reso
 test("in-process never returns a non-Claude model, even for a role whose chain starts on another lab", () => {
   const o = shippedOpts();
   const r = MR.resolveRole("beta", { ...o, channel: "in-process" });
-  assert.deepEqual([r.provider, r.model, r.effort, r.alias, r.index], ["claude", "claude-opus-5-5", "high", "opus", 3]);
+  assert.deepEqual([r.provider, r.model, r.effort, r.alias, r.index], ["claude", "claude-opus-5-6", "high", "opus", 3]);
   assert.deepEqual(r.skipped.map((s) => [s.index, s.provider, s.reason]), [[0, "openai", "not-claude"], [1, "openai", "not-claude"], [2, "antigravity", "not-claude"]]);
   assert.equal(r.signin_state, "not-used");
   const view = { activeId: "x", chains: { "odd-role": [{ provider: "openai", model: "gpt-6.1-sol", effort: "high" }] }, from: { "odd-role": "x" } };
   const odd = MR.resolveRole("odd-role", { ...o, chainsView: view, channel: "in-process" });
-  assert.deepEqual([odd.provider, odd.model, odd.source], ["claude", "claude-opus-5-5", "fail-safe"]);
+  assert.deepEqual([odd.provider, odd.model, odd.source], ["claude", "claude-opus-5-6", "fail-safe"]);
   const unknown = MR.resolveRole("no-such-role-xyz", { ...o, channel: "in-process" });
-  assert.deepEqual([unknown.provider, unknown.model, unknown.source], ["claude", "claude-opus-5-5", "fail-safe"]);
+  assert.deepEqual([unknown.provider, unknown.model, unknown.source], ["claude", "claude-opus-5-6", "fail-safe"]);
 });
 
 test("cli: an unknown role is reported as unknown-role (the caller keeps its old path)", () => {
@@ -79,8 +79,8 @@ test("cli: an unknown role is reported as unknown-role (the caller keeps its old
 });
 
 test("agentAlias maps a catalog model to the Agent-tool alias whose target it is", () => {
-  assert.equal(MR.agentAlias("claude-opus-5-5"), "opus");
-  assert.equal(MR.agentAlias("claude-sonnet-5-5"), "sonnet");
+  assert.equal(MR.agentAlias("claude-opus-5-6"), "opus");
+  assert.equal(MR.agentAlias("claude-sonnet-5-6"), "sonnet");
   assert.equal(MR.agentAlias("claude-haiku-5-5"), "haiku");
   assert.equal(MR.agentAlias("claude-fable-5-1"), null);
   assert.equal(MR.agentAlias("gpt-6.1-sol"), null);
@@ -120,7 +120,7 @@ test("cli walk: codex signed out routes a GPT-first role to agy, then to Claude;
   assert.deepEqual([a.provider, a.model, a.index, a.signin_state], ["antigravity", "gemini-4-carbon-high", 2, "known"]);
   assert.deepEqual(a.skipped.map((s) => [s.index, s.provider, s.reason]), [[0, "openai", "not-signed-in"], [1, "openai", "not-signed-in"]]);
   const b = MR.resolveRole("beta", { ...o, channel: "cli", signin: CLAUDE_ONLY });
-  assert.deepEqual([b.provider, b.model, b.effort, b.index], ["claude", "claude-opus-5-5", "high", 3]);
+  assert.deepEqual([b.provider, b.model, b.effort, b.index], ["claude", "claude-opus-5-6", "high", 3]);
   assert.equal(b.skipped.length, 3);
 });
 
@@ -140,7 +140,7 @@ test("cli walk: agy is skipped for a prompt over 32,000 characters and for a cal
 
 test("cli walk: every entry skipped -> the chain's last (Claude) entry, marked chain-exhausted", () => {
   const r = MR.resolveRole("beta", { ...shippedOpts(), channel: "cli", signin: known(false, false, false) });
-  assert.deepEqual([r.provider, r.model, r.source, r.skipped.length], ["claude", "claude-opus-5-5", "chain-exhausted", 4]);
+  assert.deepEqual([r.provider, r.model, r.source, r.skipped.length], ["claude", "claude-opus-5-6", "chain-exhausted", 4]);
 });
 
 test("diversity: the fail-closed security lane reports single-family on Claude and multi-family otherwise", () => {
@@ -397,7 +397,7 @@ test("presets.js use <id>: sets manifest.modelPreset with one backup and re-sync
   fs.writeFileSync(path.join(p.opts.presetsDir, "more-claude.json"), JSON.stringify({
     id: "more-claude", kind: "overlay", reason: "Fixture.", evidence: ["fixture"],
     coverage: { code: "same-family", security: "cross-family", visual: "exempt-capability" },
-    chains: { "zz-rev": [{ provider: "claude", model: "claude-sonnet-5-5", effort: "medium" }, { provider: "claude", model: "claude-opus-5-5", effort: "high" }] },
+    chains: { "zz-rev": [{ provider: "claude", model: "claude-sonnet-5-6", effort: "medium" }, { provider: "claude", model: "claude-opus-5-5", effort: "high" }] },
   }));
   const backups = [];
   const r = P.usePreset("more-claude", { ...p.opts, createBackup: (files, meta) => { backups.push({ files, meta }); return { id: "b1" }; } });
@@ -406,10 +406,10 @@ test("presets.js use <id>: sets manifest.modelPreset with one backup and re-sync
   assert.equal(backups.length, 1);
   assert.ok(backups[0].files.includes(p.opts.manifestPath));
   const specText = fs.readFileSync(path.join(p.dir, ".claude/agents/zz-rev.md"), "utf8");
-  assert.doesNotMatch(specText, /^model: claude-sonnet-5-5$/m, "the spec is not rewritten to the overlay");
-  assert.equal(MR.resolveRole("zz-rev", { ...p.opts, channel: "cli", signin: ALL }).model, "claude-sonnet-5-5");
+  assert.doesNotMatch(specText, /^model: claude-sonnet-5-6$/m, "the spec is not rewritten to the overlay");
+  assert.equal(MR.resolveRole("zz-rev", { ...p.opts, channel: "cli", signin: ALL }).model, "claude-sonnet-5-6");
   const ip = MR.resolveRole("zz-rev", { ...p.opts, channel: "in-process" });
-  assert.deepEqual([ip.model, ip.spawn.pinned, ip.spawn.model, ip.spawn.effort], ["claude-sonnet-5-5", true, "sonnet", "medium"]);
+  assert.deepEqual([ip.model, ip.spawn.pinned, ip.spawn.model, ip.spawn.effort], ["claude-sonnet-5-6", true, "sonnet", "medium"]);
   assert.ok(Array.isArray(r.kept_by_your_pin), "use reports the roles a project pin keeps on its own model");
   assert.deepEqual(r.kept_by_your_pin.map((k) => k.role), [], "no project pin in this fixture");
   fs.writeFileSync(path.join(p.opts.presetsDir, "bad.json"), JSON.stringify({ id: "bad", kind: "overlay", reason: "r", evidence: ["x"], chains: { "zz-rev": [{ provider: "openai", model: "gpt-6.1-sol", effort: "high" }] } }));
@@ -427,7 +427,7 @@ const pinOpts = (agentProviders, raw) => {
 
 test("PIN: the spec always carries the product default; an unpinned role spawns with no parameter", () => {
   const r = MR.resolveRole("director-of-engineering", { ...pinOpts({}), channel: "in-process" });
-  assert.deepEqual(r.spec_default, { model: "claude-opus-5-5", effort: "high" });
+  assert.deepEqual(r.spec_default, { model: "claude-opus-5-6", effort: "high" });
   assert.deepEqual(r.spawn, { pinned: false, model: null, effort: null });
 });
 
@@ -435,13 +435,13 @@ test("PIN: an in-process pin (manifest object form) becomes the spawn-time alias
   const r = MR.resolveRole("director-of-engineering", { ...pinOpts({ "director-of-engineering": { provider: "claude", model: "claude-fable-5-2", effort: "high" } }), channel: "in-process" });
   assert.equal(r.model, "claude-fable-5-2");
   assert.deepEqual([r.spawn.pinned, r.spawn.model, r.spawn.effort], [true, "fable", "high"]);
-  assert.deepEqual(r.spec_default, { model: "claude-opus-5-5", effort: "high" }, "the spec default is unchanged");
+  assert.deepEqual(r.spec_default, { model: "claude-opus-5-6", effort: "high" }, "the spec default is unchanged");
 });
 
 test("PIN: a pin to a CLI provider leaves the in-process spawn on the spec default (no parameter)", () => {
   const r = MR.resolveRole("director-of-engineering", { ...pinOpts({ "director-of-engineering": "openai" }), channel: "in-process" });
   assert.equal(r.spawn.pinned, false);
-  assert.equal(r.model, "claude-opus-5-5");
+  assert.equal(r.model, "claude-opus-5-6");
 });
 
 test("PIN: a pin no alias reaches is unservable — not substituted — and names the remove-pin fix", () => {
@@ -454,7 +454,7 @@ test("PIN: a pin no alias reaches is unservable — not substituted — and name
 test("PIN: an unreadable project layer runs the product default with a recorded warning", () => {
   for (const raw of ["{not json", JSON.stringify({ agentProviders: { "director-of-engineering": 42 } })]) {
     const r = MR.resolveRole("director-of-engineering", { ...pinOpts(null, raw), channel: "in-process" });
-    assert.deepEqual([r.model, r.spawn.pinned], ["claude-opus-5-5", false]);
+    assert.deepEqual([r.model, r.spawn.pinned], ["claude-opus-5-6", false]);
     assert.match(r.warning, /could not be read/);
   }
 });

@@ -4,7 +4,7 @@ true_name: Alex
 call_sign: ε
 description: "Alex Epsilon — sprint deliver-face. Conducts the full sprint lifecycle (plan→design→build→gauntlet→release→retro) by reading a declarative hook-point registry. Managers self-dispatch their phases. β = process judgment at phase boundaries; Directors = domain judgment at their hook-points. Runtime LIVE (ADR-0009): scripts/sprint/epsilon-runtime.js, additive + gated behind /sprint:full --epsilon."
 tools: Read, Grep, Glob, Bash, Agent
-model: claude-opus-5-5
+model: claude-opus-5-6
 maxTurns: 200
 memory: project
 color: purple
@@ -75,8 +75,8 @@ Gauntlet roster and scope are **registry-fixed** — sourced from the hook-point
 **Review inputs come first.** The reviewer specs list no shell (it takes effect in a session whose role files carry this change). The change's tests run BEFORE any reviewer is dispatched: the sprint runtime writes the diff, test result and repo facts files under `.claude/runtime/epsilon-review-inputs/` and names them in each reviewer's brief (the REVIEW INPUTS block). A reviewer you brief by hand gets the same block, from your own runs.
 
 Dispatch gauntlet lanes in parallel per the registry:
-- Unit-type pod: `frontend-reviewer` (claude-opus-5-5) on FE units, `backend-reviewer` (claude-opus-5-5) on BE units — unconditioned on `unit_type`, unchanged. Models as recorded in the role registry.
-- `qa-reviewer` (claude-opus-5-5) fires on a major blast, an update/release change-classification, or — as the no-unit_type fallback (never an empty roster) — a minor bugfix naming no `unit_type` at all.
+- Unit-type pod: `frontend-reviewer` (claude-opus-5-6) on FE units, `backend-reviewer` (claude-opus-5-6) on BE units — unconditioned on `unit_type`, unchanged. Models as recorded in the role registry.
+- `qa-reviewer` (claude-opus-5-6) fires on a major blast, an update/release change-classification, or — as the no-unit_type fallback (never an empty roster) — a minor bugfix naming no `unit_type` at all.
 - `security-reviewer` (Google pass on gemini-4-neon-high via agy, with gemini-4-carbon-high next in the role's model list, though this role never moves down that list by itself: the single dispatch refuses instead; the full panel adds the mandatory gpt-6.2-sol GPT second pass) fires on a security-surface hit, a release, or a major blast; its PASS TIER (one primary pass vs. the full mandatory-GPT-second-pass panel) is read off the matched row's `passes_when`, translated to `MC_REVIEW_PASSES` for `scripts/dispatch-review.js` (E-LEAN-GAUNTLET-001 §5.2).
 - UI units: `design-quality` (via Agent tool, Claude-pinned visual judgment), `visual-review` (via Agent tool, Claude-pinned Playwright-MCP).
 - All units: `test-runner` when `_requirements/<feature>/tests/*.spec.ts` exists. It is a browser role, not a reviewer: its result does not stand in for the test result file the reviewers read, which comes from the conductor's own test stages.

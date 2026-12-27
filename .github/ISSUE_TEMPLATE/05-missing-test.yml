@@ -1,0 +1,38 @@
+name: "First issue: a case no test covers"
+description: Pick one hook or script, find an input its tests never try, and write that case down (or write the test).
+title: "[tests] <file>: no test for <case>"
+labels: ["good first issue", "tests"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tests sit beside their code as `<name>.test.js`. `npm test` runs them all, offline; `node --test <file>` runs one.
+        A good first pick is a small hook under `scripts/hooks/`: read the hook, read its test, and look for an input the test never sends
+        (empty input, a path with spaces, an upper-case command, a very long line).
+        If the case you found makes a guard let something risky through, stop: report it privately from the Security tab instead (see SECURITY.md).
+  - type: input
+    id: file
+    attributes:
+      label: The file under test
+      placeholder: "scripts/hooks/<name>.js"
+    validations:
+      required: true
+  - type: textarea
+    id: case
+    attributes:
+      label: The case that is not covered
+      description: The input, and what the code should do with it.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: test
+    attributes:
+      label: Your test, if you wrote one
+      description: Paste it here. Pull requests from forks cannot pass one of the project's private checks, so the maintainer ports accepted tests and credits you (see CONTRIBUTING.md).
+      render: javascript
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened when you ran it
+      render: text

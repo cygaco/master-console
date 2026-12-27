@@ -12,7 +12,7 @@ description: >-
 tools: [Read, Grep, Glob]
 provider: antigravity
 provider_model: gemini-4-neon-high
-model: claude-opus-5-5
+model: claude-opus-5-6
 layer: growth
 effort: high
 ---

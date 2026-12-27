@@ -87,7 +87,7 @@ The individual-tier `gemini` CLI is **sunset** — all Gemini routes through Ant
 | Family | Models | Use |
 |---|---|---|
 | OpenAI (`codex`) | `gpt-6.1-sol` (coding flagship — the GPT pins) · `gpt-6-astra` (most capable, $10/$50) · `gpt-6.1-terra` (fast/efficient) · `gpt-6-luna` (cheap) · `gpt-5.6-sol/terra/luna` (still served; the security GPT hunter stays on `gpt-5.6-sol`) | Product + Growth judgment/authoring; the security GPT lane. Never the bare `gpt-5.6` alias (400s + silently degrades). |
-| Anthropic (`claude`) | `claude-opus-5-5` (shipped default for every judgment role incl. α and the Director of Engineering; conductors/leads/reviewers/hunter; the `opus` alias; API default effort is medium, so pins carry explicit effort) · `claude-sonnet-5-5` (builders/fixers/legwork) · `claude-fable-5-2` (opt-in top tier via the `spend-more-on-claude` preset; can bill to usage credits on some plans) · `claude-haiku-5-5` (option) | Engineering; in-process judgment. Legacy but still served: `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5`, `claude-opus-4-8` (provider-fallback deep_fallback), `claude-sonnet-5`, `claude-sonnet-4-6`, `claude-haiku-4-5`. |
+| Anthropic (`claude`) | `claude-opus-5-6` (shipped default for every judgment role incl. α and the Director of Engineering; conductors/leads/reviewers/hunter; the `opus` alias; API default effort is medium, so pins carry explicit effort) · `claude-sonnet-5-6` (builders/fixers/legwork) · `claude-fable-5-2` (opt-in top tier via the `spend-more-on-claude` preset; can bill to usage credits on some plans) · `claude-haiku-5-5` (option) · `claude-opus-5-5`, `claude-sonnet-5-5` (options) | Engineering; in-process judgment. Legacy but still served: `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5`, `claude-opus-4-8` (provider-fallback deep_fallback), `claude-sonnet-5`, `claude-sonnet-4-6`, `claude-haiku-4-5`. |
 | Gemini via Antigravity (`agy`) | `gemini-4-argon-high` = agy `"Gemini 4 Argon (High)"` (thinking always-on; our dispatch passes no `--effort` — it was proven MODEL-GATED on Gemini 3.1 Pro and is unprobed on Argon; see ANTIGRAVITY.md §2) · `gemini-3.8-flash` (option). agy no longer serves `"Gemini 3.1 Pro (High)"`. | Security Gemini hunter lane · Growth research-lead. |
 
 **Effort ladder:** `low · medium · high · xhigh · max · ultra`. `max` + `ultra` are for `sol`/`terra` only (`luna` caps at `max`). **Authors** (design/product/copy/conversion leads, qa-reviewer) run `xhigh`; **overseers/judges** (Directors, β, security judge, marketing-lead) run `high`. `ultra` = fans out parallel subagents (Cabinet, Ops-Analyst); `max` = maximum time on the single hardest indivisible problem (the Claude security-hunter lane).
@@ -96,26 +96,26 @@ The individual-tier `gemini` CLI is **sunset** — all Gemini routes through Ant
 
 | Department | Role | Model @ effort | Route | Fallback |
 |---|---|---|---|---|
-| President | α President (run) | `claude-opus-5-5` @ high (Fable 5.2 opt-in) | the harness session (`/model`) | — |
+| President | α President (run) | `claude-opus-5-6` @ high (Fable 5.2 opt-in) | the harness session (`/model`) | — |
 | President | β Check (judgment) | `gpt-6.1-sol` @ high | **on-demand CLI consult per phase boundary** (NOT an in-process teammate) | `claude-opus-4-8` |
-| President | γ / δ / ε conductors | `claude-opus-5-5` @ xhigh | in-process / standalone | — |
+| President | γ / δ / ε conductors | `claude-opus-5-6` @ xhigh | in-process / standalone | — |
 | President | ζ Cabinet · η Ops-Analyst | `gpt-6.1-sol` @ xhigh | CLI | `claude-opus-4-8` |
 | Product | Director-of-Product | `gpt-6.1-sol` @ high | CLI consult | `claude-opus-4-8` |
 | Product | Product-Lead | `gpt-6.1-sol` @ xhigh | CLI consult | `claude-opus-4-8` |
 | Product | Design-Lead | `gpt-6.1-sol` @ xhigh | CLI consult | `claude-opus-4-8` |
-| Product | **Quality-Lead** | `claude-opus-5-5` @ high | **in-process — Claude-pinned carve-out** (Agent-tool fan-out) | — |
-| Product | qa-reviewer | `claude-opus-5-5` @ xhigh | in-process (Claude reviewer class) | — |
-| Product | design-quality · visual-review | `claude-opus-5-5` @ high | Agent tool (Claude-pinned: visual judgment / Playwright-MCP) | — |
-| Product | test-runner | `claude-sonnet-5-5` @ medium | CLI | — |
-| Engineering | Director-of-Engineering | `claude-opus-5-5` @ high (Fable 5.2 opt-in) | in-process orchestrator | — |
-| Engineering | frontend / backend / security leads | `claude-opus-5-5` @ high | in-process | — |
-| Engineering | all builders + fixers | `claude-sonnet-5-5` @ high | CLI, isolated worktree | — |
-| Engineering | frontend / backend reviewers | `claude-opus-5-5` @ high | in-process (Claude reviewer class) | — |
-| Security | security-lead | `claude-opus-5-5` @ high | in-process (coordination) | — |
-| Security | planner + final judge | `claude-opus-5-5` @ high | in-process | — |
+| Product | **Quality-Lead** | `claude-opus-5-6` @ high | **in-process — Claude-pinned carve-out** (Agent-tool fan-out) | — |
+| Product | qa-reviewer | `claude-opus-5-6` @ xhigh | in-process (Claude reviewer class) | — |
+| Product | design-quality · visual-review | `claude-opus-5-6` @ high | Agent tool (Claude-pinned: visual judgment / Playwright-MCP) | — |
+| Product | test-runner | `claude-sonnet-5-6` @ medium | CLI | — |
+| Engineering | Director-of-Engineering | `claude-opus-5-6` @ high (Fable 5.2 opt-in) | in-process orchestrator | — |
+| Engineering | frontend / backend / security leads | `claude-opus-5-6` @ high | in-process | — |
+| Engineering | all builders + fixers | `claude-sonnet-5-6` @ high | CLI, isolated worktree | — |
+| Engineering | frontend / backend reviewers | `claude-opus-5-6` @ high | in-process (Claude reviewer class) | — |
+| Security | security-lead | `claude-opus-5-6` @ high | in-process (coordination) | — |
+| Security | planner + final judge | `claude-opus-5-6` @ high | in-process | — |
 | Security | hunter · Gemini lane | `gemini-4-argon-high` | CLI `agy` | **diversity-loss → fails CLOSED** |
 | Security | hunter · GPT lane | `gpt-5.6-sol` @ xhigh | CLI | **diversity-loss → fails CLOSED** |
-| Security | hunter · Claude lane | `claude-opus-5-5` @ max | in-process (Agent tool + `record-inprocess`) | — |
+| Security | hunter · Claude lane | `claude-opus-5-6` @ max | in-process (Agent tool + `record-inprocess`) | — |
 | Growth | Director-of-Growth | `gpt-6.1-sol` @ high | CLI consult | `claude-opus-4-8` |
 | Growth | copy-lead · conversion-lead | `gpt-6.1-sol` @ xhigh | CLI consult | `claude-opus-4-8` |
 | Growth | marketing-lead | `gpt-6.1-sol` @ high | CLI consult | `claude-opus-4-8` |

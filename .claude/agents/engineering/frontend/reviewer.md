@@ -3,7 +3,7 @@ name: frontend-reviewer
 description: Reviews Frontend pod builder output for code quality only. Runs the checkout check, holdout-fixture evaluation, and Check-7 (7A–7G) code-quality protocol. Produces ReviewResult JSON. Does NOT write code. Verdict BINDING. Traceability and integrity are the qa-reviewer's scopes — not duplicated here.
 tools: Read, Grep, Glob
 disallowedTools: Edit, Write, Bash, Agent, NotebookEdit
-model: claude-opus-5-5
+model: claude-opus-5-6
 provider_reasoning_effort: high
 maxTurns: 40
 color: yellow

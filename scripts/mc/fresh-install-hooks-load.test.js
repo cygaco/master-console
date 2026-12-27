@@ -4,6 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { nodeOnlyDir } = require("../hooks/lib/tool-path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const SKIP = fs.existsSync(path.join(ROOT, "scripts", "mc-setup.js")) ? false : "scripts/mc-setup.js is not here (the installer is not part of a product)";
@@ -12,7 +13,7 @@ const HOOK_BOUND_MS = 20000;
 const LOAD_FAILURE = /Cannot find module|ERR_REQUIRE|SyntaxError|ReferenceError/;
 
 const SYSTEM_DIR = WIN ? [path.join(process.env.SystemRoot || "C:\\Windows", "System32")] : ["/usr/bin", "/bin"];
-const BARE_PATH = [path.dirname(process.execPath), ...SYSTEM_DIR];
+const bare = (base) => [nodeOnlyDir(path.join(base, "bin")) || path.dirname(process.execPath), ...SYSTEM_DIR];
 
 function gitFolder() {
   const name = WIN ? "git.exe" : "git";
@@ -76,10 +77,11 @@ function sourceTree(base, git) {
 test("every hook a fresh install registers has its script and loads", { skip: SKIP, timeout: 1200000 }, (t) => {
   const git = gitFolder();
   assert.ok(git, "git is not on PATH, and the installer needs it");
-  assertNoAiTool([...BARE_PATH, git]);
 
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "mc-hooks-load-"));
   try {
+    const BARE_PATH = bare(base);
+    assertNoAiTool([...BARE_PATH, git]);
     const project = path.join(base, "project");
     fs.mkdirSync(project);
     const installEnv = environment(base, project, [...BARE_PATH, git]);

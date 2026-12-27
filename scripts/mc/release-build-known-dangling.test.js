@@ -29,6 +29,16 @@ test("(B) and (C) scripts exist in this tree", (t) => {
   assert.deepStrictEqual(missing, []);
 });
 
+test("no shipped skill of this tree names a script that neither ships nor is listed", (t) => {
+  const marker = path.join(ROOT, "ci", "GENERATED");
+  const publicCopy = fs.existsSync(marker) && fs.readFileSync(marker, "utf8").startsWith("mc/public-repo-generated/");
+  if (publicCopy) return t.skip("a generated public copy (ci/GENERATED): releases are not built from it");
+  const { skillScriptCompletenessGate } = require(path.join(ROOT, "scripts", "mc", "release-build.js"));
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude", "framework-manifest.json"), "utf8"));
+  const result = skillScriptCompletenessGate(manifest);
+  assert.deepStrictEqual(result.offenders.map((o) => `${o.skill} -> ${o.script}`), []);
+});
+
 test("every row's skill exists and still names its script", () => {
   const dead = KNOWN_DANGLING_REFS.filter((r) => !isFile(r.skill) || !fs.readFileSync(path.join(ROOT, r.skill), "utf8").includes(r.script))
     .map((r) => `${r.skill} -> ${r.script}`);

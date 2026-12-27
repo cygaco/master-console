@@ -236,12 +236,16 @@ t("NON_AUTH_SIGNAL source is byte-identical (cert-attest GATE-1)", () => {
   );
 });
 
-t("providers.js wires the delta lib + runPid and drops the whole-file read", () => {
-  const src = fs.readFileSync(path.join(__dirname, "..", "hooks", "lib", "providers.js"), "utf8");
-  assert.ok(/snapshotAgyLog/.test(src), "providers.js must snapshot pre-spawn");
-  assert.ok(/readAgyLogDelta/.test(src), "providers.js must read the delta post-spawn");
-  assert.ok(/runPid:\s*spawned\.pid/.test(src), "providers.js must pass the spawned child.pid as runPid");
-  assert.ok(!/readFileSync\(agyLogPath/.test(src), "providers.js must NOT reintroduce the whole-file cli.log read");
+const { scanSource } = require("../maps/require-graph");
+const codeOf = (src) => scanSource(src).code;
+t("providers.js finds the run's own log (findAgyRunLog + detectAgyRunAuth with the spawned pid) and does not read the whole shared file", () => {
+  const code = codeOf(fs.readFileSync(path.join(__dirname, "..", "hooks", "lib", "providers.js"), "utf8"));
+  assert.ok(/\{\s*findAgyRunLog\s*,\s*detectAgyRunAuth\s*\}\s*=\s*require\(\s*["']\.\.\/\.\.\/dispatch\/agy-auth-tells["']\s*\)/.test(code), "providers.js must require { findAgyRunLog, detectAgyRunAuth } from dispatch/agy-auth-tells");
+  for (const fn of ["findAgyRunLog", "detectAgyRunAuth"]) {
+    const bad = runPidProblems(code, fn);
+    assert.deepStrictEqual(bad, [], `providers.js must pass exactly runPid: spawned.pid to ${fn}: ${bad.join("; ")}`);
+  }
+  assert.ok(!/readFileSync\(agyLogPath/.test(code), "providers.js must NOT reintroduce the whole-file cli.log read");
 });
 
 function balancedArgs(src, openIdx) {
@@ -264,9 +268,37 @@ function topLevelArgs(text) {
   if (cur.trim()) parts.push(cur);
   return parts;
 }
+function runPidProblems(code, fn) {
+  const out = [];
+  const re = new RegExp(`\\b${fn}\\s*\\(`, "g");
+  let m, calls = 0;
+  while ((m = re.exec(code))) {
+    if (/function\s+$/.test(code.slice(Math.max(0, m.index - 12), m.index))) continue;
+    calls++;
+    const line = code.slice(0, m.index).split("\n").length;
+    const args = balancedArgs(code, m.index + m[0].length - 1);
+    if (args === null) { out.push(`${fn} line ${line}: unparseable call`); continue; }
+    const parts = topLevelArgs(args);
+    const arg = parts.length === 1 ? parts[0].trim() : "";
+    const inner = arg.startsWith("{") ? balancedArgs(arg, 0) : null;
+    if (inner === null || inner.length !== arg.length - 2) { out.push(`${fn} line ${line}: not one object literal`); continue; }
+    if (!topLevelArgs(inner).some((p) => /^\s*runPid\s*:\s*spawned\.pid\s*$/.test(p))) out.push(`${fn} line ${line}: no runPid: spawned.pid in the literal`);
+  }
+  if (calls === 0) out.push(`${fn}: no call found`);
+  return out;
+}
+t("runPid wiring check self-test: the exact shape is GREEN, each drift is RED", () => {
+  const p = (src) => runPidProblems(src, "findAgyRunLog");
+  assert.deepStrictEqual(p("const f = findAgyRunLog({ logDir, startedMs: s, runPid: spawned.pid });"), [], "exact shape is GREEN");
+  assert.deepStrictEqual(p("const f = findAgyRunLog({\n  logDir,\n  runPid: spawned.pid,\n});"), [], "a multi-line literal with a trailing comma is GREEN");
+  assert.strictEqual(p("findAgyRunLog({ logDir, runPid: spawned.pid + 1 });").length, 1, "spawned.pid + 1 is RED");
+  assert.strictEqual(p("findAgyRunLog({ logDir, startedMs: s });\nother({ runPid: spawned.pid });").length, 1, "a call without runPid followed by a later object that has it is RED");
+  assert.strictEqual(p("findAgyRunLog(opts);").length, 1, "a forwarded options object is RED");
+  assert.strictEqual(p("function findAgyRunLog({ logDir } = {}) {}").length, 1, "only the definition: no call found is RED");
+});
 function clockSeamViolations(rel, src) {
   const out = [];
-  const re = /\b(filterAgyLogToRunWindow|detectAgyAuthFallback)\s*\(/g;
+  const re = /\b(filterAgyLogToRunWindow|detectAgyAuthFallback|detectAgyRunAuth)\s*\(/g;
   let m;
   while ((m = re.exec(src))) {
     if (/function\s+$/.test(src.slice(Math.max(0, m.index - 12), m.index))) continue;
@@ -275,7 +307,7 @@ function clockSeamViolations(rel, src) {
     if (args === null) { out.push(`${rel}:${line} unparseable call`); continue; }
     if (/\bnowMs\b/.test(args)) { out.push(`${rel}:${line} names nowMs`); continue; }
     const parts = topLevelArgs(args);
-    if (m[1] === "detectAgyAuthFallback") {
+    if (m[1] === "detectAgyAuthFallback" || m[1] === "detectAgyRunAuth") {
       const arg = parts.length === 1 ? parts[0].trim() : "";
       const inner = arg.startsWith("{") ? balancedArgs(arg, 0) : null;
       const literal = inner !== null && inner.length === arg.length - 2;
@@ -296,6 +328,9 @@ t("clock-seam enforcer self-test: each forbidden call shape is RED, the clean sh
   assert.strictEqual(v("detectAgyAuthFallback({} && opts);").length, 1, "an expression that merely starts with { forwards opts");
   assert.strictEqual(v("filterAgyLogToRunWindow(...args);").length, 1, "a spread argument list");
   assert.strictEqual(v("filterAgyLogToRunWindow(log, started, ...clockOptions);").length, 1, "a spread tail argument");
+  assert.deepStrictEqual(v("detectAgyRunAuth({ runLog, startedMs: s, runPid: p, promptBytes: b, endedMs: e });"), [], "detectAgyRunAuth: a clock-free literal is GREEN");
+  assert.strictEqual(v("detectAgyRunAuth({ runLog, startedMs: s, runPid: p, promptBytes: b, nowMs: n });").length, 1, "detectAgyRunAuth: a named nowMs is RED");
+  assert.strictEqual(v("detectAgyRunAuth({ ...opts, runPid: p });").length, 1, "detectAgyRunAuth: a spread options object is RED");
 });
 t("the nowMs clock seam is test-only: every production call site is clock-free", () => {
   const scriptsDir = path.join(__dirname, "..");
@@ -307,8 +342,8 @@ t("the nowMs clock seam is test-only: every production call site is clock-free",
       const full = path.join(dir, e.name);
       if (e.isDirectory()) { if (e.name !== "node_modules" && !e.name.startsWith(".")) walk(full); continue; }
       if (!e.name.endsWith(".js") || /\.test\.js$/.test(e.name) || /^test-/.test(e.name) || path.resolve(full) === self) continue;
-      const src = fs.readFileSync(full, "utf8");
-      if (!/\b(?:filterAgyLogToRunWindow|detectAgyAuthFallback)\s*\(/.test(src)) continue;
+      const src = codeOf(fs.readFileSync(full, "utf8"));
+      if (!/\b(?:filterAgyLogToRunWindow|detectAgyAuthFallback|detectAgyRunAuth)\s*\(/.test(src)) continue;
       const rel = path.relative(scriptsDir, full).split(path.sep).join("/");
       callers.push(rel);
       bad.push(...clockSeamViolations(rel, src));

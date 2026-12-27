@@ -180,7 +180,7 @@ function isGitTracked(p, projectDir = PROJECT) {
 
 function isInSafetyFloor(toolName, ti, projectDir = PROJECT) {
   if (toolName !== "Bash") return false;
-  const cmd = String(ti.command || "");
+  const cmd = require("./lib/shell-command").gitRuleView(String(ti.command || ""));
   if (
     /\bgit\s+push\b/.test(cmd) &&
     /\bmain\b/.test(cmd) &&

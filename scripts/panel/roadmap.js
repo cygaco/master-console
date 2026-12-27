@@ -255,6 +255,10 @@ function isStalePlanning(s) {
   return !!(s && s.status && String(s.status).toLowerCase() === "planning");
 }
 
+function readIssues(file) {
+  return require("../recurring-issues-helper").readAll(file);
+}
+
 function parseGaps(root) {
   try {
     const debtFile = path.join(root, ".claude", "project", "memory", "enforcement-debt.jsonl");
@@ -273,7 +277,10 @@ function parseGaps(root) {
     }
 
     const debt = readJsonlOpen(debtFile, (o) => ({ id: o.id, label: o.policy || o.note || "" }));
-    const issues = readJsonlOpen(issuesFile, (o) => ({ id: o.id, label: o.title || o.policy || "" }));
+    const issueItems = readIssues(issuesFile)
+      .filter((o) => o && o.status === "open")
+      .map((o) => ({ id: o.id, label: o.title || o.policy || "" }));
+    const issues = { count: issueItems.length, items: issueItems, absent: false };
     return { debt, issues };
   } catch (e) {
     return { error: e && e.message ? e.message : String(e) };

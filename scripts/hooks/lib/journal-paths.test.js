@@ -133,19 +133,22 @@ ok("the generated block ignores the person's Beta preferences file and keeps the
 
 ok("the public tree allowlist never lists the person's Beta preferences file, by name or by pattern", () => {
   const mine = ".claude/agents/president/_system/beta/my-preferences.md";
+  const candidates = [path.join("scripts", "public-repo", "allowlist.txt"), path.join("ci", "public-allowlist.txt")];
+  const listRel = candidates.find((c) => fs.existsSync(path.join(ROOT, c)));
+  assert.ok(listRel, "no public allowlist found; looked for: " + candidates.join(", "));
   const lines = fs
-    .readFileSync(path.join(ROOT, "scripts", "public-repo", "allowlist.txt"), "utf8")
+    .readFileSync(path.join(ROOT, listRel), "utf8")
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("#"));
-  assert.ok(lines.length > 50, "allowlist unexpectedly small");
+  assert.ok(lines.length > 50, `allowlist unexpectedly small (${listRel})`);
   const matches = (l) => {
     if (!/[*?]/.test(l)) return l === mine;
     const re = l.split("**").map((part) => part.split("*").map((x) => x.replace(/[.+^$(){}|[\]\?]/g, "\$&")).join("[^/]*")).join(".*");
     return new RegExp("^" + re + "$").test(mine);
   };
   const hits = lines.filter((l) => matches(l) || path.posix.basename(l) === "my-preferences.md");
-  assert.deepStrictEqual(hits, [], "the public allowlist covers the preferences file: " + hits.join(", "));
+  assert.deepStrictEqual(hits, [], `the public allowlist (${listRel}) covers the preferences file: ` + hits.join(", "));
 });
 
 ok("the generated block makes git ignore the builder worktree folder", () => {

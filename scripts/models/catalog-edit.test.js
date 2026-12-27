@@ -26,6 +26,7 @@ const ROWS = "scripts/dispatch/catalog-models.json";
 const CATALOG = "scripts/dispatch/catalog.js";
 const SHIPPED_ROWS = fs.readFileSync(path.join(SRC, ...ROWS.split("/")), "utf8").replace(/\r\n/g, "\n");
 const SHIPPED_CATALOG = fs.readFileSync(path.join(SRC, ...CATALOG.split("/")));
+const BARE_ROWS = `${SHIPPED_ROWS.slice(0, SHIPPED_ROWS.indexOf("\n  ]"))}\n  ]\n}\n`;
 
 process.chdir(ROOT);
 const lib = require(path.join(SRC, "scripts", "models", "catalog-edit.js"));
@@ -196,10 +197,11 @@ test("retiring a data row removes only that row (first, middle and last)", () =>
 });
 
 test("retiring a built-in entry adds a mark, drops it at load and never edits catalog.js", () => {
+  w(ROWS, BARE_ROWS);
   const r = run({ action: "retire", provider: "claude", id: "claude-sonnet-4-6", apply: true });
   ok(r.ok, r.lines.join("|"));
   const added = '  ],\n  "retired": [\n    {\n      "provider": "claude",\n      "id": "claude-sonnet-4-6"\n    }\n  ]\n}';
-  eq(rowsText(), once(SHIPPED_ROWS, "  ]\n}", added), "data file");
+  eq(rowsText(), once(BARE_ROWS, "  ]\n}", added), "data file");
   ok(!catalog().getModel("claude", "claude-sonnet-4-6"), "still served");
   const second = run({ action: "retire", provider: "openai", id: "gpt-5.6-terra", apply: true });
   ok(second.ok, second.lines.join("|"));
@@ -247,7 +249,7 @@ for (const [name, rel, text] of PIN_CASES) {
 
 test("retire also refuses on an alias, on the provider default and on an unreadable pin file", () => {
   w(PINS[6], "---\nmodel: sonnet\n---\n");
-  const alias = cli(["retire", "claude", "claude-sonnet-5-5", "--apply"]);
+  const alias = cli(["retire", "claude", "claude-sonnet-5-6", "--apply"]);
   ok(alias.code === 1 && alias.text.includes("frontmatter model"), alias.text);
   const dflt = cli(["retire", "openai", "gpt-6.2-sol", "--apply"]);
   ok(dflt.code === 1 && /provider default/.test(dflt.text) && /catalog default openai/.test(dflt.text), dflt.text);
@@ -265,9 +267,10 @@ test("a mention in prose, or another lab's use of the same text, does not block 
 });
 
 test("default moves the lab's default and a later move rewrites only that value", () => {
+  w(ROWS, BARE_ROWS);
   const a = run({ action: "default", provider: "openai", id: "gpt-6-luna", apply: true });
   ok(a.ok, a.lines.join("|"));
-  const first = once(SHIPPED_ROWS, "  ]\n}", '  ],\n  "defaults": {\n    "openai": "gpt-6-luna"\n  }\n}');
+  const first = once(BARE_ROWS, "  ]\n}", '  ],\n  "defaults": {\n    "openai": "gpt-6-luna"\n  }\n}');
   eq(rowsText(), first, "data file");
   eq(catalog().PROVIDERS.openai.defaultModel, "gpt-6-luna");
   const b = run({ action: "default", provider: "openai", id: "gpt-6.2-sol", apply: true });
@@ -278,6 +281,16 @@ test("default moves the lab's default and a later move rewrites only that value"
   eq(catalog().PROVIDERS.claude.defaultModel, "claude-opus-4-8");
   eq(catalog().PROVIDERS.openai.defaultModel, "gpt-6.2-sol");
   catalogUntouched();
+});
+
+test("a default move keeps the other labs' entries in a block the file already holds", () => {
+  const start = once(BARE_ROWS, "  ]\n}", '  ],\n  "defaults": {\n    "claude": "claude-opus-5-6"\n  }\n}');
+  w(ROWS, start);
+  const r = run({ action: "default", provider: "openai", id: "gpt-6-luna", apply: true });
+  ok(r.ok, r.lines.join("|"));
+  eq(rowsText(), once(start, '"claude-opus-5-6"\n', '"claude-opus-5-6",\n    "openai": "gpt-6-luna"\n'), "data file");
+  eq(catalog().PROVIDERS.claude.defaultModel, "claude-opus-5-6");
+  eq(catalog().PROVIDERS.openai.defaultModel, "gpt-6-luna");
 });
 
 test("default refuses an unknown id, an alias and the current default", () => {

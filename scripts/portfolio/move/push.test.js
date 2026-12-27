@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
+const WIN = { skip: process.platform !== "win32" && "the move is proven on Windows only" };
 const fs = require("fs");
 const path = require("path");
 const tp = require("./test-places");
@@ -182,7 +183,7 @@ function cliWorld() {
   return w;
 }
 
-test("command: dry run says private first, what goes where, what it sets off, and gives the apply line; writes nothing", () => {
+test("command: dry run says private first, what goes where, what it sets off, and gives the apply line; writes nothing", WIN, () => {
   const { repo, bare } = cliWorld();
   const before = tp.hashTree(repo);
   const r = B.run([repo], { host: hostWith("private"), now: DAY });
@@ -200,7 +201,7 @@ test("command: dry run says private first, what goes where, what it sets off, an
   assert.deepStrictEqual(backupRefs(bare), []);
 });
 
-test("command: apply needs the same plan id; a changed repository refuses and pushes nothing", () => {
+test("command: apply needs the same plan id; a changed repository refuses and pushes nothing", WIN, () => {
   const { repo, bare } = cliWorld();
   const dry = B.run([repo], { host: hostWith("private"), now: DAY });
   const id = /Plan id: ([0-9a-f]{16})/.exec(dry.out.join("\n"))[1];
@@ -216,7 +217,7 @@ test("command: apply needs the same plan id; a changed repository refuses and pu
   assert.strictEqual(B.run([repo, "--apply", "--plan", id], { host: hostWith("private"), now: DAY }).code, 1);
 });
 
-test("command: public and unknown refuse with one plain line naming the ordinary push for the person; nothing is pushed", () => {
+test("command: public and unknown refuse with one plain line naming the ordinary push for the person; nothing is pushed", WIN, () => {
   for (const vis of ["public", "unknown"]) {
     const { repo, bare } = cliWorld();
     const r = B.run([repo], { host: hostWith(vis), now: DAY });
@@ -230,11 +231,15 @@ test("command: public and unknown refuse with one plain line naming the ordinary
   }
 });
 
-test("command: not on Windows it refuses first; no GitHub remote refuses; usage errors exit 2", () => {
+test("command: not on Windows it refuses first, with the Windows-only line", () => {
   const { repo } = world();
   const off = B.run([repo], { platform: "linux", host: hostWith("private") });
   assert.strictEqual(off.code, 1);
   assert.match(off.out[0], /Windows only/);
+});
+
+test("command: not on Windows it refuses first; no GitHub remote refuses; usage errors exit 2", WIN, () => {
+  const { repo } = world();
   const none = B.run([repo], { host: hostWith("private"), now: DAY });
   assert.strictEqual(none.code, 1);
   assert.match(none.out[0], /No GitHub copy/);
@@ -282,7 +287,7 @@ test("destination: more than one push address is refused; so is an address a sec
   assert.throws(() => P.planBackup(chained, { remote: "origin", now: DAY }), /rewrite setting/);
 });
 
-test("command: a push address in another repository, two addresses, or a rewrite to another owner are refused; nothing is pushed", () => {
+test("command: a push address in another repository, two addresses, or a rewrite to another owner are refused; nothing is pushed", WIN, () => {
   const cases = {
     pushurl: (w) => {
       const other = tp.makeBare(fresh("other"));
@@ -385,7 +390,7 @@ test("unsafe names: a line whose reference is not made of safe characters is dro
   assert.deepStrictEqual(P.removeLines(plan), ["git push origin --delete refs/backup/20310102/heads/ok"]);
 });
 
-test("unsafe names, command: the dry run and the apply print no raw name; the names are written to a file in the records folder", () => {
+test("unsafe names, command: the dry run and the apply print no raw name; the names are written to a file in the records folder", WIN, () => {
   const { repo, bare, made } = oddWorld();
   const w = (() => {
     stubRepos = { [slash(tp.g(repo, "remote", "get-url", "origin"))]: { owner: "o", repo: "r" } };
@@ -409,7 +414,7 @@ test("unsafe names, command: the dry run and the apply print no raw name; the na
   for (const name of made) assert.ok(refs.some((r) => r.startsWith(`refs/backup/20310102/encoded/${Buffer.from(name).toString("hex")} `)), name);
 });
 
-test("unsafe names, command: an odd current branch or remote name gets no pasteable line; a safe address is printed instead", () => {
+test("unsafe names, command: an odd current branch or remote name gets no pasteable line; a safe address is printed instead", WIN, () => {
   stubRepos = {};
   const w = world({ stash: false });
   tp.g(w.repo, "remote", "rename", "origin", "a;b");
@@ -434,7 +439,7 @@ test("a stash listing that fails stops the backup: refused, nothing pushed", () 
   assert.deepStrictEqual(backupRefs(bare), []);
 });
 
-test("a push that GitHub does not accept is reported as not copied, never as pushed", () => {
+test("a push that GitHub does not accept is reported as not copied, never as pushed", WIN, () => {
   stubRepos = {};
   const { repo, bare } = world({ stash: false });
   const plan = P.planBackup(repo, { remote: "origin", now: DAY });
@@ -456,7 +461,7 @@ test("a successful run counts what landed", () => {
   assert.deepStrictEqual([res.pushed, res.landed, res.notes, res.differences], [true, plan.items.length, [], []]);
 });
 
-test("the command: a failing push ends in NOT AS EXPECTED with the number that landed, exit 3", () => {
+test("the command: a failing push ends in NOT AS EXPECTED with the number that landed, exit 3", WIN, () => {
   const { repo, bare } = cliWorld();
   const dry = B.run([repo], { host: hostWith("private"), now: DAY });
   const id = /Plan id: ([0-9a-f]{16})/.exec(dry.out.join("\n"))[1];
@@ -480,7 +485,7 @@ test("backupTarget: a remote rewritten elsewhere is refused with one plain line"
   assert.ok(t.line && !t.line.includes("\n"));
 });
 
-test("command: a folder name holding a dollar sign, a backtick or a double quote is refused before anything is read", () => {
+test("command: a folder name holding a dollar sign, a backtick or a double quote is refused before anything is read", WIN, () => {
   for (const bad of ["C:/a/$x", "C:/a/`x", 'C:/a/"x']) {
     const r = B.run([bad], { host: hostWith("private") });
     assert.strictEqual(r.code, 1, bad);

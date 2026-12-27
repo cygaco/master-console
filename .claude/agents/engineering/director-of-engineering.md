@@ -9,7 +9,7 @@ description: >-
   Construction. Apex of the engineering domain; sibling of director-of-product and
   director-of-qa.
 tools: [Read, Grep, Glob]
-model: claude-opus-5-5
+model: claude-opus-5-6
 layer: engineering
 effort: high
 ---

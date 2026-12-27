@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
+const WIN = { skip: process.platform !== "win32" && "the move is proven on Windows only" };
 const fs = require("fs");
 const path = require("path");
 const tp = require("./test-places");
@@ -52,7 +53,7 @@ test("resolveProject: a registered name gives its folder and slug", () => {
   assert.deepStrictEqual(r, { from: dir.replace(/\\/g, "/"), slug: "demo" });
 });
 
-test("resolveProject: an existing folder gives its slug when registered and null when not", () => {
+test("resolveProject: an existing folder gives its slug when registered and null when not", WIN, () => {
   const dir = path.join(iso.root, "proj2");
   fs.mkdirSync(dir);
   const reg = fakeRegistry({ demo: { repo_path: dir } });

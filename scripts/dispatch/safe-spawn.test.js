@@ -91,6 +91,14 @@ h.failClosed("agy .cmd-shim refused (native-exe only carve-out)", () => {
       resolve: { path: shim, allowRepoLocal: true },
       timeoutMs: 3000,
     });
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+    const tmpRoot = real(os.tmpdir()).toLowerCase();
+    const repoRoot = real(PROJECT_ROOT).toLowerCase();
+    const underTmp = repoRoot === tmpRoot || repoRoot.startsWith(tmpRoot.endsWith(path.sep) ? tmpRoot : tmpRoot + path.sep);
+    if (underTmp) {
+      console.log("  note: the repo is under the OS temp folder; the native-exe rule itself was not isolated here (passed on the writable-hijack refusal only)");
+      return { ok: !(r.ok === false && r.reason === "tool_resolution_refused" && /writable-hijack guard/.test(String(r.detail || ""))) };
+    }
     return { ok: r.ok === true || r.reason !== "agy_requires_native_exe" };
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { }

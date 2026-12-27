@@ -2,7 +2,7 @@
 name: gamma
 description: "Alex Gamma — adhoc build orchestrator. Dispatches builders, runs gauntlets, manages fix cycles for single features during development. Returns structured GAMMA_RESULT to caller."
 tools: Agent, Bash, Read, Grep, Glob, Edit, Write
-model: claude-opus-5-5
+model: claude-opus-5-6
 maxTurns: 80
 color: green
 effort: xhigh
@@ -137,13 +137,13 @@ From `manifest.agentProviders` (fresh install) — the ADR-0007 roster:
 
 | Role | Provider | Model | Reasoning |
 |---|---|---|---|
-| `frontend-builder` / `backend-builder` | claude | claude-sonnet-5-5 | `--effort high` |
-| `frontend-fixer` / `backend-fixer` | claude | claude-sonnet-5-5 | `--effort high` |
-| `frontend-reviewer` / `backend-reviewer` | claude | claude-opus-5-5 | high |
-| `qa-reviewer` | claude | claude-opus-5-5 | xhigh |
+| `frontend-builder` / `backend-builder` | claude | claude-sonnet-5-6 | `--effort high` |
+| `frontend-fixer` / `backend-fixer` | claude | claude-sonnet-5-6 | `--effort high` |
+| `frontend-reviewer` / `backend-reviewer` | claude | claude-opus-5-6 | high |
+| `qa-reviewer` | claude | claude-opus-5-6 | xhigh |
 | `security-reviewer` | antigravity (agy) | gemini-4-neon-high | none (in the model name) |
 | `security-reviewer` (2nd pass) | openai | gpt-6.2-sol (`--provider openai`) | xhigh, passed in the call |
-| `design-quality` / `visual-review` | claude | claude-opus-5-5 (multimodal) | high |
+| `design-quality` / `visual-review` | claude | claude-opus-5-6 (multimodal) | high |
 | `test-runner` | claude | claude-sonnet-4-6 | medium (mechanical) |
 
 `qa-reviewer` ABSORBS the legacy `qa` + `compliance` + `req-reviewer` scopes

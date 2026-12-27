@@ -28,9 +28,6 @@ function main() {
   check(!/const\s+setupScript\s*=\s*path\.resolve\([^)]*-setup\.js[^)]*\)\s*;\s*if\s*\(\s*fs\.existsSync\(\s*setupScript\s*\)\s*\)/.test(src),
     "new-lib.js contains the silent install shape: an existsSync(setupScript)-guarded Node installer block with no loud failure path.");
 
-  check(/install\.ps1/.test(src),
-    "B: _installMC does not reference the shipped installer install.ps1.");
-
   check(/framework-installed\.json/.test(src),
     "C: the install completeness gate (.claude/framework-installed.json) is missing.");
   check(/silent-install-guard/.test(src),
@@ -64,9 +61,22 @@ function main() {
     fs.mkdirSync(path.join(withEngine, ".claude"), { recursive: true });
     fs.writeFileSync(path.join(withEngine, ".claude", "framework-installed.json"),
       JSON.stringify({ installedVersion: "test" }) + "\n");
-    const r3 = mod._installMC(withEngine, { spawn: () => ({ status: 0, stdout: "", stderr: "" }) });
+    let ran = null;
+    const r3 = mod._installMC(withEngine, {
+      spawn: (exe, args) => {
+        ran = { exe, args: Array.isArray(args) ? args.slice() : [] };
+        return { status: 0, stdout: "", stderr: "" };
+      },
+    });
     check(r3 && r3.ok === true,
       "D3: positive control failed — a complete install (engine record present) was rejected; the gate is over-strict / detector is trivially false.");
+
+    const script = ran ? String(ran.args[0] || "") : "";
+    check(
+      !!ran && ran.exe === process.execPath &&
+        /(^|\/)scripts\/mc-setup\.js$/.test(script.replace(/\\/g, "/")) && fs.existsSync(script),
+      `B: _installMC did not run the Node installer scripts/mc-setup.js of a valid engine source (it ran: ${ran ? script || "(nothing)" : "(no spawn)"}).`,
+    );
   } finally {
     try { fs.rmSync(tmpBase, { recursive: true, force: true }); } catch { }
   }

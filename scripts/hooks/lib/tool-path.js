@@ -120,4 +120,26 @@ function execTool(name, args, opts = {}) {
   return cp.execFileSync(l.file, l.argv, o);
 }
 
-module.exports = { resolveTool, systemTool, spawnTool, execTool, avoidList, childEnv };
+function nodeOnlyDir(parentDir) {
+  if (WIN()) return path.dirname(process.execPath);
+  try {
+    const dir = path.join(path.resolve(String(parentDir)), "node-bin");
+    fs.mkdirSync(dir, { recursive: true });
+    const own = path.dirname(process.execPath);
+    const link = (name, target) => {
+      const l = path.join(dir, name);
+      fs.rmSync(l, { force: true });
+      fs.symlinkSync(target, l);
+    };
+    link("node", process.execPath);
+    for (const name of ["npm", "npx", "corepack"]) {
+      const src = path.join(own, name);
+      if (fs.existsSync(src)) link(name, src);
+    }
+    return dir;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { resolveTool, systemTool, spawnTool, execTool, avoidList, childEnv, nodeOnlyDir };

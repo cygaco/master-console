@@ -384,12 +384,12 @@ test("v2: the shipped default lists every registry role and its pins equal the r
   }
 });
 
-test("v2: every shipped chain ends on claude-opus-5-5 (no chain ends on Sonnet, Fable or another lab)", () => {
+test("v2: every shipped chain ends on claude-opus-5-6 (no chain ends on Sonnet, Fable or another lab)", () => {
   for (const id of ["default", "spend-more-on-codex", "spend-more-on-claude"]) {
     const p = P.loadPreset(id, shippedOpts());
     for (const [role, chain] of Object.entries(p.chains)) {
       const last = chain[chain.length - 1];
-      assert.deepEqual([last.provider, last.model], ["claude", "claude-opus-5-5"], `${id}/${role}`);
+      assert.deepEqual([last.provider, last.model], ["claude", "claude-opus-5-6"], `${id}/${role}`);
     }
   }
 });

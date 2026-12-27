@@ -125,14 +125,14 @@ function inProcessAnswer(role) {
   try {
     return require("./model-resolve").inProcessFromPreset(role, rootOpts());
   } catch (_) {
-    return { model: "claude-opus-5-5", effort: "high", source: "fail-safe" };
+    return { model: "claude-opus-5-6", effort: "high", source: "fail-safe" };
   }
 }
 
 function patchToDefault(parsed, role) {
   const MR = require("./model-resolve");
   const ro = rootOpts();
-  const def = MR.specDefault(role, ro) || { model: "claude-opus-5-5", effort: "high" };
+  const def = MR.specDefault(role, ro) || { model: "claude-opus-5-6", effort: "high" };
   let next = setValue(parsed, "model", def.model);
   next = def.effort ? setValue(next, "effort", def.effort) : removeKey(next, "effort");
   let head = null;

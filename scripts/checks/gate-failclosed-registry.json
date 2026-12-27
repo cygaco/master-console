@@ -1,4 +1,5 @@
 {
+  "retired": "Retired 2026-12-27. Nothing reads this file now: its only reader, the fail-closed enforcer (scripts/checks/gate-failclosed-enforcer.js), was removed because it keyed each site by file and line, so an edit above a known site read as a new one. Kept as a record. The removal is in this file's history (git log -- this file).",
   "schema_version": 1,
   "site_unit_definition": "A site is the line on which the `catch` clause that receives a thrown error on a path the gate's decision depends on BEGINS (the `catch` keyword's own line — 'catch-line' below). This is a deliberately different anchor than scripts/checks/gate-failclosed-audit.js's own finding.line, which reports the line of the PERMISSIVE STATEMENT (process.exit(0) or the success-shaped return) inside the handler body, not the catch clause itself. Every row below states both: `line` (this registry's catch-line convention) and `tool_finding_line` (the detector's own anchor, when tool_correlated is true). The enforcer fails on a row whose `line` or `tool_finding_line` is past the end of its file or holds no code.",
   "rows": [

@@ -9,7 +9,7 @@ description: >-
   corpus-diverse + GPT-5.5 jailbreak pass). Scales by fanning out workers; never clones itself.
 tools: [Read, Grep, Glob, Bash, Agent]
 provider: claude
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 color: red
 layer: engineering/security

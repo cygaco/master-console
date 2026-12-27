@@ -4,7 +4,7 @@ description: Fixes ONE specific issue from a structured Fix Brief scoped to back
 tools: Read, Grep, Glob, Bash, Edit, Write
 disallowedTools: Agent
 provider: claude
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 isolation: worktree
 permissionMode: acceptEdits
 maxTurns: 200

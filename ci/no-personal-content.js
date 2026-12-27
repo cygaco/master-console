@@ -233,6 +233,8 @@ const EMAIL_RE = /[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-
 const EMAIL_DOMAIN_OK = new Set(['example.com', 'example.org', 'example.net']);
 const EMAIL_SUFFIX_OK = ['.example', '.invalid', '.test', '.localhost'];
 const EMAIL_LITERAL_OK = new Set(['git@github.com']);
+const CONTACT = ['hello', 'vladz.ai'].join('@');
+const CONTACT_LINES = new Set(['primary_contact: ' + CONTACT, '**Fallback: e-mail `' + CONTACT + '`**']);
 const SEG = '([^\\\\/\\s"\'`<>|:*?]+)';
 const DRIVE = '[A-Za-z]:[\\\\/]+' + 'Us' + 'ers' + '[\\\\/]+' + SEG;
 const UNIXU = '/' + 'Us' + 'ers' + '/+' + SEG;
@@ -319,9 +321,23 @@ function matchQuote(text, fp) {
   return hits;
 }
 
-function emailOk(addr) {
-  const a = String(addr).toLowerCase();
-  if (EMAIL_LITERAL_OK.has(a)) return true;
+function wholeAddress(line, start, end) {
+  const after = line.slice(end);
+  if (/^\.*[\p{L}\p{N}\-]/u.test(after)) return false;
+  const head = line.slice(Math.max(0, start - 256), start);
+  const run = /[\p{L}\p{N}!#$%&'*+\-\/=?^_`{|}~.]*$/u.exec(head)[0];
+  if (!run) return true;
+  if (run.length === head.length && start > head.length) return false;
+  if (run === '//') return head.endsWith('://');
+  if (!/^[`']+$/.test(run)) return false;
+  const closing = [...run].reverse().join('');
+  if (after.startsWith(closing)) return true;
+  return /^[:\/]/.test(after) && after.split(/\s/)[0].includes(closing);
+}
+
+function emailOk(match) {
+  const a = match[0].toLowerCase();
+  if (EMAIL_LITERAL_OK.has(a)) return wholeAddress(match.input, match.index, match.index + a.length);
   const at = a.lastIndexOf('@');
   if (at < 1) return false;
   const d = a.slice(at + 1);
@@ -343,7 +359,7 @@ function matchEmail(text, fp) {
       for (const e of emails) if (lower.includes(e)) hit = true;
       EMAIL_RE.lastIndex = 0;
       let m;
-      while (!hit && (m = EMAIL_RE.exec(view))) if (!emailOk(m[0])) hit = true;
+      while (!hit && (m = EMAIL_RE.exec(view))) if (!emailOk(m)) hit = true;
       if (hit) break;
     }
     if (hit) hits.push({ check: 'email', line: i + 1 });
@@ -451,9 +467,14 @@ function scanCore(text, fp) {
   ];
 }
 
+function withoutContactLines(text) {
+  if (!text.includes(CONTACT)) return text;
+  return text.split(/(\r\n|\r|\n)/).map((part) => (CONTACT_LINES.has(part) ? part.split(CONTACT).join('address') : part)).join('');
+}
+
 function scanText(text, fp, counts) {
   if (counts) for (const k of CONTENT_CHECKS) counts[k] = (counts[k] || 0) + 1;
-  text = String(text);
+  text = withoutContactLines(String(text));
   const all = scanCore(text, fp);
   const decoded = decodeEntities(text);
   const bases = [text];

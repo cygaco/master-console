@@ -64,7 +64,7 @@ test("F3.2 every pin of every shipped preset passes the REAL previewSave", () =>
 test("F3.2 a role that is in the registry but not in the catalog list is accepted", () => {
   const dir = project();
   const script = path.join(tmp("child-"), "preview.js");
-  fs.writeFileSync(script, `const r=require(${JSON.stringify(SAVE)}).previewSave({role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-5",effort:"high"});console.log(JSON.stringify({ok:r.ok,error:r.error}));`);
+  fs.writeFileSync(script, `const r=require(${JSON.stringify(SAVE)}).previewSave({role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-6",effort:"high"});console.log(JSON.stringify({ok:r.ok,error:r.error}));`);
   const r = spawnSync(process.execPath, [script], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, encoding: "utf8" });
   assert.deepEqual(JSON.parse(r.stdout), { ok: true });
 });
@@ -77,7 +77,7 @@ test("F3.1 + F3.6 a hand save reads and logs under the write root; a preset writ
   const script = path.join(tmp("child-"), "save.js");
   fs.writeFileSync(script, `
 const s=require(${JSON.stringify(SAVE)});
-const a={role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-5",effort:"high"};
+const a={role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-6",effort:"high"};
 const b={...a,effort:"low"};
 const r1=s.applySave(a,{source:"preset",skipBackup:true});
 const r2=s.applySave(b);
@@ -113,13 +113,13 @@ test("a failed provenance write is reported as provenanceLogged:false, and the p
 const s=require(${JSON.stringify(SAVE)});
 const P=require(${JSON.stringify(PRESETS)});
 P.recordManualPin=()=>{throw new Error("log disk full");};
-const a={role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-5",effort:"low"};
+const a={role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-6",effort:"low"};
 const r=s.applySave(a);
 console.log(JSON.stringify({ok:r.ok,logged:r.provenanceLogged,err:r.provenanceError}));`);
   const r = spawnSync(process.execPath, [script], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, encoding: "utf8" });
   assert.deepEqual(JSON.parse(r.stdout), { ok: true, logged: false, err: "log disk full" }, r.stderr);
   assert.match(r.stderr, /preset log not updated/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, ".claude", "manifest.json"), "utf8")).agentProviders[ROLE], { provider: "claude", model: "claude-opus-5-5", effort: "low" }, "the pin is in the project layer");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, ".claude", "manifest.json"), "utf8")).agentProviders[ROLE], { provider: "claude", model: "claude-opus-5-6", effort: "low" }, "the pin is in the project layer");
   assert.match(fs.readFileSync(path.join(dir, ".claude", "agents", `${ROLE}.md`), "utf8"), /^model: claude-sonnet-5-5$/m, "the spec keeps the product default");
 });
 
@@ -131,7 +131,7 @@ test("failed provenance write sets a durable marker; apply/undo REFUSE until --c
 const s=require(${JSON.stringify(SAVE)});
 const P=require(${JSON.stringify(PRESETS)});
 P.recordManualPin=()=>{throw new Error("log disk full");};
-const r=s.applySave({role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-5",effort:"low"});
+const r=s.applySave({role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-6",effort:"low"});
 console.log(JSON.stringify({ok:r.ok,logged:r.provenanceLogged,marked:r.provenanceMarked}));`);
   const r = spawnSync(process.execPath, [script], { cwd: dir, env, encoding: "utf8" });
   assert.deepEqual(JSON.parse(r.stdout), { ok: true, logged: false, marked: true }, r.stderr);
@@ -142,7 +142,7 @@ console.log(JSON.stringify({ok:r.ok,logged:r.provenanceLogged,marked:r.provenanc
   const u = spawnSync(process.execPath, [PRESETS, "undo"], { cwd: dir, env, encoding: "utf8" });
   assert.equal(u.status, 1);
   assert.match(u.stderr, /held this release/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, ".claude", "manifest.json"), "utf8")).agentProviders[ROLE], { provider: "claude", model: "claude-opus-5-5", effort: "low" }, "the pin is in the project layer");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, ".claude", "manifest.json"), "utf8")).agentProviders[ROLE], { provider: "claude", model: "claude-opus-5-6", effort: "low" }, "the pin is in the project layer");
   assert.match(fs.readFileSync(path.join(dir, ".claude", "agents", `${ROLE}.md`), "utf8"), /^model: claude-sonnet-5-5$/m, "the spec keeps the product default");
   assert.ok(fs.existsSync(logOf(dir) + ".provenance-incomplete"), "marker intact");
 });
@@ -166,7 +166,7 @@ const s=require(${JSON.stringify(SAVE)});
 const P=require(${JSON.stringify(PRESETS)});
 P.recordManualPin=()=>{throw new Error("log disk full");};
 P.markProvenanceIncomplete=()=>{throw new Error("marker disk full");};
-const r=s.applySave({role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-5",effort:"low"});
+const r=s.applySave({role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-6",effort:"low"});
 console.log(JSON.stringify({ok:r.ok,logged:r.provenanceLogged,marked:r.provenanceMarked}));`);
   const r = spawnSync(process.execPath, [script], { cwd: dir, env, encoding: "utf8" });
   assert.deepEqual(JSON.parse(r.stdout), { ok: true, logged: false, marked: false }, r.stderr);
@@ -195,7 +195,7 @@ test("PIN set --default: removes the project pin and puts the spec back to the p
   const script = path.join(tmp("child-"), "save.js");
   fs.writeFileSync(script, `
 const s=require(${JSON.stringify(SAVE)});
-const a=s.applySave({role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-5",effort:"low"},{skipBackup:true});
+const a=s.applySave({role:${JSON.stringify(ROLE)},provider:"claude",model:"claude-opus-5-6",effort:"low"},{skipBackup:true});
 const b=s.applySave({role:${JSON.stringify(ROLE)},remove:true},{skipBackup:true});
 console.log(JSON.stringify({a:a.ok,b:b.ok,err:b.error||null}));`);
   const r = spawnSync(process.execPath, [script], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, encoding: "utf8" });

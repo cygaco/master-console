@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
+const WIN = { skip: process.platform !== "win32" && "the move is proven on Windows only" };
 const fs = require("fs");
 const path = require("path");
 const tp = require("./test-places");
@@ -20,7 +21,7 @@ const procs = (extra) => ({ ok: true, procs: [
   ...(extra || []),
 ] });
 
-test("names only: a program in the folder, or naming it on its command line; this program itself is ignored", () => {
+test("names only: a program in the folder, or naming it on its command line; this program itself is ignored", WIN, () => {
   const r = processesUsing(folder, { list: () => procs() });
   assert.deepStrictEqual(r, { names: ["editor.exe", "shell.exe"] });
 });

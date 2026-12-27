@@ -6,7 +6,8 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const PREFIX = "${CLAUDE_PROJECT_DIR}/";
-const FILES = ["_mc/settings/defaults.json", ".claude/settings.json", "scripts/public-repo/seeds/.claude/settings.json"];
+const SEED = "scripts/public-repo/seeds/.claude/settings.json";
+const FILES = ["_mc/settings/defaults.json", ".claude/settings.json", SEED].filter((rel) => rel !== SEED || fs.existsSync(path.join(ROOT, rel)));
 
 function readJson(rel) {
   return JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8"));

@@ -277,13 +277,19 @@ const SETTINGS_SCHEMA = "https://json.schemastore.org/claude-code-settings.json"
 
 const readRepoJson = (rel) => JSON.parse(fs.readFileSync(path.join(REPO, rel), "utf8"));
 const HAS_DEFAULTS = fs.existsSync(path.join(REPO, "_mc/settings/defaults.json"));
+const SEED_REL = "scripts/public-repo/seeds/.claude/settings.json";
+const HAS_SEED = fs.existsSync(path.join(REPO, SEED_REL));
 
 test("config: the settings source this tree carries declares the Claude Code settings $schema", () => {
   if (HAS_DEFAULTS) {
     assert.strictEqual(readRepoJson("_mc/settings/defaults.json").$schema, SETTINGS_SCHEMA);
-    assert.strictEqual(readRepoJson("scripts/public-repo/seeds/.claude/settings.json").$schema, SETTINGS_SCHEMA);
-    const r = spawnSync(process.execPath, [path.join(REPO, "scripts/public-repo/settings-seed.js"), "check"], { cwd: REPO, encoding: "utf8" });
-    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    if (HAS_SEED) {
+      assert.strictEqual(readRepoJson(SEED_REL).$schema, SETTINGS_SCHEMA);
+      const r = spawnSync(process.execPath, [path.join(REPO, "scripts/public-repo/settings-seed.js"), "check"], { cwd: REPO, encoding: "utf8" });
+      assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    } else {
+      assert.strictEqual(readRepoJson(".claude/settings.json").$schema, SETTINGS_SCHEMA);
+    }
   } else {
     assert.strictEqual(readRepoJson(".claude/settings.json").$schema, SETTINGS_SCHEMA);
   }

@@ -6,6 +6,7 @@ const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const mcEnv = require("../hooks/lib/mc-env");
+const { nodeOnlyDir } = require("../hooks/lib/tool-path");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const NOTICE_REL = ".claude/project/reference/journal-notice.txt";
@@ -60,8 +61,8 @@ function findOnPath(names, dirs) {
   for (const d of dirs) for (const n of names) if (fs.existsSync(path.join(d, n))) return path.join(d, n);
   return null;
 }
-function scopedPath() {
-  const dirs = [path.dirname(process.execPath)];
+function scopedPath(root) {
+  const dirs = [nodeOnlyDir(path.join(root, "bin")) || path.dirname(process.execPath)];
   const pathDirs = String(process.env.PATH || process.env.Path || "").split(path.delimiter).filter(Boolean);
   const git = findOnPath(IS_WIN ? ["git.exe"] : ["git"], pathDirs);
   if (!git) return null;
@@ -278,12 +279,13 @@ function checkExistingUntouched(projDir) {
 }
 
 function main() {
-  const pathDirs = scopedPath();
-  if (!pathDirs) return finish(0, "newcomer check SKIPPED: git was not found on PATH.");
-  const bare = findOnPath(["codex", "codex.exe", "codex.cmd", "agy", "agy.exe", "agy.cmd", "claude", "claude.exe", "claude.cmd"], pathDirs);
-  if (bare) return finish(1, `newcomer check FAILED: the scoped PATH holds an AI tool (${bare}); the check cannot prove the install needs none.`);
-
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mc-newcomer-")));
+  const dropRoot = () => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); } catch { } };
+  const pathDirs = scopedPath(root);
+  if (!pathDirs) { dropRoot(); return finish(0, "newcomer check SKIPPED: git was not found on PATH."); }
+  const bare = findOnPath(["codex", "codex.exe", "codex.cmd", "agy", "agy.exe", "agy.cmd", "claude", "claude.exe", "claude.cmd", "gemini", "gemini.exe", "gemini.cmd", "gemini.ps1"], pathDirs);
+  if (bare) { dropRoot(); return finish(1, `newcomer check FAILED: the scoped PATH holds an AI tool (${bare}); the check cannot prove the install needs none.`); }
+
   let code = 1;
   let line = "";
   let realFiles = [];
@@ -373,4 +375,6 @@ function main() {
   }
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { scopedPath };

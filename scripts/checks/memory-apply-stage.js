@@ -345,7 +345,11 @@ function buildCopy(storeAbs, stagedDir, expected, writes) {
     const target = path.join(stagedDir, name);
     attempt(`staging '${name}'`, () => {
       if (writes.has(name)) writeNewFile(target, writes.get(name), fs.lstatSync(source).mode);
-      else fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      else {
+        const before = process.platform === "win32" ? null : fs.statSync(source);
+        fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+        if (before) fs.utimesSync(target, before.atime, before.mtime);
+      }
     });
   }
   for (const name of expected.keys()) {

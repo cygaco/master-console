@@ -732,7 +732,7 @@ function recordManualPin({ role, from, to, reason }, opts) {
   return row;
 }
 
-const SNAPSHOT_CLAUDE_TAIL = "claude-opus-5-5";
+const SNAPSHOT_CLAUDE_TAIL = "claude-opus-5-6";
 function snapshot(id, dated, opts) {
   if (!ID_RE.test(id || "")) throw new Error(`presets: invalid preset id "${id}"`);
   const chains = {};

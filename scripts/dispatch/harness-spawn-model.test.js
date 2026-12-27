@@ -16,17 +16,17 @@ const STUB = {
   "some-tool": { provider: "gemini", model: "gemini-x", tier: "tool" },
 };
 
-test("antigravity-pinned security-reviewer → its chain's Claude entry (opus-5-5@high, alias opus)", () => {
+test("antigravity-pinned security-reviewer → its chain's Claude entry (opus-5-6@high, alias opus)", () => {
   const out = harnessSpawnModel("security-reviewer");
   assert.ok(isClaudeModel(out.model), `expected a claude- model, got ${out.model}`);
-  assert.deepStrictEqual([out.model, out.effort, out.alias], ["claude-opus-5-5", "high", "opus"]);
+  assert.deepStrictEqual([out.model, out.effort, out.alias], ["claude-opus-5-6", "high", "opus"]);
   assert.equal(out.source, "resolver-coerced");
   assert.equal(out.coerced_from, "antigravity");
   assert.equal(out.spawn_model_param, null, "a role with a spec passes no model param (frontmatter decides)");
 });
-test("openai-pinned product-lead → opus-5-5 at the chain's effort (xhigh)", () => {
+test("openai-pinned product-lead → opus-5-6 at the chain's effort (xhigh)", () => {
   const out = harnessSpawnModel("product-lead");
-  assert.deepStrictEqual([out.model, out.effort, out.alias, out.coerced_from], ["claude-opus-5-5", "xhigh", "opus", "openai"]);
+  assert.deepStrictEqual([out.model, out.effort, out.alias, out.coerced_from], ["claude-opus-5-6", "xhigh", "opus", "openai"]);
 });
 
 test("harnessSpawnModel does NOT touch getProviderForRole — CLI path still routes to the native provider", () => {
@@ -35,11 +35,11 @@ test("harnessSpawnModel does NOT touch getProviderForRole — CLI path still rou
   assert.equal(getProviderForRole("product-lead"), "openai");
 });
 
-test("native-Claude roles: test-runner → sonnet-5-5@medium [sonnet]; director-of-engineering → opus-5-5@high [opus] (the shipped default)", () => {
+test("native-Claude roles: test-runner → sonnet-5-6@medium [sonnet]; director-of-engineering → opus-5-6@high [opus] (the shipped default)", () => {
   const tr = harnessSpawnModel("test-runner");
-  assert.deepStrictEqual([tr.model, tr.effort, tr.alias, tr.source], ["claude-sonnet-5-5", "medium", "sonnet", "resolver"]);
+  assert.deepStrictEqual([tr.model, tr.effort, tr.alias, tr.source], ["claude-sonnet-5-6", "medium", "sonnet", "resolver"]);
   const doe = harnessSpawnModel("director-of-engineering");
-  assert.deepStrictEqual([doe.model, doe.effort, doe.alias], ["claude-opus-5-5", "high", "opus"]);
+  assert.deepStrictEqual([doe.model, doe.effort, doe.alias], ["claude-opus-5-6", "high", "opus"]);
   assert.equal(doe.coerced_from, null);
 });
 test("claude_pinned visual judge is labelled claude-pinned", () => {
@@ -55,8 +55,8 @@ test("a role the resolver does not know → the tier map; non-Claude face → fa
   const t = harnessSpawnModel("some-tool", STUB);
   assert.equal(t.model, HARNESS_WORKER_MODEL);
 });
-test("the worker-tier fallback is claude-sonnet-5-5 (not the stale claude-sonnet-5)", () => {
-  assert.equal(HARNESS_WORKER_MODEL, mcEnv.readEnv("HARNESS_WORKER_MODEL") || "claude-sonnet-5-5");
+test("the worker-tier fallback is claude-sonnet-5-6 (not the stale claude-sonnet-5)", () => {
+  assert.equal(HARNESS_WORKER_MODEL, mcEnv.readEnv("HARNESS_WORKER_MODEL") || "claude-sonnet-5-6");
 });
 test("unknown role → face-tier Claude model (fail-safe, invariant holds)", () => {
   const out = harnessSpawnModel("no-such-role-xyz", STUB);

@@ -1663,7 +1663,10 @@ if (require.main === module) {
   }
 }
 
+const CEILING = "the list is a project file; a shell write the guard does not recognise is not stopped.";
+
 module.exports = {
+  CEILING,
   onPrompt, hookMessage, namedFor, matchStep, guardDecision, screenText, parseAnswer, parseNameable, plainLine,
   propose, clearAll, isWalkawayPath, bashWritesFolder, dirFor,
   _guardWithFailure,

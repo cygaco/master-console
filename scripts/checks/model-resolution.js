@@ -2,7 +2,7 @@
 "use strict";
 const path = require("path");
 
-const FLOOR_MODEL = "claude-opus-5-5";
+const FLOOR_MODEL = "claude-opus-5-6";
 const COMBOS = Object.freeze([
   { name: "all three", claude: true, openai: true, antigravity: true },
   { name: "claude+codex", claude: true, openai: true, antigravity: false },

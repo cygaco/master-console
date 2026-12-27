@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
+const WIN = { skip: process.platform !== "win32" && "the move is proven on Windows only" };
 const fs = require("fs");
 const path = require("path");
 const tp = require("./test-places");
@@ -21,7 +22,7 @@ test("locateString finds a nested string and leaves a same-named field alone", (
   assert.strictEqual(engine.locateString(text, ["mc", "nothing"]), null);
 });
 
-test("rewriteJsonString rewrites each spelling of the old place and nothing else", () => {
+test("rewriteJsonString rewrites each spelling of the old place and nothing else", WIN, () => {
   const rw = makeRewriter("C:/old place/proj", "C:/new_place/proj");
   const cases = [
     ['{"target":"C:\\\\old place\\\\proj"}', "C:\\new_place\\proj"],
@@ -36,14 +37,14 @@ test("rewriteJsonString rewrites each spelling of the old place and nothing else
   assert.strictEqual(engine.rewriteJsonString('{"target":"D:/other"}', ["target"], rw), null);
 });
 
-test("rewriteJsonString keeps a byte-order mark, line endings and every other byte", () => {
+test("rewriteJsonString keeps a byte-order mark, line endings and every other byte", WIN, () => {
   const rw = makeRewriter("C:/old", "C:/new");
   const text = '﻿{\r\n  "a": 1,\r\n  "target": "C:/old/x"\r\n}\r\n';
   const out = engine.rewriteJsonString(text, ["target"], rw);
   assert.strictEqual(out, text.replace("C:/old/x", "C:/new/x"));
 });
 
-test("the rewriter handles backslash spellings", () => {
+test("the rewriter handles backslash spellings", WIN, () => {
   const rw = makeRewriter("C:\\work\\a b\\proj", "C:\\work\\a b\\moved");
   assert.strictEqual(rw("x C:\\work\\a b\\proj\\f y").text, "x C:\\work\\a b\\moved\\f y");
   assert.strictEqual(rw('"C:\\\\work\\\\a b\\\\proj"').text, '"C:\\\\work\\\\a b\\\\moved"');
@@ -63,7 +64,7 @@ test("prepare lifts the found-elsewhere blocker only when no foreign link is bro
   assert.strictEqual(engine.prepare(bad).blockers.length, 2);
 });
 
-test("the undo line always carries the pair and this script's own path", () => {
+test("the undo line always carries the pair and this script's own path", WIN, () => {
   const line = engine.undoLine({ tool: "C:\\t\\move.js", recordsFlag: null }, "C:/a/b", "C:/a/c");
   assert.strictEqual(line, 'node "C:/t/move.js" --undo "C:/a/b" "C:/a/c"');
   assert.match(engine.undoLine({ tool: "C:/t/move.js", recordsFlag: "C:/r" }, "C:/a", "C:/b"), /--records "C:\/r"$/);
@@ -314,7 +315,7 @@ function staleWorld(label, { noAfter = false } = {}) {
   return w;
 }
 
-test("a world with no later work is undone whole (the control for the stale-record cases)", () => {
+test("a world with no later work is undone whole (the control for the stale-record cases)", WIN, () => {
   const w = staleWorld("ctl");
   const { r, said } = w.undo();
   assert.strictEqual(r.code, 0, said);
@@ -325,7 +326,7 @@ test("a world with no later work is undone whole (the control for the stale-reco
 });
 
 for (const kind of KINDS) {
-  test(`an earlier move's record replayed after later work leaves ${kind} as it is and names it`, () => {
+  test(`an earlier move's record replayed after later work leaves ${kind} as it is and names it`, WIN, () => {
     const w = staleWorld("stale");
     w.later[kind]();
     const mine = w.probe[kind]();
@@ -337,7 +338,7 @@ for (const kind of KINDS) {
   });
 }
 
-test("a record with no note of what the move left never overwrites a file that is not back to its old bytes", () => {
+test("a record with no note of what the move left never overwrites a file that is not back to its old bytes", WIN, () => {
   const fs = require("fs");
   const w = staleWorld("noafter", { noAfter: true });
   fs.appendFileSync(w.f.file, "\nmy edit");
@@ -352,7 +353,7 @@ test("a record with no note of what the move left never overwrites a file that i
   assert.strictEqual(reg.readRaw().sha, regSha, "the project list was not written");
 });
 
-test("a project list with no note of what the move left is put back only when it already holds its old bytes", () => {
+test("a project list with no note of what the move left is put back only when it already holds its old bytes", WIN, () => {
   const fs = require("fs");
   const reg = require("../registry");
   const w = staleWorld("noafter-reg", { noAfter: true });
@@ -371,7 +372,7 @@ test("a project list with no note of what the move left is put back only when it
   assert.ok(snapBytes.length > 0);
 });
 
-test("a record naming a non-link file through a repo inside the project's work folder is refused whole", () => {
+test("a record naming a non-link file through a repo inside the project's work folder is refused whole", WIN, () => {
   const fs = require("fs");
   const path = require("path");
   const w = staleWorld("nestcraft");

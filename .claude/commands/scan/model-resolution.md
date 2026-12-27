@@ -17,7 +17,7 @@ Runs `node scripts/checks/model-resolution.js` (`--json` for machine output). A 
    Claude only} × {in-process, CLI} resolves to a model the catalog offers for that provider; an
    in-process answer is never a non-Claude model.
 2. **parity** — the registry's provider/model/effort for a role equals the default preset's first entry.
-3. **floor** — every chain in every preset ends on `claude-opus-5-5`, so a Claude-only user always resolves.
+3. **floor** — every chain in every preset ends on `claude-opus-5-6`, so a Claude-only user always resolves.
 4. **alias** — the Agent-tool alias given for an in-process answer (`opus`/`sonnet`/`haiku`/`fable`) is the
    catalog's alias for exactly that model, or none.
 5. **specs** — every role spec's frontmatter `model:`/`effort:` equals the picker's in-process answer
