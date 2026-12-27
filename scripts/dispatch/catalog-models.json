@@ -4,37 +4,37 @@
     {
       "provider": "antigravity",
       "id": "gemini-4-neon-high",
-      "displayName": "Gemini 4 Neon (High)"
+      "displayName": "Gemini Neon (High)"
     },
     {
       "provider": "antigravity",
       "id": "gemini-4-neon-xhigh",
-      "displayName": "Gemini 4 Neon (XHigh)"
+      "displayName": "Gemini Neon (XHigh)"
     },
     {
       "provider": "antigravity",
       "id": "gemini-4-neon-medium",
-      "displayName": "Gemini 4 Neon (Medium)"
+      "displayName": "Gemini Neon (Medium)"
     },
     {
       "provider": "antigravity",
       "id": "gemini-4-neon-low",
-      "displayName": "Gemini 4 Neon (Low)"
+      "displayName": "Gemini Neon (Low)"
     },
     {
       "provider": "antigravity",
       "id": "gemini-4-carbon-medium",
-      "displayName": "Gemini 4 Carbon (Medium)"
+      "displayName": "Gemini Carbon (Medium)"
     },
     {
       "provider": "antigravity",
       "id": "gemini-4-carbon-high",
-      "displayName": "Gemini 4 Carbon (High)"
+      "displayName": "Gemini Carbon (High)"
     },
     {
       "provider": "antigravity",
       "id": "gemini-4-carbon-low",
-      "displayName": "Gemini 4 Carbon (Low)"
+      "displayName": "Gemini Carbon (Low)"
     },
     {
       "provider": "antigravity",
@@ -49,22 +49,22 @@
     {
       "provider": "antigravity",
       "id": "gemini-4-hydrogen-high",
-      "displayName": "Gemini 4 Hydrogen (High)"
+      "displayName": "Gemini Hydrogen (High)"
     },
     {
       "provider": "antigravity",
       "id": "gemini-4-hydrogen-xhigh",
-      "displayName": "Gemini 4 Hydrogen (XHigh)"
+      "displayName": "Gemini Hydrogen (XHigh)"
     },
     {
       "provider": "antigravity",
       "id": "gemini-4-hydrogen-medium",
-      "displayName": "Gemini 4 Hydrogen (Medium)"
+      "displayName": "Gemini Hydrogen (Medium)"
     },
     {
       "provider": "antigravity",
       "id": "gemini-4-hydrogen-low",
-      "displayName": "Gemini 4 Hydrogen (Low)"
+      "displayName": "Gemini Hydrogen (Low)"
     },
     {
       "provider": "openai",

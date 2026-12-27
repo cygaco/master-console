@@ -2,13 +2,17 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.8.2
-**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.8.2))
+**Version:** 2.8.3
+**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.8.3))
 **Skills:** 242 slash commands
 **Hooks:** 87 automated hooks
 **License:** [AGPL-3.0](LICENSE)
 
 **Quickstart, about two minutes.** In your project folder, clone the engine with `git clone https://github.com/cygaco/master-console.git ../master-console`, install it with `node ../master-console/scripts/mc-setup.js .`, then start a new Claude Code session in that folder and type `/mc:setup`. You need Claude Code, Node.js 20 or newer and Git. Each step is spelled out in [Five-minute path](#five-minute-path).
+
+## New in 2.8.3
+
+A patch release with one fix: calls to Google's models work again. Google renamed the models in its command-line tool, and Master Console sent the old names, so by default the security reviewer and the research lead could not run there. Master Console now looks each model up in the tool's own list and sends the name it finds. To do that it asks the tool to list its models, at most once a day while nothing changes. One outside security reader read the fix in stages: the one high finding was closed with a PASS, and the last check of the saved list of names returned FAIL over one case that stays open as a known issue; the changelog's Security review section tells it stage by stage. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## New in 2.8.2
 

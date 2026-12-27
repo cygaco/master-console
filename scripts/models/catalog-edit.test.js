@@ -178,7 +178,7 @@ test("CRLF line endings survive an edit, and undo restores the exact bytes", () 
 
 test("retiring a data row removes only that row (first, middle and last)", () => {
   const block = (id, display) => `    {\n      "provider": "antigravity",\n      "id": "${id}",\n      "displayName": "${display}"\n    },\n`;
-  for (const [id, display] of [["gemini-4-neon-high", "Gemini 4 Neon (High)"], ["gemini-4-carbon-high", "Gemini 4 Carbon (High)"]]) {
+  for (const [id, display] of [["gemini-4-neon-high", "Gemini Neon (High)"], ["gemini-4-carbon-high", "Gemini Carbon (High)"]]) {
     fixture();
     const moved = String(SHIPPED_CATALOG).replace('defaultModel: "gemini-4-neon-high"', 'defaultModel: "gemini-4-argon-high"');
     ok(moved !== String(SHIPPED_CATALOG), "the catalog's Google default line was found");
@@ -573,6 +573,237 @@ test("an add that would change where a role runs under a preset that is not sele
     ok(/\(under preset fast\)$/m.test(r.text), r.text);
   }
   untouched();
+});
+
+const find = require(path.join(SRC, "scripts", "models", "find.js"));
+const VERSIONED_ROWS = SHIPPED_ROWS.replace(/"Gemini (Neon|Carbon|Hydrogen) \(/g, '"Gemini 4 $1 (');
+const LEVELS = { neon: ["High", "XHigh", "Medium", "Low"], carbon: ["Medium", "High", "Low"], hydrogen: ["High", "XHigh", "Medium", "Low"] };
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const RENAMES = Object.entries(LEVELS).flatMap(([family, levels]) =>
+  levels.map((level) => ({
+    id: `gemini-4-${family}-${level.toLowerCase()}`,
+    from: `Gemini 4 ${cap(family)} (${level})`,
+    to: `Gemini ${cap(family)} (${level})`,
+  })),
+);
+const TODAY_ROWS = [
+  ...RENAMES.map((r) => [r.id, r.to]),
+  ["gemini-helium-high", "Gemini Helium (High)"],
+  ["gemini-helium-xhigh", "Gemini Helium (XHigh)"],
+  ["gemini-helium-medium", "Gemini Helium (Medium)"],
+  ["gemini-helium-low", "Gemini Helium (Low)"],
+  ["gemini-pro-orchestrator-neon", "Orchestrator (Neon)"],
+  ["gemini-pro-orchestrator", "Orchestrator (Carbon)"],
+  ["claude-opus-5-5-high", "Claude Opus 5.5 (High)"],
+];
+const listing = (rows) => rows.map(([id, name]) => `${id}\t${name}\n`).join("");
+const answer = (stdout) => ({ code: 0, stdout, stderr: "", timedOut: false });
+const down = { code: null, stdout: "", stderr: "", timedOut: true };
+const served = (exec) => (provider, opts) => find.listServed(provider, { ...opts, exec });
+const today = served(() => answer(listing(TODAY_ROWS)));
+const names = (o) => run({ action: "names", provider: "antigravity", listServed: today, ...o });
+const namesCli = (args, listServed = today) => {
+  const lines = [];
+  const code = models.main(["catalog", "names", ...args], { root: ROOT, out: (s) => lines.push(s), catalogOpts: { listServed } });
+  return { code, lines, text: lines.join("\n") };
+};
+const renamedText = (text) => RENAMES.reduce((t, r) => once(t, `"${r.from}"`, `"${r.to}"`), text);
+const changeLines = (lines) => lines.filter((l) => /^ {2}\S+: ".*" -> ".*"$/.test(l));
+const unwritten = (text = VERSIONED_ROWS) => {
+  eq(rowsText(), text, "data file changed");
+  ok(!fs.existsSync(BACKUPS), "a backup was taken");
+  ok(!fs.existsSync(A(LOCK)), "a lock was left behind");
+  catalogUntouched();
+};
+
+test("names: the dry run lists the 11 changes and writes nothing", () => {
+  w(ROWS, VERSIONED_ROWS);
+  const r = namesCli(["antigravity"]);
+  eq(r.code, 0, r.text);
+  eq(RENAMES.length, 11);
+  eq(changeLines(r.lines).sort().join("\n"), RENAMES.map((c) => `  ${c.id}: "${c.from}" -> "${c.to}"`).sort().join("\n"), "changes");
+  ok(/^plan: /.test(r.text) && /nothing written \(add --apply\)/.test(r.text), r.text);
+  unwritten();
+});
+
+test("names: --apply changes those 11 values and no other byte, the catalog serves them, a second run has nothing", () => {
+  w(ROWS, VERSIONED_ROWS);
+  const r = namesCli(["antigravity", "--apply"]);
+  eq(r.code, 0, r.text);
+  eq(rowsText(), renamedText(VERSIONED_ROWS), "data file");
+  const c = catalog();
+  for (const x of RENAMES) eq(c.agyModelName(x.id), x.to, x.id);
+  eq(c.getModel("antigravity", "gemini-4-neon-high").agyModelName, "Gemini Neon (High)");
+  ok(/undo: node scripts\/models\/models\.js undo \S+ --no-regen/.test(r.text), r.text);
+  catalogUntouched();
+  const ring = require(path.join(SRC, "scripts", "dispatch", "backup.js"));
+  ok(ring.listBackups().some((b) => b.summary === "models-swap: catalog names antigravity"), "backup summary");
+  const after = rowsText();
+  const again = namesCli(["antigravity", "--apply"]);
+  eq(again.code, 0, again.text);
+  eq(again.lines.length, 1, again.text);
+  ok(/nothing to rename/.test(again.text), again.text);
+  eq(rowsText(), after, "second run wrote");
+  const u = undo();
+  ok(u.ok, u.lines.join("|"));
+  eq(rowsText(), VERSIONED_ROWS, "not byte-identical after undo");
+});
+
+test("names: CRLF line endings and a one-line row keep their layout", () => {
+  const oneLine = once(
+    VERSIONED_ROWS,
+    '{\n      "provider": "antigravity",\n      "id": "gemini-4-neon-high",\n      "displayName": "Gemini 4 Neon (High)"\n    }',
+    '{ "displayName": "Gemini 4 Neon (High)",   "id": "gemini-4-neon-high", "provider": "antigravity" }',
+  ).replace(/\n/g, "\r\n");
+  w(ROWS, oneLine);
+  const r = names({ apply: true });
+  ok(r.ok, r.lines.join("|"));
+  eq(rowsText(), renamedText(oneLine), "data file");
+});
+
+test("names: a renamed built-in entry is named in the plan and catalog.js is never written", () => {
+  w(ROWS, VERSIONED_ROWS);
+  const also = [...TODAY_ROWS, ["gemini-4-argon-high", "Gemini Argon (High)"]];
+  const listServed = served(() => answer(listing(also)));
+  const r = names({ listServed, apply: true });
+  ok(r.ok, r.lines.join("|"));
+  ok(r.lines.some((l) => l.includes("gemini-4-argon-high") && l.includes("not edited: hand-written in catalog.js")), r.lines.join("|"));
+  eq(changeLines(r.lines).length, 11);
+  eq(rowsText(), renamedText(VERSIONED_ROWS), "data file");
+  catalogUntouched();
+  const rest = names({ listServed, apply: true });
+  ok(rest.ok && !rest.changed, rest.lines.join("|"));
+  ok(rest.lines.some((l) => /not edited: hand-written/.test(l)) && rest.lines.some((l) => /nothing to rename/.test(l)), rest.lines.join("|"));
+});
+
+test("names: a served name outside the display shape is not written", () => {
+  w(ROWS, VERSIONED_ROWS);
+  const r = names({ listServed: served(() => answer(listing([["gemini-4-neon-high", 'Gemini "Neon"']]))), apply: true });
+  ok(r.ok && !r.changed, r.lines.join("|"));
+  ok(r.lines.some((l) => l.includes("gemini-4-neon-high") && /not edited/.test(l)), r.lines.join("|"));
+  unwritten();
+});
+
+const notApplied = (id, name) =>
+  `  ${id}: not applied: listed as "${name}", which is not the catalog name without version numbers; this needs a judgment, not this command`;
+const listed = (rows) => served(() => answer(listing(rows)));
+
+test("names: another lab's, family's or effort level's name is not applied and nothing is written", () => {
+  const id = "gemini-4-neon-high";
+  for (const name of ["Claude Opus 5.5 (High)", "Gemini Hydrogen (Low)", "Gemini Neon (Low)"]) {
+    for (const args of [["antigravity"], ["antigravity", "--apply"]]) {
+      fixture();
+      const r = namesCli(args, listed([[id, name]]));
+      eq(r.code, 0, r.text);
+      ok(r.lines.includes(notApplied(id, name)), r.text);
+      ok(/nothing written/.test(r.text), r.text);
+      eq(changeLines(r.lines).length, 0, r.text);
+      unwritten(SHIPPED_ROWS);
+    }
+  }
+});
+
+test("names: a name that differs only in version numbers is applied, both ways", () => {
+  const plain = '"Gemini Neon (High)"';
+  const versioned = '"Gemini 4 Neon (High)"';
+  for (const [from, to] of [[plain, versioned], [versioned, plain]]) {
+    fixture();
+    const before = from === plain ? SHIPPED_ROWS : once(SHIPPED_ROWS, plain, from);
+    w(ROWS, before);
+    const r = names({ listServed: listed([["gemini-4-neon-high", to.slice(1, -1)]]), apply: true });
+    ok(r.ok && r.changed, r.lines.join("|"));
+    eq(rowsText(), once(before, from, to), to);
+  }
+});
+
+test("names: a version number the id does not hold is not applied and nothing is written", () => {
+  const id = "gemini-4-neon-high";
+  for (const name of ["Gemini 5 Neon (High)", "Gemini 4.1 Neon (High)"]) {
+    for (const args of [["antigravity"], ["antigravity", "--apply"]]) {
+      fixture();
+      const r = namesCli(args, listed([[id, name]]));
+      eq(r.code, 0, r.text);
+      ok(r.lines.includes(notApplied(id, name)), r.text);
+      ok(/nothing written/.test(r.text), r.text);
+      unwritten(SHIPPED_ROWS);
+    }
+  }
+});
+
+test("names: an id listed under two names is not applied and nothing is written", () => {
+  const id = "gemini-4-neon-high";
+  const two = [[id, "Gemini 4 Neon (High)"], [id, "Gemini Neon (High)"]];
+  for (const list of [two, [...two].reverse()]) {
+    for (const args of [["antigravity"], ["antigravity", "--apply"]]) {
+      fixture();
+      const r = namesCli(args, listed(list));
+      eq(r.code, 0, r.text);
+      const said = `  ${id}: not applied: listed under more than one name ("${list[0][1]}" and "${list[1][1]}"); this needs a judgment, not this command`;
+      ok(r.lines.includes(said), r.text);
+      ok(/nothing written/.test(r.text), r.text);
+      eq(changeLines(r.lines).length, 0, r.text);
+      unwritten(SHIPPED_ROWS);
+    }
+  }
+});
+
+test("names: a mixed list applies only the version-only renames", () => {
+  const listServed = listed([
+    ["gemini-4-neon-low", "Gemini Neon (High)"],
+    ["gemini-4-neon-high", "Gemini 4 Neon (High)"],
+    ["gemini-4-carbon-high", "Gemini Hydrogen (High)"],
+  ]);
+  const r = names({ listServed, apply: true });
+  ok(r.ok && r.changed, r.lines.join("|"));
+  eq(changeLines(r.lines).join("\n"), '  gemini-4-neon-high: "Gemini Neon (High)" -> "Gemini 4 Neon (High)"', "changes");
+  ok(r.lines.includes(notApplied("gemini-4-neon-low", "Gemini Neon (High)")), r.lines.join("|"));
+  ok(r.lines.includes(notApplied("gemini-4-carbon-high", "Gemini Hydrogen (High)")), r.lines.join("|"));
+  eq(rowsText(), once(SHIPPED_ROWS, '"Gemini Neon (High)"', '"Gemini 4 Neon (High)"'), "data file");
+});
+
+test("names: only a complete live `agy models` listing is taken", () => {
+  w(ROWS, VERSIONED_ROWS);
+  const failFast = `Available models:\n${TODAY_ROWS.map(([, name]) => `  ${name}\n`).join("")}`;
+  const sources = {
+    "fail-fast": served((cmd, args) => (args[0] === "models" ? down : { code: 1, stdout: "", stderr: failFast, timedOut: false })),
+    partial: served(() => answer(`${listing(TODAY_ROWS)}bad id!\tBroken Row\n`)),
+    snapshot: served(() => down),
+    "not live": () => ({ source: "cli:agy models", live: false, partial: false, models: [] }),
+  };
+  w("runtime/models-research/gemini.json", JSON.stringify({ models: [{ id: "gemini-4-neon-high", display_name: "Gemini Neon (High)" }] }));
+  try {
+    for (const [what, listServed] of Object.entries(sources)) {
+      for (const args of [["antigravity"], ["antigravity", "--apply"]]) {
+        const r = namesCli(args, listServed);
+        eq(r.code, 1, `${what}: ${r.text}`);
+        ok(/complete live/.test(r.text) && /nothing written/.test(r.text), `${what}: ${r.text}`);
+      }
+    }
+  } finally {
+    fs.rmSync(A("runtime"), { recursive: true, force: true });
+  }
+  unwritten();
+});
+
+test("names: a lab other than antigravity is refused without asking its tool", () => {
+  let asked = 0;
+  for (const provider of ["openai", "claude", "nolab"]) {
+    const r = run({ action: "names", provider, apply: true, listServed: () => (asked++, {}) });
+    ok(!r.ok && /antigravity|unknown provider/.test(r.lines[0]), `${provider}: ${r.lines.join("|")}`);
+  }
+  eq(asked, 0, "the list was asked for");
+  unwritten(SHIPPED_ROWS);
+});
+
+test("names: a held lock refuses at once", () => {
+  w(ROWS, VERSIONED_ROWS);
+  const held = holdLock(5000);
+  const r = namesCli(["antigravity", "--apply"]);
+  eq(r.code, 1, r.text);
+  ok(r.text.includes(LOCK) && /pid 4242/.test(r.text), r.text);
+  eq(fs.readFileSync(A(LOCK), "utf8"), held, "the lock was changed or broken");
+  eq(rowsText(), VERSIONED_ROWS, "data file changed");
+  ok(!fs.existsSync(BACKUPS), "a backup was taken");
 });
 
 try {

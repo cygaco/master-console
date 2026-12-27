@@ -187,6 +187,7 @@ function handleProviderFailure(err, { providerName, model, cfg } = {}) {
     error: String((err && err.message) || err).slice(0, 500),
     stderrBytes: err && typeof err.stderrBytes === "number" ? err.stderrBytes : 0,
     ...finalMessageField(providerName, err && err.finalMessageWritten),
+    ...((err && err.agyName) || {}),
     failure: {
       kind: timeoutSource ? "timeout" : quota ? "quota" : "unknown",
       exit_code: exitCode,
@@ -500,7 +501,7 @@ function buildProviderArgv(providerName, model, reasoningArgs = [], opts = {}) {
     return { toolId: "codex", argv: ["exec", ...sandboxArgs, ...folderArgs, ...reasoningArgs, ...imageArgs, "-m", model, ...lastMessageArgs, "-"], usesStdin: true };
   }
   if (providerName === "antigravity") {
-    const agyModel = require("../../dispatch/catalog").agyModelName(model);
+    const agyModel = require("../../dispatch/catalog").agyModelName(model, { served: opts.agyServed });
     const agyTimeoutRaw = mcEnv.readEnv("AGY_PRINT_TIMEOUT");
     const grammar = /^[0-9]+(ms|s|m|h)?$/;
     let agyTimeout;
@@ -604,6 +605,7 @@ function runProvider(role, prompt, opts = {}) {
   const reading = providerName === "openai" && codexSandboxArgs({ role, sandbox: opts.sandbox }).includes("read-only");
   const lastMessage = reading ? makeLastMessagePath() : null;
   let lastMessageFile = null;
+  let agyName = null;
 
   try {
     const promptContent = fs.readFileSync(promptFile, "utf8");
@@ -621,8 +623,19 @@ function runProvider(role, prompt, opts = {}) {
       lastMessage && safeSpawn && safeSpawn.assertArgs("codex", ["exec", "-o", lastMessage.file, "-"]).ok
         ? lastMessage.file
         : null;
+    let agyServed;
+    if (providerName === "antigravity") {
+      const listed = (opts.agyServedList || require("../../dispatch/agy-names").servedList)({ wantId: model });
+      agyServed = listed.rows;
+      const pick = require("../../dispatch/catalog").pickAgyName(model, agyServed);
+      agyName = {
+        agy_model_name: pick.name,
+        agy_name_source: pick.source === "catalog" ? "catalog" : listed.source === "stale" ? "stale-list" : "list",
+      };
+    }
     const built = buildProviderArgv(providerName, model, reasoningArgs, {
       prompt: promptContent,
+      agyServed,
       role,
       sandbox: opts.sandbox,
       timeoutMs,
@@ -745,10 +758,20 @@ function runProvider(role, prompt, opts = {}) {
       ...(providerName === "antigravity" ? { agy_pid: spawned.pid, agy_run_log: agyRunLogName, agy_skipped_lines: agySkippedLines } : {}),
       ...(built.printTimeout ? { agy_print_timeout: built.printTimeout } : {}),
       ...(built.printTimeoutNote ? { agy_print_timeout_note: built.printTimeoutNote } : {}),
+      ...(agyName || {}),
       ...finalMessageField(providerName),
     };
   } catch (err) {
     if (lastMessageFile && err && typeof err === "object") err.finalMessageWritten = hasFinalMessage(lastMessageFile);
+    if (agyName && err && typeof err === "object") {
+      err.agyName = agyName;
+      if (/invalid model selection|is not recognized/i.test(`${err.stderr || ""}\n${err.message || ""}`)) {
+        try {
+          (opts.agyMarkStale || require("../../dispatch/agy-names").markStale)();
+        } catch {
+        }
+      }
+    }
     return handleProviderFailure(err, { providerName, model, cfg });
   } finally {
     if (!mcEnv.readEnv("PROVIDER_DEBUG")) {

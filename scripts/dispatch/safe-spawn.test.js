@@ -63,6 +63,37 @@ h.violation("agy --dangerously-skip-permissions REFUSED (ADR-0031)", () =>
   assertArgs("agy", ["--model", "gemini-3.1-pro-high", "--dangerously-skip-permissions", "-p", "x"]));
 h.violation("agy --yolo REFUSED (permission-bypass, ADR-0031)", () =>
   assertArgs("agy", ["--yolo", "--model", "gemini-3.1-pro-high", "-p", "x"]));
+h.pass("agy models ACCEPTED (the listing, sole argument)", () => assertArgs("agy", ["models"]));
+h.violation("agy models <anything> REFUSED", () => assertArgs("agy", ["models", "x"]));
+h.violation("agy models <flag> REFUSED", () => assertArgs("agy", ["models", "--sandbox"]));
+h.violation("agy <flag> models REFUSED", () => assertArgs("agy", ["--sandbox", "models"]));
+h.violation("agy --model X models REFUSED", () => assertArgs("agy", ["--model", "X", "models"]));
+h.violation("agy models twice REFUSED", () => assertArgs("agy", ["models", "models"]));
+h.violation("agy other subcommand REFUSED", () => assertArgs("agy", ["update"]));
+h.violation("codex models REFUSED (the listing is agy-only)", () => assertArgs("codex", ["models"]));
+h.test("an `agy models` call is spawned hidden (windowsHide), with no shell and its own time limit", () => {
+  const childProcess = require("child_process");
+  const real = childProcess.spawnSync;
+  const calls = [];
+  childProcess.spawnSync = (bin, args, options) => {
+    calls.push({ bin, args, options });
+    return { status: 0, stdout: Buffer.from("a-model\tA Model\n"), stderr: Buffer.alloc(0), pid: 1 };
+  };
+  delete require.cache[require.resolve("./safe-spawn")];
+  try {
+    const r = require("./safe-spawn").safeSpawnSync("agy", ["models"], { timeoutMs: 15000, resolve: { path: process.execPath } });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].args, ["models"]);
+    assert.equal(calls[0].options.windowsHide, true);
+    assert.equal(calls[0].options.shell, false);
+    assert.equal(calls[0].options.timeout, 15000);
+  } finally {
+    childProcess.spawnSync = real;
+    delete require.cache[require.resolve("./safe-spawn")];
+    require("./safe-spawn");
+  }
+});
 h.violation("gemini -p multi-line rejected (carve-out is agy-only, not gemini)", () =>
   assertArgs("gemini", ["-m", "gemini-3.1-pro-preview", "-p", AGY_MULTILINE, "-o", "json"]));
 h.violation("codex -c multi-line rejected (carve-out does not leak to codex -c)", () =>

@@ -135,6 +135,12 @@ function setDefault(text, provider, id) {
   return text.slice(0, cur.value.start) + JSON.stringify(id) + text.slice(cur.value.end);
 }
 
+function setDisplayName(text, index, name) {
+  const row = member(scan(text), "models").value.children[index].value;
+  const cur = member(row, "displayName").value;
+  return text.slice(0, cur.start) + JSON.stringify(name) + text.slice(cur.end);
+}
+
 function readBytes(file) {
   try {
     return fs.readFileSync(file);
@@ -294,7 +300,7 @@ function resolveEveryRole(root, cat) {
 const claudeOnly = (at) => Object.values(at).every((v) => v === "claude");
 
 function routingRefusal(root, data, p, o) {
-  const label = `${o.action} ${p.provider}/${o.id}`;
+  const label = o.id === undefined ? `${o.action} ${p.provider}` : `${o.action} ${p.provider}/${o.id}`;
   let now;
   let next;
   try {
@@ -390,12 +396,63 @@ function buildRow(provider, id, fields) {
   return { row };
 }
 
+function planNames(o, catalog, data, provider) {
+  if (provider !== "antigravity") {
+    return refused(`catalog names works only for antigravity, the one lab whose tool is sent a model's display name; nothing written`);
+  }
+  const find = require("./find");
+  const served = (o.listServed || find.listServed)(provider, { root: o.root });
+  if (!served || served.source !== "cli:agy models" || served.live !== true || served.partial !== false) {
+    const got = served ? `source ${served.source}${served.note ? `: ${served.note}` : ""}` : "no answer";
+    return refused(`\`agy models\` gave no complete live listing (${got}); nothing written`);
+  }
+  const spec = catalog.PROVIDERS[provider];
+  const rows = Array.isArray(data.doc.models) ? data.doc.models : [];
+  const changes = [];
+  const kept = [];
+  for (const m of find.renamedModels(served, spec, catalog)) {
+    if (m.servedNames) {
+      const both = m.servedNames.map((n) => JSON.stringify(n)).join(" and ");
+      kept.push(`  ${m.id}: not applied: listed under more than one name (${both}); this needs a judgment, not this command`);
+    } else if (!DATA_ROW_DISPLAY.test(m.servedName)) {
+      kept.push(`  ${m.id}: not edited: the served name has characters or a length the catalog does not accept`);
+    } else if (!m.versionOnly) {
+      kept.push(`  ${m.id}: not applied: listed as ${JSON.stringify(m.servedName)}, which is not the catalog name without version numbers; this needs a judgment, not this command`);
+    } else if (!spec.models.find((x) => x.id === m.id).fromDataFile) {
+      kept.push(`  ${m.id}: not edited: hand-written in catalog.js`);
+    } else {
+      const index = rows.findIndex((r) => !!r && r.provider === provider && r.id === m.id && DATA_ROW_DISPLAY.test(r.displayName));
+      changes.push({ ...m, index });
+    }
+  }
+  if (!changes.length) {
+    const said = `nothing to rename in ${swapLib.CATALOG_ROWS}; nothing written`;
+    return { ok: true, unchanged: true, changed: false, lines: [...kept, said] };
+  }
+  let text = data.text;
+  const models = [...rows];
+  for (const c of changes) {
+    text = setDisplayName(text, c.index, c.servedName);
+    models[c.index] = { ...models[c.index], displayName: c.servedName };
+  }
+  return {
+    ok: true,
+    provider,
+    text,
+    expected: { ...data.doc, models },
+    what: `rename ${changes.length} ${provider} display name(s) to the ones \`agy models\` lists`,
+    details: [...changes.map((c) => `  ${c.id}: ${JSON.stringify(c.catalogName)} -> ${JSON.stringify(c.servedName)}`), ...kept],
+    proof: (cat) => changes.every((c) => (cat.getModel(provider, c.id) || {}).agyModelName === c.servedName),
+  };
+}
+
 function plan(o, catalog, data) {
   const { action, id } = o;
   const provider = catalog.normalizeProviderId(o.provider);
   if (!Object.prototype.hasOwnProperty.call(catalog.PROVIDERS, provider)) {
     return refused(`unknown provider: ${o.provider} (one of ${Object.keys(catalog.PROVIDERS).join(", ")})`);
   }
+  if (action === "names") return planNames(o, catalog, data, provider);
   if (!DATA_ROW_ID.test(id)) return refused(`malformed model id: ${id} (lowercase letters, digits, . _ - ; up to 64)`);
   const spec = catalog.PROVIDERS[provider];
   const doc = data.doc;
@@ -552,7 +609,7 @@ function edit(o, root) {
   try {
     data = readData(root);
     p = plan({ ...o, root }, loadCatalog(root), data);
-    if (!p.ok) return p;
+    if (!p.ok || p.unchanged) return p;
     if (!isDeepStrictEqual(JSON.parse(p.text), p.expected)) {
       return refused("the patched data file would not read back as intended; nothing written");
     }
@@ -562,14 +619,15 @@ function edit(o, root) {
     return refused(e.message);
   }
   if (!o.apply) {
-    const lines = [`plan: ${p.what}`];
+    const lines = [`plan: ${p.what}`, ...(p.details || [])];
     if (p.note) lines.push(`note: ${p.note}`);
     lines.push(`would patch ${swapLib.CATALOG_ROWS}; nothing written (add --apply)`);
     return { ok: true, dryRun: true, changed: false, lines };
   }
 
   const api = o.backup || require("../dispatch/backup");
-  const taken = swapLib.takeBackup(root, api, [data.file], { summary: `${swapLib.KIND}: catalog ${o.action} ${p.provider}/${o.id}` });
+  const target = o.id === undefined ? p.provider : `${p.provider}/${o.id}`;
+  const taken = swapLib.takeBackup(root, api, [data.file], { summary: `${swapLib.KIND}: catalog ${o.action} ${target}` });
   if (taken.error) return refused(taken.error);
   const entry = taken.entry;
   let current;
@@ -598,7 +656,7 @@ function edit(o, root) {
     const said = whole ? "undone" : back.stopped ? "not undone" : "only partly undone";
     return { ok: false, changed: !whole, undone: whole, backup: entry.id, lines: [`${said}: ${e.message}`, ...notRestored] };
   }
-  const lines = [`done: ${p.what}`];
+  const lines = [`done: ${p.what}`, ...(p.details || [])];
   if (p.note) lines.push(`note: ${p.note}`);
   lines.push(`backup ${entry.id}`, `undo: node scripts/models/models.js undo ${entry.id} --no-regen`);
   return { ok: true, changed: true, backup: entry.id, lines };

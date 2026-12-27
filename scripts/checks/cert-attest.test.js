@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 const assert = require("assert");
+process.env.CLAUDE_PROJECT_DIR = require("path").resolve(__dirname, "..", "..");
 const { evaluateAttestation, providerForModel, probeShape, norm } = require("./cert-attest");
 
 let passed = 0;
@@ -172,6 +173,81 @@ test("filterAgyLogToRunWindow: drops cross-run stale + untimestamped lines, keep
   assert.ok(kept.includes("in-window serve line"), "in-window line kept");
   assert.ok(!kept.includes("STALE"), "1h-stale cross-run line DROPPED (no serve-marker bleed)");
   assert.ok(!kept.includes("continuation"), "untimestamped continuation DROPPED");
+});
+
+const TODAY_ROWS = [
+  { id: "gemini-4-neon-high", displayName: "Gemini Neon (High)" },
+  { id: "gemini-4-neon-low", displayName: "Gemini Neon (Low)" },
+  { id: "gemini-4-carbon-high", displayName: "Gemini Carbon (High)" },
+];
+const OLD_ROWS = [{ id: "gemini-4-neon-high", displayName: "Gemini 4 Neon (High)" }];
+const sentName = (argv) => argv[argv.indexOf("--model") + 1];
+
+test("probeShape with today's list sends the listed name; without rows it sends the catalog name", () => {
+  assert.equal(sentName(probeShape("antigravity", "gemini-4-neon-high", null, TODAY_ROWS).argv), "Gemini Neon (High)");
+  assert.equal(sentName(probeShape("antigravity", "Gemini Neon (High)", null, TODAY_ROWS).argv), "Gemini Neon (High)", "asked by its catalog name");
+  assert.equal(sentName(probeShape("antigravity", "gemini-4-neon-high", null, OLD_ROWS).argv), "Gemini 4 Neon (High)");
+  assert.equal(sentName(probeShape("antigravity", "Gemini Neon (High)", null, OLD_ROWS).argv), "Gemini 4 Neon (High)", "asked by its catalog name");
+  assert.equal(sentName(probeShape("antigravity", "gemini-4-neon-high", null).argv), "Gemini Neon (High)");
+});
+
+function runProbe({ rows, source }) {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const safeSpawn = require("../dispatch/safe-spawn");
+  const { main } = require("./cert-attest");
+  assert.equal(typeof main, "function", "cert-attest exports main");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "cert-attest-test-"));
+  const saved = { spawn: safeSpawn.safeSpawnSync, out: process.stdout.write, env: { ...process.env } };
+  const seen = { spawns: [], listCalls: [], printed: "" };
+  safeSpawn.safeSpawnSync = (toolId, argv) => {
+    seen.spawns.push({ toolId, argv });
+    return { ok: true, exitCode: 0, reaped: false, stdout: "PROBE OK\n", stderr: "" };
+  };
+  process.env.HOME = temp;
+  process.env.USERPROFILE = temp;
+  process.stdout.write = (chunk) => { seen.printed += String(chunk); return true; };
+  try {
+    seen.code = main(["--model", "gemini-4-neon-high", "--provider", "antigravity", "--json"], {
+      artifactDir: temp,
+      servedList: (o) => { seen.listCalls.push(o); return { rows, source, note: "" }; },
+    });
+    const files = fs.readdirSync(temp).filter((f) => f.endsWith(".json"));
+    assert.equal(files.length, 1, "one record is written");
+    seen.record = JSON.parse(fs.readFileSync(path.join(temp, files[0]), "utf8"));
+  } finally {
+    process.stdout.write = saved.out;
+    safeSpawn.safeSpawnSync = saved.spawn;
+    for (const k of Object.keys(process.env)) if (!(k in saved.env)) delete process.env[k];
+    Object.assign(process.env, saved.env);
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+  return seen;
+}
+
+test("the probe, the served-label comparison and the record use one name, with the catalog name and source", () => {
+  for (const [rows, listed] of [[TODAY_ROWS, "Gemini Neon (High)"], [OLD_ROWS, "Gemini 4 Neon (High)"]]) {
+    const s = runProbe({ rows, source: "fetched" });
+    assert.equal(s.listCalls.length, 1, "the list is resolved once");
+    assert.equal(s.listCalls[0].wantId, "gemini-4-neon-high");
+    assert.equal(s.spawns.length, 1);
+    assert.equal(sentName(s.spawns[0].argv), listed);
+    assert.equal(s.code, 1, "agy still never attests from its log");
+    for (const doc of [s.record, JSON.parse(s.printed)]) {
+      assert.equal(doc.attested_model_id, listed);
+      assert.equal(doc.agy_model_name, listed);
+      assert.equal(doc.agy_catalog_name, "Gemini Neon (High)");
+      assert.equal(doc.agy_name_source, "list");
+    }
+  }
+});
+test("the record says when the name came from an old list or from the catalog", () => {
+  assert.equal(runProbe({ rows: TODAY_ROWS, source: "stale" }).record.agy_name_source, "stale-list");
+  const none = runProbe({ rows: [], source: "none" });
+  assert.equal(sentName(none.spawns[0].argv), "Gemini Neon (High)");
+  assert.equal(none.record.attested_model_id, "Gemini Neon (High)");
+  assert.equal(none.record.agy_name_source, "catalog");
 });
 
 if (failures.length) {

@@ -30,13 +30,24 @@ function loadKernel() {
   }
 }
 
-function probeShape(providerId, model, effort) {
+function agyEntry(catalog, model) {
+  const prov = catalog.getProvider("antigravity");
+  return ((prov && prov.models) || []).find((m) => m.id === model || m.agyModelName === model) || null;
+}
+
+function agyPick(model, served) {
+  const catalog = loadCatalog();
+  const entry = agyEntry(catalog, model);
+  return catalog.pickAgyName(entry ? entry.id : model, served);
+}
+
+function probeShape(providerId, model, effort, served) {
   if (providerId === "openai") {
     const reasoning = effort ? ["-c", `model_reasoning_effort=${effort}`] : [];
     return { toolId: "codex", argv: ["exec", "--sandbox", "workspace-write", ...reasoning, "-m", model, "-"], stdin: true };
   }
   if (providerId === "antigravity") {
-    const agyModel = loadCatalog().agyModelName(model);
+    const agyModel = agyPick(model, served).name;
     return { toolId: "agy", argv: ["--model", agyModel, "--print-timeout", "90s", "-p", PROBE_PROMPT], stdin: false };
   }
   if (providerId === "claude") {
@@ -441,7 +452,7 @@ function mainPanel(argv) {
   return out.ok ? 0 : 1;
 }
 
-function main(argv) {
+function main(argv, deps = {}) {
   if (argv[0] === "panel") return mainPanel(argv.slice(1));
   const get = (flag) => { const i = argv.indexOf(flag); return i !== -1 ? argv[i + 1] : null; };
   const json = argv.includes("--json");
@@ -457,16 +468,27 @@ function main(argv) {
     process.stderr.write(`${NAME}: cannot resolve a provider for model "${model}" (pass --provider) — is it in the catalog?\n`);
     return 2;
   }
-  const attestModel = providerId === "antigravity" ? catalog.agyModelName(model) : model;
+  const entry = providerId === "antigravity" ? agyEntry(catalog, model) : null;
   if (providerId === "antigravity") {
-    const prov = catalog.getProvider("antigravity");
-    const contracted = ((prov && prov.models) || []).some((m) => m.id === model || m.agyModelName === model);
-    if (!contracted) {
+    if (!entry) {
       process.stderr.write(`${NAME}: "${model}" is not a contracted antigravity model (catalog entry required by id or agyModelName) — refusing to spawn a non-contracted model.\n`);
       return 2;
     }
   }
-  const shape = probeShape(providerId, model, providerId === "openai" ? effort : null);
+  let served;
+  let agyNames = null;
+  if (providerId === "antigravity") {
+    const listed = (deps.servedList || require("../dispatch/agy-names").servedList)({ wantId: entry.id });
+    served = listed.rows;
+    const pick = agyPick(model, served);
+    agyNames = {
+      agy_model_name: pick.name,
+      agy_catalog_name: agyPick(model).name,
+      agy_name_source: pick.source === "catalog" ? "catalog" : listed.source === "stale" ? "stale-list" : "list",
+    };
+  }
+  const attestModel = agyNames ? agyNames.agy_model_name : model;
+  const shape = probeShape(providerId, model, providerId === "openai" ? effort : null, served);
   if (!shape) {
     process.stderr.write(`${NAME}: no probe shape for provider "${providerId}"\n`);
     return 2;
@@ -478,7 +500,8 @@ function main(argv) {
   }
 
   mcEnv.setEnv("PROVIDER_PROBE", "1");
-  fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
+  const artifactDir = deps.artifactDir || ARTIFACT_DIR;
+  fs.mkdirSync(artifactDir, { recursive: true });
   let agyDefaultLog = null;
   let agyLogPreSize = 0;
   let agyLogPrePrefix = null;
@@ -532,12 +555,13 @@ function main(argv) {
 
   const verdict = evaluateAttestation({ requestedModel: attestModel, providerId, output: combined, exitOk, catalog });
 
-  fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
+  fs.mkdirSync(artifactDir, { recursive: true });
   const ts = new Date().toISOString();
   const artifact = {
     check: NAME,
     requested_model: model,
     attested_model_id: attestModel,
+    ...(agyNames || {}),
     provider: providerId,
     effort: providerId === "openai" ? effort : null,
     attested: verdict.attested,
@@ -554,15 +578,18 @@ function main(argv) {
     cli_output_sha256: crypto.createHash("sha256").update(combined).digest("hex"),
     cli_output_head: combined.slice(0, 2000),
   };
-  const file = path.join(ARTIFACT_DIR, `${norm(model)}-${ts.replace(/[:.]/g, "-")}.json`);
+  const file = path.join(artifactDir, `${norm(model)}-${ts.replace(/[:.]/g, "-")}.json`);
   fs.writeFileSync(file, JSON.stringify(artifact, null, 2) + "\n");
 
+  const named = agyNames
+    ? ` Name sent: "${agyNames.agy_model_name}" (source ${agyNames.agy_name_source}; catalog name "${agyNames.agy_catalog_name}").`
+    : "";
   if (json) {
     process.stdout.write(JSON.stringify({ ...artifact, artifact_path: path.relative(ROOT, file) }, null, 2) + "\n");
   } else if (verdict.attested) {
-    process.stdout.write(`ATTESTED [${NAME}] ${model} (${providerId}) — CLI self-identified the requested model. artifact: ${path.relative(ROOT, file)}\n`);
+    process.stdout.write(`ATTESTED [${NAME}] ${model} (${providerId}) — CLI self-identified the requested model.${named} artifact: ${path.relative(ROOT, file)}\n`);
   } else {
-    process.stderr.write(`FAIL [${NAME}] ${model} (${providerId}) — ${verdict.reason}. artifact: ${path.relative(ROOT, file)}\n`);
+    process.stderr.write(`FAIL [${NAME}] ${model} (${providerId}) — ${verdict.reason}.${named} artifact: ${path.relative(ROOT, file)}\n`);
   }
   return verdict.attested ? 0 : 1;
 }
@@ -572,6 +599,7 @@ module.exports = {
   evaluateAttestation,
   providerForModel,
   probeShape,
+  main,
   norm,
   filterAgyLogToRunWindow,
   NAME,

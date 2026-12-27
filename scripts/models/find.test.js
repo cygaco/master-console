@@ -321,6 +321,173 @@ t("human output: gone line states why it was not checked", () => {
   assert.match(out, /gone: not checked \(partial listing\)/);
 });
 
+const listing = (rows) => rows.map(([id, name]) => `${id}\t${name}\n`).join("");
+const OLD_ROWS = [
+  ["gemini-4-neon-high", "Gemini 4 Neon (High)"],
+  ["gemini-4-carbon-high", "Gemini 4 Carbon (High)"],
+  ["gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)"],
+];
+const TODAY_ROWS = [
+  ["gemini-4-neon-high", "Gemini Neon (High)"],
+  ["gemini-4-neon-xhigh", "Gemini Neon (XHigh)"],
+  ["gemini-4-neon-medium", "Gemini Neon (Medium)"],
+  ["gemini-4-neon-low", "Gemini Neon (Low)"],
+  ["gemini-4-carbon-medium", "Gemini Carbon (Medium)"],
+  ["gemini-4-carbon-high", "Gemini Carbon (High)"],
+  ["gemini-4-carbon-low", "Gemini Carbon (Low)"],
+  ["gemini-helium-high", "Gemini Helium (High)"],
+  ["gemini-helium-xhigh", "Gemini Helium (XHigh)"],
+  ["gemini-helium-medium", "Gemini Helium (Medium)"],
+  ["gemini-helium-low", "Gemini Helium (Low)"],
+  ["gemini-4-hydrogen-high", "Gemini Hydrogen (High)"],
+  ["gemini-4-hydrogen-xhigh", "Gemini Hydrogen (XHigh)"],
+  ["gemini-4-hydrogen-medium", "Gemini Hydrogen (Medium)"],
+  ["gemini-4-hydrogen-low", "Gemini Hydrogen (Low)"],
+  ["gemini-pro-orchestrator-neon", "Orchestrator (Neon)"],
+  ["gemini-pro-orchestrator", "Orchestrator (Carbon)"],
+  ["claude-opus-5-5-high", "Claude Opus 5.5 (High)"],
+];
+const RENAMED_IDS = TODAY_ROWS.map(([id]) => id).filter((id) => /-(neon|carbon|hydrogen)-(low|medium|high|xhigh)$/.test(id));
+const versionedName = (name) => name.replace(/^Gemini /, "Gemini 4 ");
+const oldCatalog = {
+  PROVIDERS: {
+    ...fakeCatalog.PROVIDERS,
+    antigravity: {
+      id: "antigravity",
+      models: TODAY_ROWS.filter(([id]) => RENAMED_IDS.includes(id)).map(([id, name]) => ({ id, agyModelName: versionedName(name) })),
+    },
+  },
+};
+const agyLab = (rows, extra) =>
+  runFind({ root, exec: mkExec({ "agy models": ok(listing(rows)) }, []), catalog: oldCatalog, provider: "antigravity", ...extra }).labs[0];
+const human = (opts) => {
+  let out = "";
+  const realOut = process.stdout.write;
+  process.stdout.write = (s) => { out += s; return true; };
+  try {
+    find.main(["--provider", "antigravity"], { root, catalog: oldCatalog, ...NOCACHE, ...opts });
+  } finally {
+    process.stdout.write = realOut;
+  }
+  return out;
+};
+
+t("renamed lists each served model whose display name moved, with both names", () => {
+  const lab = agyLab(TODAY_ROWS);
+  assert.strictEqual(RENAMED_IDS.length, 11);
+  assert.deepStrictEqual(
+    lab.renamed,
+    TODAY_ROWS.filter(([id]) => RENAMED_IDS.includes(id)).map(([id, name]) => ({ id, catalogName: versionedName(name), servedName: name, versionOnly: true })),
+  );
+  assert.deepStrictEqual(
+    lab.new.map((m) => m.id),
+    TODAY_ROWS.map(([id]) => id).filter((id) => !RENAMED_IDS.includes(id)),
+    "helium and the orchestrators are new, renamed rows are not",
+  );
+});
+
+t("renamed compares agyModelName first, else displayName", () => {
+  const catalog = { PROVIDERS: { antigravity: { id: "antigravity", models: [{ id: "a", displayName: "Old A" }, { id: "b", displayName: "Shown B", agyModelName: "Sent B" }] } } };
+  const exec = mkExec({ "agy models": ok(listing([["a", "New A"], ["b", "Sent B"]])) }, []);
+  const lab = runFind({ root, exec, catalog, provider: "antigravity" }).labs[0];
+  assert.deepStrictEqual(lab.renamed, [{ id: "a", catalogName: "Old A", servedName: "New A", versionOnly: false }]);
+});
+
+const shipped = (rows) => ({ exec: mkExec({ "agy models": ok(listing(rows)) }, []), catalog: undefined });
+
+t("renamed entries say whether only version numbers moved; the others need a judgment", () => {
+  const rows = [
+    ["gemini-4-neon-high", "Gemini 4 Neon (High)"],
+    ["gemini-4-carbon-high", "Claude Opus 5.5 (High)"],
+    ["gemini-4-neon-low", "Gemini Neon (High)"],
+  ];
+  const lab = runFind({ root, provider: "antigravity", ...shipped(rows) }).labs[0];
+  assert.deepStrictEqual(lab.renamed.map((m) => [m.id, m.versionOnly]), [
+    ["gemini-4-neon-high", true],
+    ["gemini-4-carbon-high", false],
+    ["gemini-4-neon-low", false],
+  ]);
+  const lines = human(shipped(rows)).split("\n");
+  const renamed = lines.find((l) => l.startsWith("  renamed:"));
+  assert.ok(renamed.includes('gemini-4-neon-high ("Gemini Neon (High)" -> "Gemini 4 Neon (High)"), '), renamed);
+  assert.ok(renamed.includes('gemini-4-carbon-high ("Gemini Carbon (High)" -> "Claude Opus 5.5 (High)") (needs a judgment)'), renamed);
+  assert.strictEqual(renamed.split("(needs a judgment)").length, 3, renamed);
+  assert.ok(lines.includes("  fix: node scripts/models/models.js catalog names antigravity --apply"), lines.join("\n"));
+});
+
+t("a version number the id does not hold needs a judgment", () => {
+  for (const name of ["Gemini 5 Neon (High)", "Gemini 4.1 Neon (High)"]) {
+    const rows = [["gemini-4-neon-high", name]];
+    const lab = runFind({ root, provider: "antigravity", ...shipped(rows) }).labs[0];
+    assert.deepStrictEqual(lab.renamed, [{ id: "gemini-4-neon-high", catalogName: "Gemini Neon (High)", servedName: name, versionOnly: false }]);
+    assert.ok(!/fix:/.test(human(shipped(rows))), name);
+  }
+});
+
+t("conflicting rows for one id are one entry that needs a judgment and shows both names", () => {
+  const A = "Gemini Neon (High)";
+  const B = "Gemini 4 Neon (High)";
+  for (const [first, second] of [[A, B], [B, A]]) {
+    const rows = [["gemini-4-neon-high", first], ["gemini-4-neon-high", second]];
+    const lab = runFind({ root, provider: "antigravity", ...shipped(rows) }).labs[0];
+    assert.deepStrictEqual(lab.renamed, [
+      { id: "gemini-4-neon-high", catalogName: A, servedName: B, servedNames: [first, second], versionOnly: false },
+    ]);
+    const out = human(shipped(rows));
+    const line = out.split("\n").find((l) => l.startsWith("  renamed:"));
+    assert.ok(line.includes(`"${first}" and "${second}"`) && line.includes("(needs a judgment)"), line);
+    assert.ok(!/fix:/.test(out), out);
+  }
+});
+
+t("no fix line when no rename is version-only", () => {
+  const out = human(shipped([["gemini-4-neon-high", "Gemini Neon (Low)"]]));
+  assert.match(out, /renamed: 1 — .* \(needs a judgment\)/);
+  assert.ok(!/fix:/.test(out), out);
+});
+
+t("unchanged names are not renamed, and other labs hold an empty list", () => {
+  assert.deepStrictEqual(agyLab(OLD_ROWS).renamed, []);
+  const exec = mkExec({ "codex --help": ok(""), "claude --help": ok("") }, []);
+  for (const provider of ["claude", "openai"]) {
+    assert.deepStrictEqual(runFind({ root, exec, catalog: oldCatalog, provider }).labs[0].renamed, [], provider);
+  }
+});
+
+t("the fail-fast listing and a snapshot never report renamed", () => {
+  const failFast = `Available models:\n${TODAY_ROWS.map(([, name]) => `  ${name}\n`).join("")}`;
+  const ff = mkExec({ "agy models": timeout, "agy --model": () => ({ code: 1, stdout: "", stderr: failFast }) }, []);
+  const derived = { PROVIDERS: { antigravity: { id: "antigravity", models: [{ id: "gemini-neon-high", agyModelName: "Gemini 4 Neon (High)" }] } } };
+  const lab = runFind({ root, exec: ff, catalog: derived, provider: "antigravity" }).labs[0];
+  assert.strictEqual(lab.source, "cli:agy --model <invalid>");
+  assert.deepStrictEqual(lab.renamed, []);
+  const snapRoot = fs.mkdtempSync(path.join(os.tmpdir(), "find-snap-"));
+  try {
+    fs.mkdirSync(path.join(snapRoot, "runtime", "models-research"), { recursive: true });
+    fs.writeFileSync(
+      path.join(snapRoot, "runtime", "models-research", "gemini.json"),
+      JSON.stringify({ models: [{ id: "gemini-4-neon-high", display_name: "Gemini Neon (High)" }] }),
+    );
+    const down = mkExec({ "agy models": timeout, "agy --model": timeout }, []);
+    const snap = runFind({ root: snapRoot, exec: down, catalog: oldCatalog, provider: "antigravity" }).labs[0];
+    assert.strictEqual(snap.source, "snapshot:gemini.json");
+    assert.deepStrictEqual(snap.renamed, []);
+  } finally {
+    fs.rmSync(snapRoot, { recursive: true, force: true });
+  }
+});
+
+t("human output: the renamed line and its fix follow the new line", () => {
+  const out = human({ exec: mkExec({ "agy models": ok(listing(TODAY_ROWS)) }, []) });
+  const lines = out.split("\n");
+  const at = lines.findIndex((l) => l.startsWith("  new:"));
+  assert.ok(lines[at + 1].startsWith('  renamed: 11 — gemini-4-neon-high ("Gemini 4 Neon (High)" -> "Gemini Neon (High)"), '), out);
+  assert.strictEqual(lines[at + 2], "  fix: node scripts/models/models.js catalog names antigravity --apply");
+  const none = human({ exec: mkExec({ "agy models": ok(listing(OLD_ROWS)) }, []) });
+  assert.match(none, /\n {2}new: .*\n {2}renamed: none\n {2}gone: /);
+  assert.ok(!/fix:/.test(none), none);
+});
+
 fs.rmSync(EMPTY, { recursive: true, force: true });
 fs.rmSync(root, { recursive: true, force: true });
 console.log(`${n} passed`);

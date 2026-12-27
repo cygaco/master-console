@@ -208,7 +208,7 @@ agree — keep them in sync.
 | copy-lead | openai | gpt-6.3-astra xhigh, then gpt-6.2-sol — direct-response copy |
 | conversion-lead | openai | gpt-6.3-astra xhigh, then gpt-6.2-sol — conversion copy + landing page |
 | marketing-lead | openai | gpt-6.3-astra high, then gpt-6.2-sol — paid media / campaigns / EQ scoring |
-| research-lead | antigravity | gemini-4-neon-high (agy "Gemini 4 Neon (High)"), then gemini-4-carbon-high in the role's model list — audience research, thinking-on |
+| research-lead | antigravity | gemini-4-neon-high (agy "Gemini Neon (High)"), then gemini-4-carbon-high in the role's model list — audience research, thinking-on |
 | frontend-reviewer | claude | claude-opus-5-6 high — code-quality review of the Claude FE builder (see CROSS-PROVIDER FALLBACK note below) |
 | backend-reviewer | claude | claude-opus-5-6 high — code-quality review of the Claude BE builder (see CROSS-PROVIDER FALLBACK note below) |
 | qa-reviewer | claude | claude-opus-5-6 xhigh — traceability + integrity + functional (see CROSS-PROVIDER FALLBACK note below) |

@@ -4,6 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { parseList: parseAgyRows } = require("../dispatch/agy-names");
 
 const DEFAULT_ROOT = path.resolve(__dirname, "..", "..");
 const PROVIDER_IDS = ["claude", "openai", "antigravity"];
@@ -43,20 +44,6 @@ function slugOf(display) {
     .replace(/[()]/g, "")
     .replace(/[^a-z0-9.]+/g, "-")
     .replace(/^-+|-+$/g, "");
-}
-
-function parseAgyRows(stdout) {
-  const rows = [];
-  let dropped = 0;
-  for (const line of String(stdout || "").split(/\r?\n/)) {
-    const parts = line.split("\t");
-    if (parts.length < 2) continue;
-    const id = parts[0].trim();
-    const displayName = parts.slice(1).join("\t").trim();
-    if (/^[a-z0-9][a-z0-9._-]*$/.test(id) && displayName) rows.push({ id, displayName });
-    else dropped++;
-  }
-  return { rows, dropped };
 }
 
 function parseAgyModels(stdout) {
@@ -355,6 +342,30 @@ function knownNames(providerSpec) {
   return { ids, names };
 }
 
+const AGY_LISTING_SOURCE = "cli:agy models";
+
+function renamedModels(served, spec, catalog) {
+  if (!served || served.source !== AGY_LISTING_SOURCE) return [];
+  const { pickAgyName } = catalog && catalog.pickAgyName ? catalog : require("../dispatch/catalog");
+  const listed = new Map();
+  for (const row of served.models) {
+    if (!listed.has(row.id)) listed.set(row.id, new Set());
+    listed.get(row.id).add(row.displayName);
+  }
+  const out = [];
+  for (const [id, distinct] of listed) {
+    const entry = ((spec && spec.models) || []).find((m) => m.id === id);
+    const catalogName = entry && (entry.agyModelName || entry.displayName);
+    const names = [...distinct];
+    const moved = catalogName && names.find((n) => n !== catalogName);
+    if (!moved) continue;
+    const change = { id, catalogName, servedName: moved, versionOnly: pickAgyName(id, served.models).source === "list" };
+    if (names.length > 1) Object.assign(change, { servedNames: names, versionOnly: false });
+    out.push(change);
+  }
+  return out;
+}
+
 function runFind(opts) {
   const o = opts || {};
   const root = o.root || DEFAULT_ROOT;
@@ -409,7 +420,8 @@ function runFind(opts) {
         : /^cli-cache:/.test(served.source)
           ? served.note || "cache is not recent enough"
           : "source is not a live listing";
-    labs.push({ provider, source: served.source, note: served.note, new: fresh, gone, goneChecked, goneNote });
+    const renamed = provider === "antigravity" ? renamedModels(served, spec, catalog) : [];
+    labs.push({ provider, source: served.source, note: served.note, new: fresh, renamed, gone, goneChecked, goneNote });
   }
   return { labs };
 }
@@ -419,6 +431,14 @@ function formatHuman(result) {
   for (const lab of result.labs) {
     lines.push(`${lab.provider} — source: ${lab.source}${lab.note ? ` (${lab.note})` : ""}`);
     lines.push(`  new:  ${lab.new.length ? `${lab.new.length} — ${lab.new.map((m) => m.id).join(", ")}` : "none"}`);
+    if (lab.provider === "antigravity") {
+      const moved = lab.renamed.map((m) => {
+        const to = (m.servedNames || [m.servedName]).map((n) => JSON.stringify(n)).join(" and ");
+        return `${m.id} (${JSON.stringify(m.catalogName)} -> ${to})${m.versionOnly ? "" : " (needs a judgment)"}`;
+      });
+      lines.push(`  renamed: ${moved.length ? `${moved.length} — ${moved.join(", ")}` : "none"}`);
+      if (lab.renamed.some((m) => m.versionOnly)) lines.push("  fix: node scripts/models/models.js catalog names antigravity --apply");
+    }
     if (lab.goneChecked) {
       const g = lab.gone.map((x) => {
         const more = x.where.length > 2 ? "; ..." : "";
@@ -459,4 +479,4 @@ function main(argv, deps) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { listServed, runFind, main, parseAgyModels, parseAgyRows, parseFailFast, parseFailFastRows, configuredChoices, slugOf };
+module.exports = { listServed, renamedModels, runFind, main,parseAgyModels, parseAgyRows, parseFailFast, parseFailFastRows, configuredChoices, slugOf };

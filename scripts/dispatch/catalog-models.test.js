@@ -53,7 +53,7 @@ t("validateTuple accepts a data row", () => {
 });
 
 t("agyModelName returns the display name for a data row", () => {
-  assert.strictEqual(catalog.agyModelName("gemini-4-neon-high"), "Gemini 4 Neon (High)");
+  assert.strictEqual(catalog.agyModelName("gemini-4-neon-high"), "Gemini Neon (High)");
 });
 
 t("hand-written entry wins on collision", () => {

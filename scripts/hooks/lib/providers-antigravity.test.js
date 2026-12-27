@@ -171,10 +171,52 @@ test("catalog.agyModelName: slug→display for antigravity, UNCHANGED otherwise"
   assert.ok(m, "antigravity model entry present");
   assert.equal(m.agyModelName, "Gemini 3.1 Pro (High)", "agyModelName field present + exact display name");
   assert.equal(catalog.agyModelName("gemini-3.1-pro-high"), "Gemini 3.1 Pro (High)");
-  assert.equal(catalog.agyModelName("gemini-4-neon-high"), "Gemini 4 Neon (High)", "the live default resolves to its display name");
+  assert.equal(catalog.agyModelName("gemini-4-neon-high"), "Gemini Neon (High)", "the live default resolves to its display name");
   assert.equal(catalog.agyModelName("gpt-5.6-sol"), "gpt-5.6-sol", "non-antigravity id unchanged (zero blast radius)");
   assert.equal(catalog.agyModelName("some-unmapped-id"), "some-unmapped-id", "unmapped id unchanged");
 });
+
+{
+  const rows = (pairs) => pairs.map(([id, displayName]) => ({ id, displayName }));
+  const OLD_ROWS = rows([
+    ["gemini-4-neon-high", "Gemini 4 Neon (High)"],
+    ["gemini-4-carbon-high", "Gemini 4 Carbon (High)"],
+  ]);
+  const TODAY_ROWS = rows([
+    ["gemini-4-neon-high", "Gemini Neon (High)"],
+    ["gemini-4-neon-xhigh", "Gemini Neon (XHigh)"],
+    ["gemini-4-neon-medium", "Gemini Neon (Medium)"],
+    ["gemini-4-neon-low", "Gemini Neon (Low)"],
+    ["gemini-4-carbon-medium", "Gemini Carbon (Medium)"],
+    ["gemini-4-carbon-high", "Gemini Carbon (High)"],
+    ["gemini-4-carbon-low", "Gemini Carbon (Low)"],
+    ["gemini-helium-high", "Gemini Helium (High)"],
+    ["gemini-4-hydrogen-high", "Gemini Hydrogen (High)"],
+    ["gemini-pro-orchestrator", "Orchestrator (Carbon)"],
+    ["claude-opus-5-5-high", "Claude Opus 5.5 (High)"],
+  ]);
+  const fakeAgy = (served) => (argv) => {
+    const name = argv[argv.indexOf("--model") + 1];
+    if (served.some((r) => r.displayName === name)) return { ok: true };
+    return { ok: false, stderr: `invalid model selection (--model "${name}"): model ${name} is not recognized` };
+  };
+  const send = (served) => buildProviderArgv("antigravity", "gemini-4-neon-high", [], { prompt: "p", agyServed: served });
+
+  test("today's list: --model carries a name today's agy accepts", () => {
+    const built = send(TODAY_ROWS);
+    const answer = fakeAgy(TODAY_ROWS)(built.argv);
+    assert.ok(answer.ok, answer.stderr);
+    assert.equal(built.argv[built.argv.indexOf("--model") + 1], "Gemini Neon (High)");
+    assert.ok(assertArgs("agy", built.argv).ok);
+  });
+  test("the old list: --model keeps the old name, and the old agy accepts it", () => {
+    assert.ok(!fakeAgy(OLD_ROWS)(send([]).argv).ok, "the old agy refuses the catalog name");
+    const built = send(OLD_ROWS);
+    const answer = fakeAgy(OLD_ROWS)(built.argv);
+    assert.ok(answer.ok, answer.stderr);
+    assert.equal(built.argv[built.argv.indexOf("--model") + 1], "Gemini 4 Neon (High)");
+  });
+}
 
 test("buildProviderArgv(openai) unchanged — codex stdin", () => {
   const b = buildProviderArgv("openai", "gpt-5.6-sol", ["-c", "model_reasoning_effort=high"]);
@@ -400,6 +442,128 @@ try {
     assert.ok(dispatchAgentSrc.includes("...failureRecordFields(result),"), "the completion record must spread failureRecordFields(result)");
     assert.ok(!/exit_code:\s*result\.ok\s*\?\s*0\s*:\s*1/.test(dispatchAgentSrc), "the flat `exit_code: result.ok ? 0 : 1` must not come back");
   });
+
+  {
+    const safeSpawn = require("../../dispatch/safe-spawn");
+    const startSlot = require("../../dispatch/agy-start-slot");
+    const { PATHS } = require("./paths");
+    const ID = "gemini-4-neon-high";
+    const TODAY = [
+      { id: "gemini-4-neon-high", displayName: "Gemini Neon (High)" },
+      { id: "gemini-4-neon-low", displayName: "Gemini Neon (Low)" },
+      { id: "gemini-4-carbon-high", displayName: "Gemini Carbon (High)" },
+    ];
+    const UNKNOWN_MODEL =
+      'invalid model selection (--model "Gemini 4 Neon (High)" ...): model Gemini 4 Neon (High) is not recognized';
+    const failed = (stderr) => ({ ok: false, reaped: true, reason: "nonzero_exit", exitCode: 1, stdout: "", stderr });
+
+    function runAgy({ rows = TODAY, source = "fetched", spawned, markStale } = {}) {
+      const seen = { spawns: [], listCalls: [], staleCalls: 0 };
+      const temp = fs.mkdtempSync(path.join(breakerDir, "run-"));
+      const saved = { spawn: safeSpawn.safeSpawnSync, slot: startSlot.takeAgyStartSlot, runtime: PATHS.runtime, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+      safeSpawn.safeSpawnSync = (toolId, argv) => {
+        seen.spawns.push({ toolId, argv });
+        return spawned || { ok: true, reaped: false, exitCode: 0, stdout: "PROBE OK\n", stderr: "" };
+      };
+      startSlot.takeAgyStartSlot = () => ({});
+      PATHS.runtime = temp;
+      process.env.HOME = temp;
+      process.env.USERPROFILE = temp;
+      const realWrite = process.stderr.write;
+      process.stderr.write = () => true;
+      try {
+        seen.result = runProvider("security-reviewer", "probe", {
+          provider: "antigravity", model: ID, strict: false, timeoutMs: 5000, cliAvailable: () => true,
+          agyServedList: (o) => { seen.listCalls.push(o); return { rows, source, note: "" }; },
+          agyMarkStale: () => { seen.staleCalls++; if (markStale) markStale(); },
+        });
+      } finally {
+        process.stderr.write = realWrite;
+        safeSpawn.safeSpawnSync = saved.spawn;
+        startSlot.takeAgyStartSlot = saved.slot;
+        PATHS.runtime = saved.runtime;
+        for (const k of ["HOME", "USERPROFILE"]) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+      }
+      return seen;
+    }
+    const sent = (seen) => seen.spawns[0].argv[seen.spawns[0].argv.indexOf("--model") + 1];
+
+    test("runProvider sends the listed name and reports it with its source", () => {
+      const OLD = [{ id: ID, displayName: "Gemini 4 Neon (High)" }];
+      for (const [rows, listed] of [[TODAY, "Gemini Neon (High)"], [OLD, "Gemini 4 Neon (High)"]]) {
+        for (const [source, expected] of [["fetched", "list"], ["fresh", "list"], ["stale", "stale-list"]]) {
+          const s = runAgy({ rows, source });
+          assert.equal(s.spawns.length, 1);
+          assert.equal(sent(s), listed, source);
+          assert.equal(s.result.ok, true, s.result.error);
+          assert.equal(s.result.model, ID, "the result's model stays the catalog id");
+          assert.equal(s.result.agy_model_name, listed);
+          assert.equal(s.result.agy_name_source, expected, source);
+          assert.equal(s.listCalls.length, 1);
+          assert.equal(s.listCalls[0].wantId, ID);
+          assert.equal(s.staleCalls, 0);
+        }
+      }
+    });
+    test("runProvider with no list, or a list without the id, sends the catalog name and says so", () => {
+      for (const [rows, source] of [[[], "none"], [TODAY.slice(1), "fetched"], [TODAY.slice(1), "stale"]]) {
+        const s = runAgy({ rows, source });
+        assert.equal(sent(s), "Gemini Neon (High)", source);
+        assert.equal(s.result.agy_model_name, "Gemini Neon (High)");
+        assert.equal(s.result.agy_name_source, "catalog", source);
+      }
+    });
+    test("runProvider with conflicting rows for the id sends the catalog name and says so", () => {
+      const rows = [{ id: ID, displayName: "Gemini 4 Neon (High)" }, { id: ID, displayName: "Gemini Neon (High)" }];
+      for (const source of ["fetched", "stale"]) {
+        const s = runAgy({ rows, source });
+        assert.equal(sent(s), "Gemini Neon (High)", source);
+        assert.equal(s.result.agy_model_name, "Gemini Neon (High)");
+        assert.equal(s.result.agy_name_source, "catalog", source);
+      }
+    });
+    test("a rejected model name marks the list stale once, with no retry and the same fallback", () => {
+      assert.ok(seamLive, SEAM_MSG);
+      for (const stderr of [UNKNOWN_MODEL, "Error: Invalid Model Selection", "model X is not recognized"]) {
+        resetBreaker();
+        const s = runAgy({ spawned: failed(stderr) });
+        assert.equal(s.staleCalls, 1, stderr);
+        assert.equal(s.spawns.length, 1, "no retry inside the call");
+        assert.equal(s.result.ok, false);
+        assert.equal(s.result.fallback, true);
+        assert.deepEqual(s.result.failure, { kind: "unknown", exit_code: 1 });
+        assert.equal(s.result.quota, undefined);
+        assert.equal(s.result.agy_model_name, "Gemini Neon (High)");
+        assert.equal(s.result.agy_name_source, "list");
+        assert.deepEqual(readBreaker(), {});
+      }
+    });
+    test("another failure does not mark the list; a mark that throws changes nothing", () => {
+      assert.ok(seamLive, SEAM_MSG);
+      resetBreaker();
+      assert.equal(runAgy({ spawned: failed("error: something else") }).staleCalls, 0);
+      const s = runAgy({ spawned: failed(UNKNOWN_MODEL), markStale: () => { throw new Error("disk full"); } });
+      assert.equal(s.result.ok, false);
+      assert.equal(s.result.fallback, true);
+      assert.ok(/not recognized/.test(s.result.error), s.result.error);
+      assert.deepEqual(readBreaker(), {});
+    });
+    test("the listing call gets the plain environment (it runs no git)", () => {
+      const names = require("../../dispatch/agy-names");
+      const saved = { spawn: safeSpawn.safeSpawnSync, slot: startSlot.takeAgyStartSlot };
+      let env = null;
+      safeSpawn.safeSpawnSync = (toolId, argv, opts) => { env = opts.env; return { ok: true, stdout: `${ID}\tGemini Neon (High)\n` }; };
+      startSlot.takeAgyStartSlot = () => ({});
+      try {
+        names.servedList({ cacheFile: path.join(breakerDir, "agy-models.json"), toolStat: () => null });
+      } finally {
+        safeSpawn.safeSpawnSync = saved.spawn;
+        startSlot.takeAgyStartSlot = saved.slot;
+      }
+      const changed = Object.keys({ ...env, ...process.env }).filter((k) => env[k] !== process.env[k]);
+      assert.deepEqual(changed, []);
+    });
+  }
 } finally {
   mcEnv.restoreEnv(breakerEnvSnapshot);
   try { fs.rmSync(breakerDir, { recursive: true, force: true }); } catch { }

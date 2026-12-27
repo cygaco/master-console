@@ -523,9 +523,30 @@ function resolveModelAlias(modelOrAlias) {
   return modelOrAlias;
 }
 
-function agyModelName(canonicalId) {
+const VERSION_TOKEN = /^[0-9.]+$/;
+const withoutVersions = (name) =>
+  String(name)
+    .split(/\s+/)
+    .filter((t) => t && !VERSION_TOKEN.test(t))
+    .join(" ");
+
+function pickAgyName(canonicalId, served) {
   const m = getModel("antigravity", canonicalId);
-  return (m && m.agyModelName) || canonicalId;
+  if (!m || !m.agyModelName) return { name: canonicalId, source: "catalog" };
+  const listed = new Set((Array.isArray(served) ? served : []).filter((r) => r && r.id === m.id).map((r) => r.displayName));
+  const [name] = listed;
+  const idTokens = m.id.split("-");
+  const taken =
+    listed.size === 1 &&
+    typeof name === "string" &&
+    DATA_ROW_DISPLAY.test(name) &&
+    withoutVersions(name) === withoutVersions(m.agyModelName) &&
+    name.split(/\s+/).every((t) => !VERSION_TOKEN.test(t) || idTokens.includes(t));
+  return taken ? { name, source: "list" } : { name: m.agyModelName, source: "catalog" };
+}
+
+function agyModelName(canonicalId, opts) {
+  return pickAgyName(canonicalId, opts && opts.served).name;
 }
 
 function validateTuple(provider, model, effort) {
@@ -558,6 +579,8 @@ module.exports = {
   getModel,
   resolveModelAlias,
   agyModelName,
+  pickAgyName,
+  AGY_DISPLAY_SHAPE: DATA_ROW_DISPLAY,
   normalizeProviderId,
   validateTuple,
   mergeDataRows,

@@ -11,10 +11,13 @@ const HELP = [
   "             --input-price <usd/Mtok>  --output-price <usd/Mtok>  --effort <a,b,c>",
   "models catalog retire <provider> <model-id>   drop a model nothing names any more",
   "models catalog default <provider> <model-id>  move a lab's default to a catalog model",
+  "models catalog names <provider>            take the display names the lab's tool serves now",
   "     catalog edits only show the plan; add --apply to write",
 ];
 
-const CATALOG_USAGE = "usage: models catalog add|retire|default <provider> <model-id> [fields] [--apply]";
+const CATALOG_USAGE =
+  "usage: models catalog add|retire|default <provider> <model-id> [fields] [--apply]\n" +
+  "       models catalog names <provider> [--apply]";
 const CATALOG_FIELDS = {
   "--display": "display",
   "--api-id": "apiId",
@@ -42,7 +45,8 @@ function parseCatalog(argv) {
     else pos.push(a);
   }
   const [action, provider, id] = pos;
-  if (pos.length !== 3 || !["add", "retire", "default"].includes(action)) return { error: CATALOG_USAGE };
+  const wanted = action === "names" ? 2 : 3;
+  if (pos.length !== wanted || !["add", "retire", "default", "names"].includes(action)) return { error: CATALOG_USAGE };
   if (apply && dry) return { error: "use --apply or --dry-run, not both" };
   if (action !== "add" && Object.keys(fields).length) return { error: `catalog ${action} takes no model fields` };
   return { action, provider, id, fields, apply };

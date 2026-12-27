@@ -236,6 +236,7 @@ const ARG_POLICY = {
   },
   agy: {
     subcommands: new Set([]),
+    soleArgs: new Set(["models"]),
     boolFlags: new Set(["--sandbox", "--disable-slash-commands"]),
     fixedValueFlags: { "--settings": AGY_NO_TOOLS_SETTINGS },
     valueFlags: {
@@ -301,6 +302,7 @@ function assertArgs(toolId, args) {
   const policy = ARG_POLICY[toolId];
   if (!policy) return { ok: false, violations: [`no arg-policy for tool '${toolId}'`] };
   if (!Array.isArray(args)) return { ok: false, violations: ["args must be an array"] };
+  if (policy.soleArgs && args.length === 1 && policy.soleArgs.has(args[0])) return { ok: true, violations };
 
   let i = 0;
   let sawSubcommand = false;

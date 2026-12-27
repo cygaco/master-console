@@ -35,7 +35,7 @@ node scripts/models/models.js find
 ```
 
 Lists, per lab, the models its tool serves that the catalog lacks, and the configured models it no
-longer serves.
+longer serves. For antigravity it also lists the models served under a new display name.
 
 ## swap — replace one model with another
 
@@ -63,7 +63,13 @@ node scripts/models/models.js catalog add <provider> <model-id> [--display <name
      [--output-price <usd/Mtok>] [--effort <a,b,c>] [--apply]
 node scripts/models/models.js catalog retire <provider> <model-id> [--apply]
 node scripts/models/models.js catalog default <provider> <model-id> [--apply]
+node scripts/models/models.js catalog names <provider> [--apply]
 ```
+
+When `find` reports renamed models, `catalog names <provider>` shows the plan and `--apply` moves the
+catalog's display names to the ones the lab's tool serves now. Nothing else changes and no role moves.
+It works for antigravity only, and only when `agy models` gives its full list. A renamed model that is
+written by hand in the catalog source is listed in the plan and left as it is.
 
 - Each one only prints its plan until you add `--apply`. Never edit the catalog source by hand: the
   command writes `scripts/dispatch/catalog-models.json` and changes only the entry it edits.
