@@ -63,7 +63,7 @@ function render(skills, n, limit, df, oneWord) {
 }
 
 function buildMap(skills, budget = DEFAULT_BUDGET) {
-  const ordered = [...skills].sort((a, b) => a.slug.localeCompare(b.slug));
+  const ordered = skills.filter((s) => s.shown !== false).sort((a, b) => a.slug.localeCompare(b.slug));
   const df = docFreq(ordered);
   for (const n of [4, 3, 2, 1]) {
     const text = render(ordered, n, null, df);

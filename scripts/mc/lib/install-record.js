@@ -4,6 +4,8 @@ const path = require("path");
 
 const INSTALL_RECORD_REL = ".claude/framework-installed.json";
 
+const NEVER_WRITTEN_BY_EARLY_INSTALLERS = Object.freeze(["AGENT-STRUCTURE.md", "ANTIGRAVITY.md", "CODEX.md"]);
+
 function readPriorRecord(root) {
   try {
     const file = path.join(root, ...INSTALL_RECORD_REL.split("/"));
@@ -23,4 +25,4 @@ function readTrustedRecord(root) {
   return Array.isArray(record.assets) ? record : null;
 }
 
-module.exports = { readTrustedRecord, readPriorRecord, INSTALL_RECORD_REL };
+module.exports = { readTrustedRecord, readPriorRecord, INSTALL_RECORD_REL, NEVER_WRITTEN_BY_EARLY_INSTALLERS };

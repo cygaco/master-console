@@ -34,12 +34,14 @@ the binding lane resolves **BLOCKS-INCONCLUSIVE**, never relabeled-floor, never 
 
 ## Verdict
 
-Binding. Produce a `ReviewResult` JSON: `{ verdict: "pass" | "fail", findings: [...], ... }`. The
+Binding. Produce a `ReviewResult` JSON: `{ verdict: "pass" | "fail", findings: [...], ... }`. Your FINAL reply
+(or the message you hand back) is that whole JSON object: the record reads only what you deliver last, so a verdict in
+an earlier reply or "see above" does not count (enforcer: `scripts/hooks/lib/served-model.js`). The
 Security Lead AND the conductor CANNOT override a FAIL. A missing/malformed hunter verdict BLOCKS the
 binding claude lane. You judge only work you did NOT author (independence invariant).
 
 ## Diversity
 
 You count toward the 3-lab assurance IFF your ATTESTED record matches the contract (in-process,
-`claude-opus-4-8` at max, `role=security_claude_hunter`, same-run, `fallback:false`). The family
+the model `paths.orgRoleRegistry` pins for `security-reviewer.third_pass`, at max, `role=security_claude_hunter`, same-run, `fallback:false`). The family
 count derives from the observed record, never the manifest label.

@@ -435,9 +435,9 @@ process.stdin.on("end", () => {
             teamMarkerWarning =
               "ADHOC TEAM STATE — Team marker is " +
               Math.round(ageHrs) +
-              "h old. If the adhoc team is still around, classify it " +
-              "before dispatch (see /mode:adhoc step 1.75). Reuse only " +
-              "when fresh; refresh on stale; force-recreate on defunct.";
+              "h old. Vibe starts no team, so this is left over from an " +
+              "earlier version: delete .claude/runtime/.team-marker to clear " +
+              "this warning.";
           }
         }
       } catch {
@@ -486,27 +486,40 @@ process.stdin.on("end", () => {
     }
 
     let teamInitDirective = "";
+    let modeNotice = "";
     if (source === "startup" || source === "clear") {
       try {
         let curMode = "";
         let staleMode = "";
         try {
-          const markerPath = path.join(runtimeDir, "mode.json");
-          const marker = JSON.parse(fs.readFileSync(markerPath, "utf8"));
-          curMode = (marker.mode || "").toLowerCase();
-          let enteredMs = Date.parse(marker.enteredAt || "");
-          if (!Number.isFinite(enteredMs)) enteredMs = fs.statSync(markerPath).mtimeMs;
-          if (curMode && Date.now() - enteredMs > 24 * 3600000) {
-            staleMode = curMode;
-            curMode = "";
+          const { resolveSavedMode, modeFileOf, readModeMarker } = require("./lib/mode");
+          modeNotice = resolveSavedMode().notice || "";
+          const mtimeMs = fs.statSync(modeFileOf()).mtimeMs;
+          const marker = readModeMarker();
+          const word = marker.mode;
+          const known =
+            typeof word === "string" && word === word.trim()
+              ? require("./lib/mode-lifecycle").resolveName(word)
+              : null;
+          if (known) {
+            let enteredMs = Date.parse(marker.enteredAt || "");
+            if (!Number.isFinite(enteredMs)) enteredMs = mtimeMs;
+            if (Date.now() - enteredMs > 24 * 3600000) staleMode = known.id;
+            else curMode = known.id;
           }
         } catch {
         }
-        let registryFaces;
+        let registryFaces = [];
+        let MODE = {};
+        let needsTeam = () => false;
+        let shownName = (id) => id;
         try {
-          registryFaces = require("./lib/mode-lifecycle").faces(curMode);
+          const lifecycle = require("./lib/mode-lifecycle");
+          MODE = lifecycle.MODE;
+          needsTeam = lifecycle.requiresTeam;
+          shownName = lifecycle.nameOf;
+          registryFaces = lifecycle.faces(curMode);
         } catch {
-          registryFaces = [];
         }
         const FACE_PRESENTATION = {
           epsilon: ["Epsilon", ".claude/agents/president/epsilon.md + scripts/sprint/epsilon-runtime.js + .claude/agents/_org/sprint-hook-points.json"],
@@ -514,17 +527,18 @@ process.stdin.on("end", () => {
           gamma: ["Gamma", ".claude/agents/president/gamma.md"],
         };
         const MODE_DESC = {
-          sprint: "α lead + ε conductor + β judgment",
-          adhoc: "α lead + β judgment + γ build-orchestrator",
+          [MODE.AGILE]: "α lead + ε conductor + β judgment",
+          [MODE.VIBE]: "α lead + β judgment + γ build-orchestrator",
         };
-        if (staleMode && MODE_DESC[staleMode]) {
+        if (staleMode && MODE_DESC[staleMode] && needsTeam(staleMode)) {
+          const stale = shownName(staleMode);
           teamInitDirective =
-            `The mode marker (.claude/runtime/mode.json) says "${staleMode}" but was entered more than a day ago, ` +
+            `The mode marker (.claude/runtime/mode.json) says "${stale}" but was entered more than a day ago, ` +
             `so it is treated as stale and no team is started. Clear it with \`node scripts/mode-set.js solo\`, ` +
-            `or re-enter the mode with /mode:${staleMode} when a build starts.`;
+            `or re-enter the mode with /mode:${stale} when a build starts.`;
         }
         let spec = null;
-        if (registryFaces.length && MODE_DESC[curMode]) {
+        if (registryFaces.length && MODE_DESC[curMode] && needsTeam(curMode)) {
           const spawns = registryFaces
             .filter((f) => FACE_PRESENTATION[f])
             .map((f) => [f, FACE_PRESENTATION[f][0], FACE_PRESENTATION[f][1]]);
@@ -595,9 +609,10 @@ process.stdin.on("end", () => {
                   `  Agent(subagent_type:"${t}", name:"${nm}",${pinnedParams(t)} run_in_background:true, prompt:"STARTUP DIRECTIVE — SendMessage readiness to team-lead, then go idle (do NOT auto-claim tasks). Load: ${load}.")`,
               )
               .join("\n");
+            const shown = shownName(curMode);
             teamInitDirective =
-              `${curMode.toUpperCase()} MODE IS ACTIVE (mode.json) but the persistent team is not up. ` +
-              `Per /mode:${curMode} Step 1.75, when the work needs the team, stand up the company faces by spawning them ` +
+              `${shown.toUpperCase()} MODE IS ACTIVE (mode.json) but the persistent team is not up. ` +
+              `Per /mode:${shown} Step 1.75, when the work needs the team, stand up the company faces by spawning them ` +
               `as named background subagents (these agents, not improvised general-purpose workers). ` +
               `The first spawn creates the session-scoped team:\n${calls}\n` +
               `Wait for their readiness pings before the first boundary consult.`;
@@ -625,6 +640,7 @@ process.stdin.on("end", () => {
     if (
       watchLines.length ||
       teamInitDirective ||
+      modeNotice ||
       handoffContext ||
       liveStateContext ||
       sleepContext ||
@@ -657,6 +673,9 @@ process.stdin.on("end", () => {
       }
       if (teamMarkerWarning) {
         ctx += `\n${teamMarkerWarning}\n`;
+      }
+      if (modeNotice) {
+        ctx += `\n${modeNotice}\n`;
       }
       if (dispatchReadinessNudge) {
         ctx += `\n${dispatchReadinessNudge}\n`;

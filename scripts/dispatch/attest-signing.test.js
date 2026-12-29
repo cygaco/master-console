@@ -58,8 +58,8 @@ function signedRecord(overrides = {}) {
   return r;
 }
 
-test("SIGNED_FIELDS tail is the panel runner fields, then the packet fields, then a lab record's packet mark, after [workorder_digest, dispatch_id, gauntlet_run_id, packet_sha256] (appended at the END, prior order untouched)", () => {
-  assert.deepStrictEqual(SIGNED_FIELDS.slice(-14), [
+test("SIGNED_FIELDS tail is the panel runner fields, then the packet fields, then a lab record's packet mark, then the served-model fields, after [workorder_digest, dispatch_id, gauntlet_run_id, packet_sha256] (appended at the END, prior order untouched)", () => {
+  assert.deepStrictEqual(SIGNED_FIELDS.slice(-17), [
     "workorder_digest",
     "dispatch_id",
     "gauntlet_run_id",
@@ -74,6 +74,9 @@ test("SIGNED_FIELDS tail is the panel runner fields, then the packet fields, the
     "panel_change_sha256",
     "packet_hunter_dispatch_ids",
     "panel_packet",
+    "requested_model",
+    "served_model",
+    "served_source",
   ]);
 });
 test("a record without the packet fields keeps the same signature after they were appended", () => {

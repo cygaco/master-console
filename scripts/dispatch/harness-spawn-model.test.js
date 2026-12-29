@@ -85,6 +85,26 @@ test("live registry — EVERY role's harness model is a Claude model and equals 
   assert.equal(offenders.length, 0, `mismatches: ${offenders.join(", ")}`);
 });
 
+const cli = (...args) => require("child_process").spawnSync(process.execPath, [path.join(__dirname, "harness-spawn-model.js"), ...args], { encoding: "utf8" });
+test("CLI text: a short-name answer says the app's choice, with no full id", () => {
+  const r = cli("no-such-role-xyz");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /model: the app's choice \(short name opus\)/);
+  assert.doesNotMatch(r.stdout, /claude-(opus|sonnet|haiku|fable)-\d/);
+});
+test("CLI JSON: a short-name answer says the app's choice, with no full id", () => {
+  const r = cli("no-such-role-xyz", "--json");
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.model, "model: the app's choice (short name opus)");
+  assert.equal(out.spawn_model_param, "opus");
+  assert.doesNotMatch(r.stdout, /claude-(opus|sonnet|haiku|fable)-\d/);
+});
+test("CLI: a role whose spec decides (no short name passed) keeps its full id", () => {
+  const r = cli("security-reviewer", "--json");
+  assert.equal(JSON.parse(r.stdout).model, "claude-opus-5-6");
+});
+
 if (failures.length) {
   process.stderr.write(`FAIL [harness-spawn-model.test] ${failures.length} failure(s):\n${failures.map((f) => `  - ${f}`).join("\n")}\n`);
   process.exit(1);

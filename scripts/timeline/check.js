@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { redactPromptRow } = require("../hooks/lib/logger");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 
@@ -31,7 +32,7 @@ function readJsonl(file) {
 
 function timeline(buildId) {
   const paths = loadPaths();
-  const events = readJsonl(path.join(ROOT, paths.eventsFile || ".claude/project/events/events.jsonl"));
+  const events = readJsonl(path.join(ROOT, paths.eventsFile || ".claude/project/events/events.jsonl")).map(redactPromptRow);
   const provider = readJsonl(path.join(ROOT, paths.providerTrace || ".claude/project/decisions/provider-trace.jsonl"));
   const buildFile = path.join(ROOT, ".claude", "project", "builds", buildId || "", "transaction.json");
   const tx = fs.existsSync(buildFile) ? JSON.parse(fs.readFileSync(buildFile, "utf8")) : null;

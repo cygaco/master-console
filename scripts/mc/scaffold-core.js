@@ -401,7 +401,7 @@ function readTextOrNull(file) {
   }
 }
 
-function regenerateMcManifest({ target, mcRoot, log }) {
+function regenerateMcManifest({ target, mcRoot, release, log }) {
   const mcZone = path.join(target, "_mc");
   if (!fs.existsSync(mcZone)) {
     log("info", "_mc/ not present — skipping manifest regeneration (legacy install layout)");
@@ -416,7 +416,7 @@ function regenerateMcManifest({ target, mcRoot, log }) {
   const mirrorBefore = readTextOrNull(mirrorManifest);
   const res = spawnSync(
     process.execPath,
-    [buildScript, "--root", target, "--source-prefix", "_mc"],
+    [buildScript, "--root", target, "--source-prefix", "_mc", ...(release ? ["--mc-version", release] : [])],
     { encoding: "utf8" },
   );
   if (res.status === 0) keepIfOnlyStampChanged(mirrorManifest, mirrorBefore, "generatedAt", target, log);
@@ -527,7 +527,10 @@ function writeProductManifest({ target, interview = {}, stack = "unknown", frame
             delta: { symbol: "δ", role: "oneshot builder" },
           },
         },
-        modes: ["adhoc", "oneshot", "solo"],
+        modes: (() => {
+          const { shownIds, nameOf } = require("../hooks/lib/mode-lifecycle");
+          return shownIds().map((id) => nameOf(id));
+        })(),
         build: [
           "builder",
           "evaluator",
@@ -775,7 +778,7 @@ function writeProductSettings({ target, mcRoot, hookTools = {}, log, HEADER = ""
     SessionStart: [
       {
         matcher: "",
-        hooks: [cmd("session-start.js")],
+        hooks: [cmd("session-start.js"), cmd("vibe-brief.js")],
       },
     ],
     UserPromptSubmit: [
@@ -1248,7 +1251,7 @@ if (require.main === module) {
         shipManifest,
         log,
       }).installedDelta;
-      regenerateMcManifest({ target, mcRoot, log });
+      regenerateMcManifest({ target, mcRoot, release: shipManifest.version, log });
 
       if (!base.settingsLeft) {
         const late = writeProductSettings({ target, mcRoot, log, carry, warned, updateLocalHooks: true });

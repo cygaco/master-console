@@ -58,8 +58,8 @@ test("headless: another ask-first skill keeps its own reason (only the walk-away
   assert.doesNotMatch(r.stderr, /walk-away/i);
 });
 
-test("/mode:sprint step 6 says the walk-away mode cannot be switched on in a session with nobody at the keyboard", () => {
-  const text = fs.readFileSync(path.join(ROOT, ".claude", "commands", "mode", "sprint.md"), "utf8");
+test("/mode:agile step 6 says the walk-away mode cannot be switched on in a session with nobody at the keyboard", () => {
+  const text = fs.readFileSync(path.join(ROOT, ".claude", "commands", "mode", "agile.md"), "utf8");
   const start = text.indexOf("### Step 6");
   assert.ok(start >= 0, "step 6 exists");
   const rest = text.slice(text.indexOf("\n", start) + 1);

@@ -30,7 +30,7 @@ const MUST = [
   'src/components/ui/button.tsx', 'src/components/ui/card.tsx', 'src/components/ui/dialog.tsx', 'src/components/ui/input.tsx', 'src/components/ui/label.tsx', 'src/components/ui/textarea.tsx',
   'src/lib/utils.ts', 'tests/smoke.spec.ts',
 ];
-const NEVER = [/^src\/lib\/supabase\//, /^src\/app\/admin\//, /^src\/app\/auth\//, /^src\/app\/account\//, /^src\/components\/composer\//, /^src\/hooks\//, /^src\/lib\/composer\//, /^src\/lib\/readiness\//, /^src\/lib\/admin\//, /^src\/middleware\.ts$/, /^supabase\//, /^scripts\//, /^tests\/composer\.spec\.ts$/, /^tests\/unit\//];
+const NEVER = [/^src\/lib\/supabase\//, /^src\/app\/admin\//, /^src\/app\/auth\//, /^src\/app\/account\//, /^src\/components\/composer\//, /^src\/hooks\//, /^src\/lib\/composer\//, /^src\/lib\/readiness\//, /^src\/lib\/admin\//, /^src\/middleware\.ts$/, /^supabase\//, /^scripts\/(?!(check|report-card)\.mjs$)/, /^tests\/composer\.spec\.ts$/, /^tests\/unit\//];
 
 test('base profile: writes the visual floor and nothing of the sign-in, admin or voice parts', () => {
   const root = target();

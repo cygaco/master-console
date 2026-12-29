@@ -3,6 +3,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { MODE, defaultId } = require("../hooks/lib/mode-lifecycle");
 
 const ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
 const NAME = "integration-seam";
@@ -136,7 +137,7 @@ function evaluate({ manifest, typeShapeResolver, smokeResolver } = {}) {
 
 function parkIfOneshot({ manifest, errors, emitFn }) {
   if (!errors.length) return null;
-  if (manifest.mode !== "oneshot") return null;
+  if (manifest.mode !== MODE.ONESHOT) return null;
   const emit = emitFn || require(path.join(ROOT, "scripts", "arbitration", "emit.js")).emit;
   return emit({
     unit: manifest.feature,
@@ -188,7 +189,7 @@ function main(argv) {
           ok: errors.length === 0,
           check: NAME,
           feature: manifest.feature,
-          mode: manifest.mode || "adhoc",
+          mode: manifest.mode || defaultId(),
           applicable,
           errors,
           parked_arbitration: parked ? parked.id : null,
@@ -219,7 +220,7 @@ function main(argv) {
     process.stderr.write(
       `  ▸ oneshot: parked for arbitration as ${parked.id} (owner gamma_integration, @prec ${parked.artifact_precedence}) — run-end resolver blocks ship-ready until alpha/beta resolve.\n`,
     );
-  } else if (manifest.mode === "oneshot") {
+  } else if (manifest.mode === MODE.ONESHOT) {
     process.stderr.write(
       `  ▸ oneshot: re-run with --emit-on-conflict to park this for the run-end arbitration resolver (no alpha/beta in the room).\n`,
     );

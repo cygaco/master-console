@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// PreToolUse hook: blocks writes that contain secrets or credentials.
+// Catches API keys, tokens, passwords before they hit disk.
 
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
@@ -9,72 +11,32 @@ process.stdin.on("end", () => {
     const content =
       event.tool_input?.content || event.tool_input?.new_string || "";
 
+    // Skip non-file operations or empty content
     if (!filePath || !content) process.exit(0);
 
+    // Skip .env files — they're supposed to have secrets
     if (/\.env(\.|$)/i.test(filePath)) process.exit(0);
 
-    const secretPatterns = [
-      {
-        pattern: /(?:sk|pk)-[a-zA-Z0-9_-]{20,}/,
-        name: "API key (sk-/pk- prefix)",
-      },
-      {
-        pattern: /ANTHROPIC_API_KEY\s*=\s*['"]?sk-/,
-        name: "Anthropic API key assignment",
-      },
-      {
-        pattern: /BRIGHTDATA_API_KEY\s*=\s*['"]?\w{10,}/,
-        name: "Bright Data API key assignment",
-      },
-      {
-        pattern: /UPSTASH_REDIS_REST_TOKEN\s*=\s*['"]?\w{10,}/,
-        name: "Upstash token assignment",
-      },
-      {
-        pattern: /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/,
-        name: "Private key",
-      },
-      {
-        pattern: /(?:password|passwd|secret)\s*[:=]\s*['"][^'"]{8,}['"]/i,
-        name: "Hardcoded password",
-      },
-      {
-        pattern: /eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/,
-        name: "JWT token",
-      },
-      {
-        pattern: /ghp_[a-zA-Z0-9_]{36}/,
-        name: "GitHub personal access token",
-      },
-      {
-        pattern: /gho_[a-zA-Z0-9_]{36}/,
-        name: "GitHub OAuth token",
-      },
-      {
-        pattern: /ghu_[a-zA-Z0-9_]{36}/,
-        name: "GitHub user-to-server token",
-      },
-      {
-        pattern: /STRIPE_SECRET_KEY\s*=\s*['"]?sk_/,
-        name: "Stripe secret key assignment",
-      },
-      {
-        pattern: /STRIPE_WEBHOOK_SECRET\s*=\s*['"]?whsec_/,
-        name: "Stripe webhook secret assignment",
-      },
-      {
-        pattern: /JWT_SECRET\s*=\s*['"]?[^'"]{10,}/,
-        name: "JWT secret assignment",
-      },
-      {
-        pattern: /GOOGLE_CLIENT_SECRET\s*=\s*['"]?[^'"]{10,}/,
-        name: "Google OAuth client secret",
-      },
-      {
-        pattern: /LINKEDIN_CLIENT_SECRET\s*=\s*['"]?[^'"]{10,}/,
-        name: "LinkedIn OAuth client secret",
-      },
-    ];
+    // Patterns that indicate leaked secrets: the shared list. A list that cannot
+    // be loaded means nothing can be scanned, so it blocks.
+    let secretPatterns = null;
+    try {
+      secretPatterns = require("./lib/secret-patterns").SECRET_PATTERNS;
+    } catch {
+      /* refused below */
+    }
+    const usable =
+      Array.isArray(secretPatterns) &&
+      secretPatterns.length > 0 &&
+      secretPatterns.every(
+        (p) => p && p.pattern instanceof RegExp && typeof p.name === "string" && p.name,
+      );
+    if (!usable) {
+      process.stderr.write(
+        "BLOCKED: secret-guard could not load its patterns — failing closed; content was not scanned for secrets.\n",
+      );
+      process.exit(2);
+    }
 
     for (const { pattern, name } of secretPatterns) {
       if (pattern.test(content)) {
@@ -87,6 +49,12 @@ process.stdin.on("end", () => {
 
     process.exit(0);
   } catch (e) {
+    // this catch's only reachable causes are JSON.parse(input) failing
+    // (L9) or a property read on a non-object payload — both "could not check"
+    // on a credential guard's own decision path, never "nothing to check"
+    // (the absent-input L15 and .env-skip L18 paths already exit 0 explicitly,
+    // outside this catch). Fail closed: an unparseable payload must not let a
+    // secret slip through unscanned.
     process.stderr.write(
       `BLOCKED: secret-guard could not parse/read the tool-call payload (${e && e.message ? e.message : "unknown error"}) — failing closed; content was not scanned for secrets.\n`,
     );

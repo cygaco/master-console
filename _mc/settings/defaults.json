@@ -28,6 +28,13 @@
             "type": "command",
             "command": "node",
             "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/vibe-brief.js"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/tracker-start-of-work.js"
             ]
           },
@@ -595,6 +602,13 @@
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/response-size-guard.js"
             ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/served-model.js"
+            ]
           }
         ],
         "matcher": "Agent"
@@ -667,6 +681,13 @@
             "command": "node",
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/tracker-completion-gate.js"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/check-before-done.js"
             ]
           },
           {

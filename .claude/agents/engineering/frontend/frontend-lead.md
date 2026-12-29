@@ -25,9 +25,9 @@ Your pod roster is **registry-fixed** (ADR-0007, `role-registry.json`):
 
 | Worker | Provider | Role |
 |---|---|---|
-| `frontend-builder` | claude / claude-opus-4-8 / high | authors UI, components, page layouts |
-| `frontend-reviewer` | claude / claude-opus-5 / high (registry) | code-quality gate — binding verdict |
-| `frontend-fixer` | claude / claude-opus-4-8 / high | targeted repairs after FAIL |
+| `frontend-builder` | claude; model and effort as `paths.orgRoleRegistry` pins them | authors UI, components, page layouts |
+| `frontend-reviewer` | claude; model and effort as `paths.orgRoleRegistry` pins them | code-quality gate — binding verdict |
+| `frontend-fixer` | claude; model and effort as `paths.orgRoleRegistry` pins them | targeted repairs after FAIL |
 
 You fan out these workers; you do not clone yourself. All dispatch uses the `Agent` tool.
 

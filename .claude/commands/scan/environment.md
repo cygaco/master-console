@@ -31,6 +31,8 @@ Single owner for "Can we build and run?" Verifies prerequisites, hooks, build co
 
 Spawn a general-purpose agent (runs commands). Focus: **is everything ready to go?**
 
+Its model is the app's choice; report the model the start line or `node scripts/models/served.js` names, never the one that was asked for.
+
 ### Prerequisites
 
 - **E1 Node version** — `node --version` → ≥ 18.x. ERROR if older.

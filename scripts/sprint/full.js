@@ -11,6 +11,7 @@ const { spawnSync, execSync, execFileSync } = require("child_process");
 
 const SPRINT = require("./paths");
 const { toRepoRelative } = require("../hooks/lib/paths");
+const { MODE, defaultId, resolveName } = require("../hooks/lib/mode-lifecycle");
 const {
   readYamlMaybe,
   writeYaml,
@@ -389,7 +390,10 @@ function parseArgs(argv) {
     else if (a === "--scope") out.scope = argv[++i];
     else if (a === "--profile") out.profile = value();
     else if (a === "--documentation-scale") out.documentationScale = argv[++i];
-    else if (a === "--mode") out.mode = argv[++i];
+    else if (a === "--mode") {
+      const word = argv[++i];
+      out.mode = resolveName(word)?.id || word;
+    }
     else if (a === "--sprint") out.sprint = argv[++i];
     else if (a === "--resume") out.resume = true;
     else if (a === "--allow-main") out.allowMain = true;
@@ -445,7 +449,7 @@ Flags:
   --documentation-scale <s>     auto (default) | xs | s | m | l | xl
   --profile <p>                 light | full: the budget. Without it, a first sprint (none has ended yet)
                                 is light and any later one is full
-  --mode <m>                 solo | adhoc (default: current session mode)
+  --mode <m>                 solo | vibe (adhoc still accepted); default: current session mode
   --sprint <SP-id>              target a specific sprint (default: new sprint)
   --resume                      resume an in-progress run; requires --sprint
   --close-on-main <sha>         close a sprint whose work is already on origin/main: no phases
@@ -1109,7 +1113,7 @@ function securityHandoffResumeCommand(sprintId, handoffFile) {
 }
 
 function maybeConsultBeta(state, boundary, args) {
-  if (state.mode !== "adhoc") return { ok: true, verdict: null };
+  if (state.mode !== MODE.VIBE) return { ok: true, verdict: null };
 
   const hasVerdict =
     args && args.betaVerdict !== null && args.betaVerdict !== undefined;
@@ -2096,7 +2100,7 @@ function runPhaseLoop(state, args, deps) {
       args.pendingPhase === boundary && !!args.betaVerdict && readEscalatedBoundaries(sprintId).includes(boundary);
     if ((alreadyCleared || beforePending) && !answersEscalation) {
     } else if (!budget.judgeAsksAt(state.profile, i)) {
-      if (state.mode === "adhoc") {
+      if (state.mode === MODE.VIBE) {
         state.betaConsultations.push({ phase_boundary: boundary, verdict: "FOLDED", beta_message: "folded into the plan consult (light profile)", ts: nowIso() });
         emit("sprint_full_beta_folded", { sprint_id: sprintId, phase_boundary: boundary, into: `before_${PHASES[0]}` });
       }
@@ -2494,7 +2498,7 @@ function main() {
     planContractScope: null,
     planQuality: null,
     documentationScale: args.documentationScale,
-    mode: args.mode || "adhoc",
+    mode: args.mode || defaultId(),
     preset,
     cost,
     resuming: args.resume,

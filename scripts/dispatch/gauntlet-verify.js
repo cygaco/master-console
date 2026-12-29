@@ -12,6 +12,11 @@ const { parseRequiredFlag } = require("../lib/strict-flag");
 const securityChoice = require("./security-choice");
 const pv = require("./provenance-verifier");
 const readerVerdict = require("./reader-verdict");
+const servedModel = require("../hooks/lib/served-model");
+const servedReason = (r) => `${servedModel.servedProblem(r)}: run the Claude review again in a fresh session and record it with --agent-id`;
+const isInProcessRecord = (r) => !!r && r.shape === pv.IN_PROCESS_SHAPE;
+const modelShown = (r) =>
+  isInProcessRecord(r) ? `${r.provider || "?"} (${servedModel.modelNote(r)})` : `${r.provider || "?"}/${r.model || "?"}`;
 const CLAUDE_ONLY_ELIGIBLE = new Set(["failed", "no-record"]);
 const FELL_BACK_REFUSED_REASON =
   "a Claude review of a security role counts only as the review runner's labelled Claude-only result, which needs this project's opt-in and both other labs signed out";
@@ -362,7 +367,9 @@ function verifyGauntlet(args = {}) {
       };
       // liveness-verified: these two reads ARE ledger rows; each passes only through sigOk, defined above in this
       const okCandidates = recs.filter((r) => r.ok === true && !r.fallback && isWellFormedOkRecord(r) && sigOk(r) && !claimBad(r));
-      const okRec = okCandidates.find((r) => !verdictGated || judgeLab(r).accept === true);
+      const servedGated = role === pv.HUNTER_ROLE;
+      const okRec = okCandidates.find((r) => (!verdictGated || judgeLab(r).accept === true) && (!servedGated || servedModel.servedVerified(r)));
+      const unverifiedRec = servedGated && !okRec ? okCandidates[0] || null : null;
       const fbCandidates = recs.filter((r) => r.ok === true && r.fallback && isWellFormedOkRecord(r) && sigOk(r) && !claimBad(r));
       const fbRec = fbCandidates[0];
       const readerHeld = readerGated ? recs.filter((r) => sigOk(r) && readerVerdict.readerRecordHolds(role, r)) : [];
@@ -385,6 +392,11 @@ function verifyGauntlet(args = {}) {
         record = notPassedRec;
         wellFormed = true;
         verdictReason = verdictGated ? judgeLab(notPassedRec).reason : judgeReader(notPassedRec).reason;
+      } else if (unverifiedRec) {
+        status = "not-passed";
+        record = unverifiedRec;
+        wellFormed = true;
+        verdictReason = servedReason(unverifiedRec);
       } else if (fbRec) {
         status = "fell-back";
         record = fbRec;
@@ -498,6 +510,7 @@ function verifyGauntlet(args = {}) {
 
     return {
       role, status, satisfied, record, count: recs.length, wellFormed,
+      ...(isInProcessRecord(record) ? { model_note: servedModel.modelNote(record) } : {}),
       ...(diversity !== undefined ? { diversity } : {}),
       ...(label ? { label } : {}),
       ...(reason ? { reason } : {}),
@@ -735,21 +748,19 @@ if (require.main === module) {
             ? `${r.label}; counted because this project switched on the Claude-only fallback and every other lab was known to be signed out or not installed; NOT a multi-lab review`
             : `${r.label}; NOT a multi-lab review, so it does not satisfy a role that must be reviewed by two or more labs`;
         } else if (r.status === "not-passed" && r.record && r.role !== pv.PANEL_ROLE) {
-          detail = `HELD — ${r.reason}`;
+          detail = `HELD — ${r.reason}${r.model_note ? ` [${r.model_note}]` : ""}`;
         } else if (r.status === "not-passed" && r.record) {
-          detail = `${r.record.provider || "?"}/${r.record.model || "?"} is not counted as a pass — ${r.reason}`;
+          detail = `${modelShown(r.record)} is not counted as a pass — ${r.reason}`;
         } else if (r.status === "claude-only-refused") {
           detail = `a review by Claude alone was recorded but does not count — ${r.reason || "refused"}`;
         } else if (r.status === "fell-back-refused" && r.record) {
-          detail = `${r.record.provider || "?"}/${r.record.model || "?"} fell back and does not count — ${r.reason}`;
+          detail = `${modelShown(r.record)} fell back and does not count — ${r.reason}`;
         } else if (r.status === "forged-diversity" && r.record) {
           detail = `signed record claims diversity ${JSON.stringify(r.record.diversity)} but its provider stamps do not back it — claim REFUSED (fail-closed)`;
         } else if ((r.status === "claude-only" || r.status === "single-lab") && r.record) {
           detail = `reviewed by ${r.status === "claude-only" ? "Claude only" : "one lab"} — no second lab; NOT a multi-lab pass`;
         } else if (r.record) {
-          const provider = r.record.provider || "?";
-          const model = r.record.model || "?";
-          detail = `${provider}/${model}`;
+          detail = modelShown(r.record);
           if (r.count > 1) detail += ` (${r.count} records)`;
         } else {
           detail = "NO COMPLETION RECORD — silent death or never dispatched";

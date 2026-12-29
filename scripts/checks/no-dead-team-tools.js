@@ -90,7 +90,7 @@ function* walk(dir) {
 function assertRemediationExists() {
   const AGENT_SPAWN_RE =
     /Agent\(\s*[\s\S]{0,400}?subagent_type[\s\S]{0,400}?run_in_background\s*[:=]\s*true/i;
-  const required = [".claude/commands/mode/sprint.md", ".claude/commands/mode/adhoc.md"];
+  const required = [".claude/commands/mode/agile.md"];
   const offenders = [];
   for (const rel of required) {
     const abs = path.join(ROOT, rel);

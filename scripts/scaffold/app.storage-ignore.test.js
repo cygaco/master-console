@@ -14,7 +14,7 @@ const SHIPPED = {
   "src/app/page.tsx.tmpl": "export default function P() { return null; }\n",
 };
 
-const STORAGE_LINES = [".env", ".env.*", "!.env*.example", "!.env*.sample", "!.env*.template", "*.db", "*.db-*", "*.sqlite*", "/.data/"];
+const STORAGE_LINES = [".env", ".env.*", "!.env*.example", "!.env*.sample", "!.env*.template", "*.db", "*.db-*", "*.sqlite*", "/.data/", "/.mc/check/"];
 
 const OLD_BLOCK =
   [
@@ -33,8 +33,8 @@ const OLD_BLOCK =
     "# --- end MC app-scaffold ---",
   ].join("\n") + "\n";
 
-const IGNORED = [".env", ".env.local", ".env.production", "a.db", "data/app.db", "a.db-journal", "a.db-wal", "a.sqlite", "a.sqlite3", ".data/x", ".data/sub/y.json", "node_modules/x"];
-const NOT_IGNORED = [".env.example", ".env.local.example", ".env.sample", ".env.template", "README.md", "src/app/page.tsx", ".claude/settings.json"];
+const IGNORED = [".env", ".env.local", ".env.production", "a.db", "data/app.db", "a.db-journal", "a.db-wal", "a.sqlite", "a.sqlite3", ".data/x", ".data/sub/y.json", ".mc/check/last.json", "node_modules/x"];
+const NOT_IGNORED = [".env.example", ".env.local.example", ".env.sample", ".env.template", "README.md", "src/app/page.tsx", ".claude/settings.json", ".mc/first-build.json"];
 
 function put(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

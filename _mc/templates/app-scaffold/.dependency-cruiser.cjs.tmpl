@@ -1,0 +1,16 @@
+// dependency-cruiser, run by `npm run check`: no file in src may import itself through other files.
+module.exports = {
+  forbidden: [
+    {
+      name: "no-circular",
+      severity: "error",
+      comment: "Two or more files import each other. Move what they share into a file of its own.",
+      from: {},
+      to: { circular: true },
+    },
+  ],
+  options: {
+    doNotFollow: { path: "node_modules" },
+    tsConfig: { fileName: "tsconfig.json" }, // resolves the @/ imports
+  },
+};

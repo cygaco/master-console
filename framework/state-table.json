@@ -892,6 +892,25 @@
       "residual": "Unsigned records still count where no signature is asked for."
     },
     {
+      "path": ".claude/runtime/served-models.jsonl",
+      "registryKey": "servedModelsLog",
+      "what": "Which model each in-process helper was started on: type, asked, named, served, source, time, session id, helper id.",
+      "fact": "It only says where to look for a review's helper. The model that is recorded comes from that helper's own transcript, never from this log.",
+      "readers": [
+        { "file": "scripts/hooks/lib/served-model.js", "symbol": "servedFor", "does": "Without a helper id, looks up the newest helpers of the role and then reads their transcripts." },
+        { "file": "scripts/models/served.js", "symbol": "readLog", "does": "Lists the helpers of a session; prints only fields of the expected form." }
+      ],
+      "writer": [
+        { "file": "scripts/hooks/lib/served-model.js", "symbol": "appendLog" }
+      ],
+      "guard": [],
+      "pinnedBy": [
+        { "file": "scripts/sprint/epsilon-runtime.served-model.test.js", "title": "no id, or the placeholder left in: the helper is found by the log's rows of this role and the review it gave" },
+        { "file": "scripts/hooks/served-model.test.js", "title": "a linked runtime folder: nothing is written through it, and no line" }
+      ],
+      "residual": "A forged row can point at another helper; that helper's transcript must then hold the same review."
+    },
+    {
       "path": ".claude/runtime/dispatch-locks",
       "registryKey": "dispatchLocks",
       "what": "Lock files that cap parallel dispatches; the first build dispatches through them.",

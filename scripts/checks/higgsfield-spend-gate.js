@@ -3,6 +3,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { MODE } = require("../hooks/lib/mode-lifecycle");
 
 const CEILING_USD = 5;
 
@@ -42,7 +43,7 @@ function evaluate(req = {}, deps = {}) {
     return errorResult("higgsfield-spend-gate: request has no `ops[]` to evaluate");
   }
 
-  const mode = (req.mode || modeFn() || "solo").toLowerCase();
+  const mode = (req.mode || modeFn() || MODE.SOLO).toLowerCase();
 
   const priced = [];
   for (let i = 0; i < ops.length; i++) {
@@ -67,7 +68,7 @@ function evaluate(req = {}, deps = {}) {
   const overCeiling = priced.filter((p) => p.usd >= CEILING_USD);
   const eligible = priced.filter((p) => p.usd < CEILING_USD);
 
-  if (mode === "oneshot") {
+  if (mode === MODE.ONESHOT) {
     return evaluateOneshot({ req, priced, totalUsd, overCeiling, eligible, mode, emitFn, approvalFn });
   }
   return evaluateCapAndDefer({ priced, totalUsd, overCeiling, eligible, mode });

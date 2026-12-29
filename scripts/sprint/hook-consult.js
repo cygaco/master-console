@@ -2,6 +2,7 @@
 "use strict";
 
 const hookPoints = require("./hook-points");
+const { MODE } = require("../hooks/lib/mode-lifecycle");
 
 let _log = null;
 function logger() {
@@ -20,7 +21,7 @@ function emitStepConsults(step, composition, sprintId, logFn) {
       "manager_consult",
       {
         manager: row.role,
-        mode: "sprint",
+        mode: MODE.AGILE,
         unit: sprintId,
         verdict: "consulted",
         phase: step,

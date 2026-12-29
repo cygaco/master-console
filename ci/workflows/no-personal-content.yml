@@ -15,7 +15,7 @@ on:
     branches: [main]
 
 env:
-  MC_NPC_GATE_PIN: b719f2d61cdb37a02638b107ca6431fe67ea1a6d
+  MC_NPC_GATE_PIN: 0948798a11946be02f08d4f427fa546ca69f9817
 
 jobs:
   gate:

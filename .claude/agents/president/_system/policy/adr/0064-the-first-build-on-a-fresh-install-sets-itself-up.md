@@ -36,3 +36,18 @@ A request to build a product, typed as the first message after a fresh install, 
 
 ## Enforcers
 `scripts/hooks/first-build-guard.test.js` (the two guards: once each, silent outside a web first build), `scripts/first-build/start.test.js` and `scripts/first-build/start.fix.test.js` (who may start it, idempotence, and decisions 3a and 3b: each refused shape stops both doors and is left untouched), `scripts/first-build/check.test.js` (decisions 3a and 3c: the check's link scan, and with no valid marker no server, build, browser or code read and nothing written), `scripts/mc/mc-setup-preexisting.test.js` (decision 3c: first-build state, or a link on the way to it, present before the install stops the install, and every state path the first-build scripts name is covered), the newcomer test's gate step (a real install from the public tree must be one the start would start, with every top-level entry covered and exactly the five merged documents differing from what was shipped), `scripts/hooks/plain-prompt.first-build.test.js` (a throwing start leaves the record and output byte-identical), `scripts/first-build/ship.test.js` (every file the path loads or runs is on the install list), and the newcomer test's no-model first-build step (`scripts/mc/test-newcomer.js`).
+
+## Amendment — 2.9.0 (2026-12-27): the first build leaves vibe
+
+Decision 1's "mode solo with an active-build marker" is replaced. The start now saves vibe (the default mode, stable id
+`adhoc`) and no active-build lock. Nothing cleared that lock, so it blocked the next mode switch; the first build's
+state lives in its own marker, `.mc/first-build.json`, which is what the guards and the rendered check read.
+
+A project whose first build already ran still holds solo, entered by the first build, with a lock of the same name. That
+file is read as vibe and is not rewritten, and the old lock is no lock: a mode switch needs no `--force`. A solo the
+person chose stays solo. Any other active build or lock holds as before.
+
+**Enforcers.** `tests/regression/S-MODES-01/first-build-mode.test.js` (what the start saves, a second start, the older
+file read and left as it is, the switch without `--force`, a chosen solo, the locks that still hold),
+`scripts/first-build/start.test.js` (the saved mode after a start) and the newcomer test's no-model first-build step
+(`scripts/mc/test-newcomer.js`).

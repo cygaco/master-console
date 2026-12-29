@@ -49,9 +49,9 @@
       }
     },
     "modes": [
-      "adhoc",
-      "oneshot",
-      "solo"
+      "solo",
+      "vibe",
+      "agile"
     ],
     "build": [
       "builder",

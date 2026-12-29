@@ -1,0 +1,21 @@
+{
+  "entry": [
+    "src/app/**/*.{ts,tsx}",
+    "src/middleware.ts",
+    "tests/**/*.{spec,test}.{ts,tsx}",
+    "scripts/check.mjs",
+    "scripts/check-auth-seam.mjs",
+    "scripts/verify-auth-hardblock.mjs",
+    "scripts/verify-auth-hardblock.test.mjs"
+  ],
+  "project": [
+    "src/**/*.{js,jsx,mjs,ts,tsx}",
+    "tests/**/*.{ts,tsx}",
+    "scripts/check.mjs",
+    "scripts/check-auth-seam.mjs",
+    "scripts/verify-auth-hardblock.mjs",
+    "scripts/verify-auth-hardblock.test.mjs"
+  ],
+  "ignore": [".claude/**", "_mc/**"],
+  "ignoreDependencies": ["dependency-cruiser", "jscpd"]
+}

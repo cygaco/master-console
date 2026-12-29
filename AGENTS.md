@@ -60,11 +60,11 @@ Specs are mode-agnostic and organized by department/pod; role → spec routing c
 
 | Mode | Purpose | Protocol |
 |------|---------|----------|
-| **Adhoc** | Single feature builds | [protocol.md](.claude/agents/president/_system/adhoc/protocol.md) |
-| **Oneshot** | Full skeleton builds | [protocol.md](.claude/agents/president/_system/oneshot/protocol.md) |
-| **Sprint** | Full lifecycle (plan→design→build→gauntlet→release→retro) | [epsilon-runtime.js](scripts/sprint/epsilon-runtime.js) |
+| **Vibe** (default) | Single changes | [protocol.md](.claude/agents/president/_system/adhoc/protocol.md) |
+| **Agile** | Sprints: full lifecycle (plan→design→build→gauntlet→release→retro) | [epsilon-runtime.js](scripts/sprint/epsilon-runtime.js) |
+| **Solo** | Alpha alone | — |
 
-**Adhoc team** (α + β + γ) is the default for development. **Oneshot** is a standalone Delta session (no team — Delta IS the session). **Sprint** is Epsilon conducting the full lifecycle via the registry-driven runtime. **Solo** (Alpha alone) is rare.
+**Vibe** is the default, for single changes: it starts no team up front and calls a helper only when the work needs one. **Agile** is Epsilon conducting the full sprint lifecycle via the registry-driven runtime. **Solo** (Alpha alone) is rare.
 
 ## Dispatch Topology & Model Spread
 

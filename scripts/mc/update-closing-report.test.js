@@ -129,6 +129,47 @@ test("a failed manifest build is named under Risks remaining, and the run exits 
   assert.ok(risks.some((l) => l.includes("manifest build.js exited 1")), risks.join("\n"));
 });
 
+function setupWithOwnFile(t) {
+  const f = setup(t);
+  const manifestFile = `framework/releases/${f.to}/framework-manifest.json`;
+  const manifest = JSON.parse(read(f.source, manifestFile));
+  const version = read(f.source, "version.json");
+  manifest.assets.skill.push({ id: "v", dest: "version.json", src: "version.json", owner: "framework", sha256: hashText(version) });
+  write(f.source, manifestFile, JSON.stringify(manifest));
+  const real = JSON.stringify(path.join(__dirname, "manifest", "build.js"));
+  write(f.target, "scripts/mc/manifest/build.js", [
+    'const { spawnSync } = require("child_process");',
+    `const r = spawnSync(process.execPath, [${real}, ...process.argv.slice(2)], { stdio: "inherit" });`,
+    "process.exit(r.status);",
+    "",
+  ].join("\n"));
+  write(f.target, "src/index.js", "// the product's own\n");
+  return f;
+}
+
+test("a project's own files are no risk after an update", (t) => {
+  const f = setupWithOwnFile(t);
+  const r = runUpdate(f);
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  assert.deepStrictEqual(section(r.stdout, "Risks remaining"), [CLEAN], r.stderr);
+  const paths = JSON.parse(read(f.target, "_mc/MANIFEST.json")).paths;
+  assert.strictEqual(paths["src/index.js"], undefined);
+});
+
+test("an app's own version.json that is kept does not make the manifest step a risk", (t) => {
+  const f = setupWithOwnFile(t);
+  const own = JSON.stringify({ name: "app", version: "1.4.0" });
+  write(f.target, "version.json", own);
+  const r = runUpdate(f);
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  assert.strictEqual(read(f.target, "version.json"), own, "the app's version.json is kept");
+  const risks = section(r.stdout, "Risks remaining");
+  assert.ok(!risks.some((l) => l.includes("manifest build.js")), risks.join("\n"));
+  const manifest = JSON.parse(read(f.target, "_mc/MANIFEST.json"));
+  assert.strictEqual(manifest.mcVersion, TO);
+  assert.strictEqual(manifest.paths["src/index.js"], undefined);
+});
+
 test("a mirror file that cannot be written ends the run with failures, applied and not rolled back", (t) => {
   const f = setup(t);
   const r = runUpdate(f, { lockedFile: MIRROR });
@@ -262,4 +303,69 @@ test("the planned and ran migration counts count the same chain, before-check st
   assert.match(r.stdout, /^ {2}Migrations: 2$/m);
   assert.match(section(r.stdout, "What changed")[0], /; 2 migration\(s\) ran$/);
   assert.match(section(r.stdout, "What was tested")[0], /^2\/2 migration\(s\) ran,/);
+});
+
+const RETIRED_SKILL = ".claude/commands/old-skill.md";
+const SKILL_LINE = `a skill that a past release retired is still installed, and Claude Code still loads it: ${RETIRED_SKILL}; delete it by hand`;
+function setupRetired(t, { body = "old\n", named = false } = {}) {
+  const f = setup(t);
+  const manifestFile = `framework/releases/${f.to}/framework-manifest.json`;
+  const manifest = JSON.parse(read(f.source, manifestFile));
+  const version = read(f.source, "version.json");
+  manifest.assets.skill.push({ id: "v", dest: "version.json", src: "version.json", owner: "framework", sha256: hashText(version) });
+  write(f.source, manifestFile, JSON.stringify(manifest));
+  write(f.target, "framework/retired-files.json", json({
+    $schema: "mc/retired-files/v1",
+    files: { [RETIRED_SKILL]: { last: "1.9.0", sha256: [hashText("old\n")] } },
+  }));
+  if (body !== null) write(f.target, RETIRED_SKILL, body);
+  if (named) {
+    write(f.target, "framework/releases/0.0.1/framework-manifest.json", json({ assets: { skill: [{ dest: RETIRED_SKILL }] } }));
+  }
+  return f;
+}
+const retiredLines = (r) => r.stdout.split(/\r?\n/).filter((l) => l.includes("a past release retired"));
+
+test("a retired skill still installed is named once under Risks remaining, an edited or absent one is not", (t) => {
+  const r = runUpdate(setupRetired(t));
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  assert.deepStrictEqual(retiredLines(r), [`- ${SKILL_LINE}`], r.stdout + r.stderr);
+  assert.ok(section(r.stdout, "Risks remaining").includes(SKILL_LINE));
+  for (const body of [null, "my own words\n"]) {
+    const other = runUpdate(setupRetired(t, { body }));
+    assert.strictEqual(other.status, 0, other.stderr + other.stdout);
+    assert.deepStrictEqual(retiredLines(other), [], String(body));
+  }
+});
+
+test("a failure to tell which retired files still load gives no line and does not fail the update", (t) => {
+  const good = runUpdate(setupRetired(t));
+  assert.deepStrictEqual(retiredLines(good), [`- ${SKILL_LINE}`], good.stdout + good.stderr);
+
+  const damaged = setupRetired(t);
+  write(damaged.target, "framework/retired-files.json", "{ nope");
+  const thrown = setupRetired(t);
+  const preload = path.join(thrown.base, "boom.js");
+  fs.writeFileSync(preload, [
+    'const path = require("path");',
+    "const join = path.join;",
+    "path.join = (...parts) => {",
+    '  if (parts.includes("retired-files.json") && /\\bloadedLeftovers\\b/.test(new Error().stack)) throw new Error("boom");',
+    "  return join(...parts);",
+    "};",
+    "",
+  ].join("\n"));
+  for (const r of [runUpdate(damaged), runUpdate(thrown, { preloads: [preload] })]) {
+    assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+    assert.deepStrictEqual(section(r.stdout, "Verdict"), ["Update applied"]);
+    assert.deepStrictEqual(retiredLines(r), []);
+  }
+});
+
+test("an edited retired skill that an old release list names is not offered for deleting", (t) => {
+  const shipped = runUpdate(setupRetired(t, { named: true }));
+  assert.deepStrictEqual(retiredLines(shipped), [`- ${SKILL_LINE}`], shipped.stdout + shipped.stderr);
+  const edited = runUpdate(setupRetired(t, { named: true, body: "my own words\n" }));
+  assert.strictEqual(edited.status, 0, edited.stderr + edited.stdout);
+  assert.deepStrictEqual(retiredLines(edited), []);
 });

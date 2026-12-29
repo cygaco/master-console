@@ -18,6 +18,11 @@ const SESSION_START = path.join(ROOT, "scripts", "hooks", "session-start.js");
 
 const LIVE_MODES = ["solo", "adhoc", "oneshot", "sprint"];
 const REQUIRED_FIELDS = {
+  name: (v) => typeof v === "string" && v.length > 0,
+  answers_to: (v) =>
+    Array.isArray(v) && v.length > 0 && v.every((w) => typeof w === "string"),
+  shown: (v) => typeof v === "boolean",
+  can_default: (v) => typeof v === "boolean",
   roster: (v) => Array.isArray(v),
   requires_team: (v) => typeof v === "boolean",
   bindings: (v) => Array.isArray(v),
@@ -68,8 +73,9 @@ function main() {
   const problems = [];
 
   let modes = null;
+  let doc = null;
   try {
-    const doc = JSON.parse(fs.readFileSync(registryPath, "utf8"));
+    doc = JSON.parse(fs.readFileSync(registryPath, "utf8"));
     modes = doc && doc.modes;
     if (!modes || typeof modes !== "object") {
       problems.push(`schema: registry has no \`modes\` object (${registryPath})`);
@@ -105,9 +111,16 @@ function main() {
   }
 
   let FALLBACK = null;
+  let fallbackUnknown;
+  let isBriefPage = null;
+  let readBriefPage = null;
   try {
     delete require.cache[require.resolve(readerPath)];
-    FALLBACK = require(readerPath).FALLBACK;
+    const reader = require(readerPath);
+    FALLBACK = reader.FALLBACK;
+    isBriefPage = reader.isBriefPage;
+    readBriefPage = reader.readBriefPage;
+    fallbackUnknown = reader.FALLBACK_UNKNOWN_RUNS_AS;
   } catch (e) {
     problems.push(`mirror: cannot load lib/mode-lifecycle.js FALLBACK: ${e.message}`);
   }
@@ -132,6 +145,82 @@ function main() {
         problems.push(
           `drift: mode "${m}" requires_team — registry ${reg.requires_team} ` +
             `≠ reader FALLBACK ${fb.requires_team}`,
+        );
+      }
+      for (const field of ["name", "answers_to", "shown", "can_default", "session_brief"]) {
+        if (JSON.stringify(reg[field]) !== JSON.stringify(fb[field])) {
+          problems.push(
+            `drift: mode "${m}" ${field} — registry ${JSON.stringify(reg[field])} ` +
+              `≠ reader FALLBACK ${JSON.stringify(fb[field])}`,
+          );
+        }
+      }
+    }
+    if (doc.unknown_runs_as !== fallbackUnknown) {
+      problems.push(
+        `drift: unknown_runs_as — registry ${JSON.stringify(doc.unknown_runs_as)} ` +
+          `≠ reader FALLBACK ${JSON.stringify(fallbackUnknown)}`,
+      );
+    }
+  }
+
+  if (modes && typeof modes === "object") {
+    const lower = (w) => String(w).trim().toLowerCase();
+    const owner = new Map();
+    const defaults = [];
+    for (const m of LIVE_MODES) {
+      const entry = modes[m];
+      if (!entry || typeof entry !== "object") continue;
+      if (entry.can_default === true) {
+        defaults.push(m);
+        if (entry.shown !== true) {
+          problems.push(`names: the default mode "${m}" is not shown`);
+        }
+      }
+      const words = Array.isArray(entry.answers_to) ? entry.answers_to.map(lower) : [];
+      if (!words.includes(m)) {
+        problems.push(`names: mode "${m}" answers_to lacks its own id`);
+      }
+      if (!words.includes(lower(entry.name))) {
+        problems.push(`names: mode "${m}" answers_to lacks its name`);
+      }
+      for (const w of words) {
+        if (owner.has(w) && owner.get(w) !== m) {
+          problems.push(`names: word "${w}" is in two modes (${owner.get(w)}, ${m})`);
+        }
+        owner.set(w, m);
+      }
+    }
+    if (defaults.length !== 1) {
+      problems.push(
+        `names: exactly one mode must have can_default true (found ${defaults.length})`,
+      );
+    }
+    if (!LIVE_MODES.includes(doc.unknown_runs_as)) {
+      problems.push(`names: unknown_runs_as is not a canonical id`);
+    } else if (defaults.includes(doc.unknown_runs_as)) {
+      problems.push(`names: unknown_runs_as equals the default mode`);
+    }
+  }
+
+  if (modes && typeof modes === "object") {
+    for (const m of LIVE_MODES) {
+      const entry = modes[m];
+      if (!entry || typeof entry !== "object" || !("session_brief" in entry)) continue;
+      const page = entry.session_brief;
+      if (entry.can_default !== true) {
+        problems.push(`session_brief: mode "${m}" has one, but only the default mode may`);
+      }
+      if (!isBriefPage || !isBriefPage(page)) {
+        problems.push(
+          `session_brief: mode "${m}" names ${JSON.stringify(page)}, not a page under .claude/commands/mode/`,
+        );
+      } else if (!fs.existsSync(path.join(ROOT, page))) {
+        problems.push(`session_brief: mode "${m}" names a missing file, ${page}`);
+      } else if (!readBriefPage || readBriefPage(ROOT, page) === null) {
+        problems.push(
+          `session_brief: mode "${m}" names a page that cannot be read safely ` +
+            `(a link on its path, not a plain file, or over 64 KB), ${page}`,
         );
       }
     }

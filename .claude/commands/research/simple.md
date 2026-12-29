@@ -39,6 +39,8 @@ Launch THREE research tasks in parallel. Each gets the same research prompt but 
 
 ### Agent 1: Claude (WebSearch + WebFetch)
 
+Its model is the app's choice; report the model the start line or `node scripts/models/served.js` names, never the one that was asked for.
+
 Use the Agent tool with a general-purpose agent. The agent should:
 - Use WebSearch to find 5-10 relevant sources
 - Use WebFetch to read the most promising 3-5 sources

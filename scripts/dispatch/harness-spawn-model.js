@@ -97,11 +97,12 @@ function main(argv) {
     return 2;
   }
   const out = harnessSpawnModel(role);
+  const stated = out.spawn_model_param ? `model: the app's choice (short name ${out.spawn_model_param})` : out.model;
   if (json) {
-    process.stdout.write(JSON.stringify(out, null, 2) + "\n");
+    process.stdout.write(JSON.stringify({ ...out, model: stated }, null, 2) + "\n");
   } else {
     process.stdout.write(
-      `${out.role} → ${out.model}${out.effort ? "@" + out.effort : ""} [alias ${out.alias || "none"}; spawn param ${out.spawn_model_param || "none (spec frontmatter decides)"}${out.spawn_effort_param && out.spawn_model_param ? ", effort " + out.spawn_effort_param : ""}]  (${out.source})  ${out.reason}\n`,
+      `${out.role} → ${stated}${out.effort ? "@" + out.effort : ""} [alias ${out.alias || "none"}; spawn param ${out.spawn_model_param || "none (spec frontmatter decides)"}${out.spawn_effort_param && out.spawn_model_param ? ", effort " + out.spawn_effort_param : ""}]  (${out.source})  ${out.reason}\n`,
     );
     if (out.unservable) process.stdout.write(`  CANNOT SPAWN AS PINNED: ${out.unservable_reason}\n`);
     if (out.warning) process.stdout.write(`  warning: ${out.warning}\n`);

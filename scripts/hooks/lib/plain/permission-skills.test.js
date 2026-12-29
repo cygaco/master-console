@@ -10,6 +10,7 @@ const cat = require("./catalog");
 const MEMBERS = [
   "session/turbo", "turbo", "permissions/authorized", "scan/turbo-spend",
   "mode/adhoc", "mode/oneshot", "mode/solo", "mode/sprint", "session/resume",
+  "mode/vibe", "mode/agile",
   "hooks/add", "hooks/disable", "karpathy/run", "mc/uninstall", "mc/permissions",
 ];
 

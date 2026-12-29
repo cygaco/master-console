@@ -1,4 +1,5 @@
 "use strict";
+const servedModel = require("../hooks/lib/served-model");
 const HUNTER_ROLE = "security_claude_hunter";
 const IN_PROCESS_SHAPE = "in-process-agent";
 const SUBPROCESS_CLAUDE_SHAPE = "subprocess-claude";
@@ -52,6 +53,9 @@ function boundHunterRecordsFor(records, { panelRunId, sprintId = null, packetSha
   );
 }
 
+const hunterModelReason = (r) =>
+  `${servedModel.servedProblem(r)}: no signed record of this run and packet shows a Claude model that may give this review; run the Claude review again in a fresh session`;
+
 function hunterVerdictFor(records, { panelRunId, sprintId, packetSha, verify, sinceMs, untilMs, carrierIds } = {}) {
   const out = (verdict, record, reason) => ({ verdict, record, reason });
   const bound = boundHunterRecordsFor(records, { panelRunId, sprintId: null, packetSha, verify });
@@ -65,13 +69,15 @@ function hunterVerdictFor(records, { panelRunId, sprintId, packetSha, verify, si
   };
   const named = (r) =>
     carrierIds == null || (Array.isArray(carrierIds) && typeof r.dispatch_id === "string" && carrierIds.includes(r.dispatch_id));
-  const carrier = bound.find((r) => isLive(r) && isClean(r) && inWindow(r) && named(r) && ofSprint(r)) || null;
+  const eligible = bound.filter((r) => isLive(r) && isClean(r) && inWindow(r) && named(r) && ofSprint(r));
+  const carrier = eligible.find(servedModel.servedVerified) || null;
   if (bound.some((r) => String(r.verdict).toLowerCase() === "fail")) {
     return out("fail", carrier, "a signed hunter record of this run and packet says fail");
   }
   if (bound.some((r) => !isLive(r) || !isClean(r))) {
     return out("error", carrier, "a signed hunter record of this run and packet is not a live pass or warn");
   }
+  if (!carrier && eligible.length) return out("error", null, hunterModelReason(eligible[0]));
   if (!carrier) {
     return out("error", null, carrierIds == null
       ? "no live signed hunter pass or warn for this run and packet inside the time bounds"

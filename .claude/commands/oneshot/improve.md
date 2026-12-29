@@ -1,4 +1,5 @@
 ---
+shown: false
 description: Update preflight passes based on gaps discovered during runs. Modifies the check skills themselves.
 user-invocable: true
 ---

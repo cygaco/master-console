@@ -13,7 +13,8 @@ const TRACKER_FILE_CHECKS = ["required-paths", "work-log-session-id", "definitio
 function makeProject() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "trackers-init-"));
   fs.cpSync(path.join(REPO, "trackers", "templates"), path.join(root, "trackers", "templates"), { recursive: true });
-  for (const rel of ["scripts/trackers/init.js", "scripts/trackers/validate.js", "scripts/sprint/project-root.js", "scripts/hooks/lib/tool-path.js"]) {
+  const lib = ["tool-path", "mode-lifecycle", "paths", "paths.generated"].map((n) => `scripts/hooks/lib/${n}.js`);
+  for (const rel of ["scripts/trackers/init.js", "scripts/trackers/validate.js", "scripts/sprint/project-root.js", ...lib]) {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.copyFileSync(path.join(REPO, rel), path.join(root, rel));
   }

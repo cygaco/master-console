@@ -6,9 +6,22 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const CHECKS_BASE = ['allowlist', 'filetype', 'name', 'email', 'local-path', 'quote', 'attribution', 'seed'];
+const CHECKS_BASE = ['allowlist', 'filetype', 'name', 'email', 'local-path', 'quote', 'attribution', 'claim', 'seed'];
 
-const CONTENT_CHECKS = ['name', 'email', 'local-path', 'quote', 'attribution'];
+const CONTENT_CHECKS = ['name', 'email', 'local-path', 'quote', 'attribution', 'claim'];
+
+const CLAIM_DIGESTS = [
+  'f1dfe16914c5f58b71b62d275d95fd6c9e7f1588d4a0e0c3a180aa8f10aa597f',
+  '3b520bab7261213e213d4dc294b3af7ba9e33c5a1b46d481d0ef6444c35bf480',
+  '0ffc4a59ff5582d4d4279d5ec6348d936558d791591c68be2d91edfa92391fff',
+];
+const CLAIM_LENGTHS = [
+  [5, 4, 6],
+  [2, 3, 2],
+  [2, 3, 7, 8],
+];
+const CLAIM_UNSEEN_RE = /[\p{Cf}\p{M}\p{Default_Ignorable_Code_Point}]+/u;
+const CLAIM_ENTITY_RE = /&(?:shy|zwnj|zwj|lrm|rlm|ZeroWidthSpace|NoBreak);?/gi;
 
 class CannotRun extends Error {}
 
@@ -321,6 +334,71 @@ function matchQuote(text, fp) {
   return hits;
 }
 
+function claimPieces(text) {
+  const flat = [];
+  splitLines(text.replace(CLAIM_ENTITY_RE, '\u200b')).forEach((ln, i) => {
+    let openEnd = false;
+    for (const seg of ln.normalize('NFKD').split(CLAIM_UNSEEN_RE)) {
+      const glued = openEnd && /^[\p{L}\p{N}]/u.test(seg);
+      tokens(seg).forEach((t, k) => flat.push([t, i + 1, glued && k === 0]));
+      openEnd = /[\p{L}\p{N}]$/u.test(seg);
+    }
+  });
+  return flat;
+}
+
+const CLAIM_HIDDEN = 1;
+const CLAIM_VISIBLE = 2;
+function matchClaim(text) {
+  const flat = claimPieces(String(text));
+  const stream = flat.map((piece) => piece[0]).join('');
+  const sep = new Uint8Array(stream.length);
+  const starts = [];
+  let offset = 0;
+  for (const [word, line, soft] of flat) {
+    sep[offset] = soft ? CLAIM_HIDDEN : CLAIM_VISIBLE;
+    starts.push([offset, line]);
+    offset += word.length;
+  }
+  const read = (at, lengths) => {
+    const words = [];
+    for (const length of lengths) {
+      const end = at + length;
+      if (end > stream.length || !sep[at]) return null;
+      for (let k = at + 1; k < end; k++) if (sep[k] === CLAIM_VISIBLE) return null;
+      words.push(stream.slice(at, end));
+      at = end;
+    }
+    return at === stream.length || sep[at] ? words.join(' ') : null;
+  };
+  const hits = [];
+  const seen = new Set();
+  for (const [at, line] of starts) {
+    if (seen.has(line)) continue;
+    const found = CLAIM_LENGTHS.some((lengths, p) => {
+      const words = read(at, lengths);
+      return words !== null && sha256(words) === CLAIM_DIGESTS[p];
+    });
+    if (found) {
+      seen.add(line);
+      hits.push({ check: 'claim', line });
+    }
+  }
+  return hits;
+}
+
+function claimDigestsOk(list, lengths) {
+  const dense = (a, ok) => {
+    for (let i = 0; i < a.length; i++) if (!Object.hasOwn(a, i) || !ok(a[i])) return false;
+    return true;
+  };
+  if (!Array.isArray(list) || list.length !== 3 || !Array.isArray(lengths) || lengths.length !== 3) return false;
+  if (!dense(list, (d) => typeof d === 'string' && /^[0-9a-f]{64}$/.test(d))) return false;
+  const isLength = (n) => Number.isInteger(n) && n >= 1 && n <= 32;
+  if (!dense(lengths, (w) => Array.isArray(w) && w.length > 0 && dense(w, isLength))) return false;
+  return new Set(list).size === list.length;
+}
+
 function wholeAddress(line, start, end) {
   const after = line.slice(end);
   if (/^\.*[\p{L}\p{N}\-]/u.test(after)) return false;
@@ -464,6 +542,7 @@ function scanCore(text, fp) {
     ...matchLocalPath(text),
     ...matchQuote(text, fp),
     ...matchAttribution(text),
+    ...matchClaim(text),
   ];
 }
 
@@ -1266,6 +1345,7 @@ function run(opts) {
 }
 
 function runInner(opts) {
+  if (!claimDigestsOk(CLAIM_DIGESTS, CLAIM_LENGTHS)) throw new CannotRun('claim digests malformed');
   if (!opts.root || typeof opts.root !== 'string') throw new CannotRun('--root required');
   const root = path.resolve(opts.root);
   let st;
@@ -1682,7 +1762,7 @@ function main(argv) {
   return report.exit;
 }
 
-module.exports = { canonText, tokens, globToRegExp, isUtf16Bom, classifySourceFile, sourceEntries, digestSources, loadFingerprints, scanText, run, selfTest, NARR_CHECKS, scanNarrative, buildNarrativeContext, loadNarrativeAllowlist, loadHistoryPlaces, lineSha };
+module.exports = { CONFUSABLES, canonText, tokens, globToRegExp, isUtf16Bom, classifySourceFile, sourceEntries, digestSources, loadFingerprints, scanText, run, selfTest, NARR_CHECKS, scanNarrative, buildNarrativeContext, loadNarrativeAllowlist, loadHistoryPlaces, lineSha };
 
 if (require.main === module) {
   let code = 2;

@@ -121,9 +121,9 @@
       "tool_finding_line": 78
     },
     {
-      "site_id": "scripts/hooks/secret-guard.js:89",
+      "site_id": "scripts/hooks/secret-guard.js:94",
       "file": "scripts/hooks/secret-guard.js",
-      "line": 89,
+      "line": 94,
       "disposition": "not-a-defect",
       "polarity_provenance": "manual-by-read",
       "decision_semantics_quote": "this catch's only reachable causes are JSON.parse(input) failing (L9) or a property read on a non-object payload — both \"could not check\" on a credential guard's own decision path, never \"nothing to check\" (the absent-input L15 and .env-skip L18 paths already exit 0 explicitly, outside this catch). Fail closed: an unparseable payload must not let a secret slip through unscanned.",

@@ -39,6 +39,9 @@ const SIGNED_FIELDS = Object.freeze([
   "panel_change_sha256",
   "packet_hunter_dispatch_ids",
   "panel_packet",
+  "requested_model",
+  "served_model",
+  "served_source",
 ]);
 
 let _cachedSecret;

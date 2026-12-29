@@ -49,6 +49,8 @@ Read `$OUTDIR/manifest.json` to confirm which providers succeeded before proceed
 Use the Agent tool with a general-purpose agent. Claude has no deep research API,
 so we compensate with iterative multi-round searching.
 
+Its model is the app's choice; report the model the start line or `node scripts/models/served.js` names, never the one that was asked for.
+
 Read `$OUTDIR/brief.json` first to get the research question and `claude_instructions`.
 
 Agent prompt — fill in `{brief_content}` from `$OUTDIR/brief.json`:

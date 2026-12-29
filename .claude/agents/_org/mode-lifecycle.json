@@ -1,18 +1,29 @@
 {
   "$schema": "mc/mode-lifecycle/v0.1",
-  "_doc": "THE single source of truth for what each Alex MODE requires — roster, persistent-team requirement, lifecycle bindings, provider tier, dispatch profile, and teardown policy. Readers RESOLVE FROM HERE so a mode's roster is edited in ONE place: scripts/hooks/lib/mode-lifecycle.js (the shared reader), scripts/hooks/session-start.js (the persistent-team-init directive), and scripts/hooks/team-guard.js (the bootstrap-face allow-list) all derive their required-team-by-mode from this file. De-duplicates the formerly-hardcoded TEAM_MODES map (session-start) + FACE_TYPES literal (team-guard). The fail-closed drift validator scripts/checks/mode-lifecycle-registry.js earns it: the readers' fail-open FALLBACK constants must MATCH this registry or it exits non-zero. Mode resolution itself (mode.json → mode string) lives in lib/mode.js#getMode; this registry maps the resolved mode → its lifecycle contract. It does NOT build any gate from this; it only makes this the source the existing readers READ.",
+  "_doc": "THE single source of truth for what each Alex MODE requires — roster, persistent-team requirement, lifecycle bindings, provider tier, dispatch profile, and teardown policy. Readers RESOLVE FROM HERE so a mode's roster is edited in ONE place: scripts/hooks/lib/mode-lifecycle.js (the shared reader), scripts/hooks/session-start.js (the persistent-team-init directive), and scripts/hooks/team-guard.js (the bootstrap-face allow-list) all derive their required-team-by-mode from this file. De-duplicates the formerly-hardcoded TEAM_MODES map (session-start) + FACE_TYPES literal (team-guard). The fail-closed drift validator scripts/checks/mode-lifecycle-registry.js earns it: the readers' fail-open FALLBACK constants must MATCH this registry or it exits non-zero. Mode resolution itself (mode.json → mode string) lives in lib/mode.js#getMode; this registry maps the resolved mode → its lifecycle contract. Name resolution (a saved or typed word -> stable id) reads the name, answers_to, shown, can_default and unknown_runs_as fields through scripts/hooks/lib/mode-lifecycle.js. It does NOT build any gate from this; it only makes this the source the existing readers READ.",
   "version": "v0.1",
   "description": "Mode-Lifecycle Registry — mode → required-team/roster + bindings + provider-tier + dispatch-profile + teardown.",
   "_field_meaning": {
+    "name": "the shown name of the mode. The mode key is its stable id, which never changes (file names, event names, team names, saved records).",
+    "answers_to": "every word that selects the mode: its name, its id and older names. No word belongs to two modes.",
+    "shown": "true if the mode is listed to people (setup, tables, menus).",
+    "can_default": "true for the one mode used when nothing is saved.",
+    "unknown_runs_as": "top level: the mode id a saved value runs as when it is unreadable or not a known word. Never the default.",
+    "session_brief": "optional, the default mode only: the page under .claude/commands/mode/ whose session-brief block scripts/hooks/vibe-brief.js prints at session start.",
     "roster": "ordered role ids that make up the mode's working set (incl. the lead face). The persistent-team faces are roster minus 'alpha' (alpha is the harness session, not a spawned teammate). References .claude/agents/_org/role-registry.json by id.",
-    "requires_team": "true if the mode operates through a persistent team that must be stood up (sprint, adhoc); false if the lead runs standalone (solo, oneshot).",
+    "requires_team": "true if the mode operates through a persistent team that must be stood up (sprint); false if the lead starts no team up front (solo, adhoc, oneshot).",
     "bindings": "which lifecycle artifacts the mode requires be present/active: sprint | epic | tracker | planning. Empty = no binding requirement.",
     "provider_tier": "placeholder model-tier label for the mode's dispatch budget (T1 default). Not consumed as a gate.",
     "dispatch_profile_ref": "forward-ref into .claude/agents/_org/dispatch-contract.json for the mode's dispatch profile. The concrete per-mode profile anchor is carried here as the seam.",
     "teardown": "policy for when the mode's team/state is torn down: none | session-end | run-end | phase-boundary."
   },
+  "unknown_runs_as": "solo",
   "modes": {
     "solo": {
+      "name": "solo",
+      "answers_to": ["solo"],
+      "shown": true,
+      "can_default": false,
       "roster": [],
       "requires_team": false,
       "bindings": [],
@@ -21,14 +32,23 @@
       "teardown": { "policy": "none", "_note": "Alpha works directly — no team to tear down." }
     },
     "adhoc": {
+      "name": "vibe",
+      "answers_to": ["vibe", "adhoc"],
+      "shown": true,
+      "can_default": true,
+      "session_brief": ".claude/commands/mode/vibe.md",
       "roster": ["alpha", "beta", "gamma"],
-      "requires_team": true,
+      "requires_team": false,
       "bindings": [],
       "provider_tier": "T1",
       "dispatch_profile_ref": "dispatch-contract.json#/role_classes",
-      "teardown": { "policy": "session-end", "_note": "α + β + γ persistent team; γ dispatches the build chain." }
+      "teardown": { "policy": "session-end", "_note": "No team is started up front; α, β and γ are called when the work needs them, and γ dispatches the build chain. Any team called is torn down at session end." }
     },
     "oneshot": {
+      "name": "oneshot",
+      "answers_to": ["oneshot"],
+      "shown": false,
+      "can_default": false,
       "roster": ["delta"],
       "requires_team": false,
       "bindings": ["planning"],
@@ -37,6 +57,10 @@
       "teardown": { "policy": "run-end", "_note": "δ runs standalone and dispatches the full build chain directly." }
     },
     "sprint": {
+      "name": "agile",
+      "answers_to": ["agile", "sprint"],
+      "shown": true,
+      "can_default": false,
       "roster": ["alpha", "epsilon", "beta"],
       "requires_team": true,
       "bindings": ["sprint", "epic", "tracker", "planning"],

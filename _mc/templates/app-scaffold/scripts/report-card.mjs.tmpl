@@ -1,0 +1,474 @@
+#!/usr/bin/env node
+// report-card.mjs: the ten-line report card (`npm run report-card`). Ten questions to ask about the app, each
+// answered with a number or a yes/no and where it was read, or "not checked yet" with the one thing to do.
+//
+// It only reads: the project's files and what `npm run check` left in .mc/check/. It uses no network, writes nothing
+// and starts no program. It reports and never fails: the exit code is always 0. A line whose evidence file is there
+// but cannot be read says "not measured" and names it.
+//
+// Usage: npm run report-card            node scripts/report-card.mjs
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const RECORD = ".mc/check/last.json";
+const HISTORY = ".mc/check/history.jsonl";
+const AUDIT = ".mc/check/audit.json";
+const COPY_REPORT = ".mc/check/jscpd/jscpd-report.json";
+const COPY_LIMIT = ".copy-paste-baseline.json";
+const MIGRATIONS = "supabase/migrations";
+const RUN_CHECK = "run npm run check";
+
+const at = (rel) => path.join(ROOT, ...rel.split("/"));
+// Every read of a project file goes through here, with three answers: null when there is no file, its bytes, or
+// NotMeasured. Only a plain file within its size cap, reached through no link, is opened, so no file can hang the card.
+// NotMeasured is left to reach the card, which prints it in place of the line.
+const MAX_BYTES = 1024 * 1024;
+const INSTALL_RECORD = ".claude/framework-installed.json";
+// It lists every installed file, so it passes 1 MiB by design: a real install's measured 1,070,683 bytes.
+const INSTALL_RECORD_MAX_BYTES = 32 * 1024 * 1024;
+class NotMeasured extends Error {}
+function readPlain(rel) {
+  const unmeasured = (why) => new NotMeasured(`not measured: ${rel} ${why}`);
+  const parts = rel.split("/");
+  try {
+    for (let i = 1; i < parts.length; i += 1) {
+      if (!fs.lstatSync(at(parts.slice(0, i).join("/"))).isDirectory()) throw unmeasured("not a plain file");
+    }
+    const info = fs.lstatSync(at(rel));
+    if (!info.isFile()) throw unmeasured("not a plain file");
+    if (info.size > (rel === INSTALL_RECORD ? INSTALL_RECORD_MAX_BYTES : MAX_BYTES)) throw unmeasured("too large");
+    return fs.readFileSync(at(rel));
+  } catch (error) {
+    if (error instanceof NotMeasured) throw error;
+    if (error.code === "ENOENT") return null;
+    throw unmeasured("cannot be read");
+  }
+}
+// PowerShell's `>` can write UTF-16; both byte order marks are read.
+function read(rel) {
+  const bytes = readPlain(rel);
+  if (bytes === null) return null;
+  const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
+  return bytes.toString(utf16 ? "utf16le" : "utf8").replace(/^\uFEFF/, "");
+}
+// null also for a file that was read and is not JSON.
+function readJson(rel) {
+  const text = read(rel);
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+// Every line of the card goes through this: nothing read from a file can start a new line or steer the terminal.
+const printable = (text) => text.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, "?");
+const some = (names) => names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+const notYet = (thing) => `not checked yet — ${thing}`;
+
+// The record is believed only in the shape `npm run check` writes it.
+const STEP_NAMES = ["types", "lint", "tangles", "leftovers", "copy-paste", "unit tests", "sign-in safety tests", "auth seam", "browser test"];
+const isoTime = (v) => typeof v === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(v) && !Number.isNaN(Date.parse(v));
+const isStep = (s) => STEP_NAMES.includes(s?.name) && typeof s.ok === "boolean" && typeof s.skipped === "boolean";
+// Each of the check's steps once. Under `ok`, each passed, and only the browser test, the report-only leftovers and
+// a part the project does not have may have been skipped (the same rule as the done check).
+const everyStepOnce = (steps) => steps.length === STEP_NAMES.length && new Set(steps.map((s) => s.name)).size === STEP_NAMES.length;
+// The check leaves these out of a project without the part; the record then has ok, skipped and exit null.
+const OPTIONAL_STEPS = ["unit tests", "sign-in safety tests", "auth seam"];
+const maySkip = (s) => s.name === "browser test" || (s.name === "leftovers" && s.report_only === true) ||
+  (OPTIONAL_STEPS.includes(s.name) && s.exit === null);
+const isPass = (steps) => steps.every((s) => s.ok && (!s.skipped || maySkip(s)));
+const isRecord = (r) =>
+  r?.schema === "mc/check-record/v1" && typeof r.ok === "boolean" && isoTime(r.at) && isoTime(r.started_at) &&
+  Array.isArray(r.steps) && r.steps.every(isStep) && everyStepOnce(r.steps) && (!r.ok || isPass(r.steps));
+// Read when a line first asks, so a record that is not measured is said on each line that uses it.
+let loaded;
+function record() {
+  if (loaded === undefined) {
+    const found = readJson(RECORD);
+    loaded = isRecord(found) ? found : null;
+  }
+  return loaded;
+}
+const step = (name) => record()?.steps.find((s) => s.name === name) || null;
+// "passed", "failed", or null when the last check did not run that step.
+function result(name) {
+  const s = step(name);
+  if (!s || s.skipped) return null;
+  return s.ok ? "passed" : "failed";
+}
+const fromRecord = () => `${RECORD}, ${record().at}`;
+
+// ── 1. access rules ──────────────────────────────────────────────────────────────────────────────────────────────
+
+const NAME = '(?:"[^"]+"|\\w+)';
+const TABLE = `(${NAME}(?:\\s*\\.\\s*${NAME})?)`;
+const CREATE = new RegExp(`^\\s*create\\s+(?:unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?${TABLE}`, "i");
+const DROP = new RegExp(`^\\s*drop\\s+table\\s+(?:if\\s+exists\\s+)?${TABLE}`, "i");
+const RENAME = new RegExp(`^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?${TABLE}\\s+rename\\s+to\\s+(${NAME})`, "i");
+const SECURITY = new RegExp(`^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?${TABLE}[^"]*?\\b(enable|disable)\\s+row\\s+level\\s+security`, "i");
+
+// schema.table, with unquoted names in lower case as the database reads them.
+function tableName(text) {
+  const parts = text.match(/"[^"]+"|\w+/g).map((p) => (p.startsWith('"') ? p.slice(1, -1) : p.toLowerCase()));
+  return parts.length > 1 ? parts.join(".") : `public.${parts[0]}`;
+}
+
+// The SQL without its comments, quoted strings and dollar-quoted bodies, so words written in them are not read as
+// statements. Quoted names stay, with their semicolons replaced so that none splits a statement. null when the scan cannot follow it: something is never closed, or a dollar-quoted body (code this scan does
+// not read) creates a table or speaks of row level security.
+function bareSql(sql) {
+  const opening = /--|\/\*|'|"|(?<![\w$])\$(?:[A-Za-z_]\w*)?\$/g;
+  let out = "";
+  let from = 0;
+  let m;
+  while ((m = opening.exec(sql))) {
+    const open = m[0];
+    let end = -1;
+    let kept = " ";
+    if (open === "--") {
+      const line = sql.indexOf("\n", m.index);
+      end = line < 0 ? sql.length : line;
+    } else if (open === "/*") {
+      const marks = /\/\*|\*\//g; // block comments nest
+      marks.lastIndex = m.index;
+      let depth = 0;
+      let mark;
+      while (end < 0 && (mark = marks.exec(sql))) {
+        depth += mark[0] === "/*" ? 1 : -1;
+        if (!depth) end = marks.lastIndex;
+      }
+    } else if (open === "'" || open === '"') {
+      // A quote is written twice inside itself; in E'...' a backslash also escapes.
+      const escapes = open === "'" && /(?<![\w$])[eE]$/.test(sql.slice(Math.max(0, m.index - 2), m.index));
+      for (let i = m.index + 1; i < sql.length; i += 1) {
+        if (escapes && sql[i] === "\\") i += 1;
+        else if (sql[i] !== open) continue;
+        else if (sql[i + 1] === open) i += 1;
+        else {
+          end = i + 1;
+          break;
+        }
+      }
+      kept = open === '"' ? sql.slice(m.index, end).replace(/;/g, "\u0001") : "''";
+    } else {
+      const close = sql.indexOf(open, opening.lastIndex);
+      if (close >= 0) {
+        if (/row\s+level\s+security|create\s+(unlogged\s+)?table/i.test(sql.slice(opening.lastIndex, close))) return null;
+        end = close + open.length;
+        kept = "''";
+      }
+    }
+    if (end < 0) return null;
+    out += sql.slice(from, m.index) + kept;
+    from = opening.lastIndex = end;
+  }
+  return out + sql.slice(from);
+}
+
+// A text scan of the migrations in file name order, not a question put to the database.
+function tables() {
+  let files = [];
+  try {
+    files = fs.readdirSync(at(MIGRATIONS)).filter((f) => f.endsWith(".sql")).sort();
+  } catch {
+    /* no migrations folder */
+  }
+  const open = new Map();
+  const unread = [];
+  for (const file of files) {
+    const text = read(`${MIGRATIONS}/${file}`);
+    const sql = text === null ? null : bareSql(text);
+    if (sql === null) {
+      unread.push(file);
+      continue;
+    }
+    for (const statement of sql.split(";")) {
+      let m;
+      if ((m = CREATE.exec(statement))) open.set(tableName(m[1]), true);
+      else if ((m = DROP.exec(statement))) open.delete(tableName(m[1]));
+      else if ((m = RENAME.exec(statement))) {
+        const from = tableName(m[1]);
+        if (!open.has(from)) continue;
+        // The new name stays in the old one's schema.
+        open.set(from.slice(0, from.lastIndexOf(".") + 1) + tableName(m[2]).slice("public.".length), open.get(from));
+        open.delete(from);
+      }
+      else if ((m = SECURITY.exec(statement))) {
+        const name = tableName(m[1]);
+        if (open.has(name)) open.set(name, m[2].toLowerCase() === "disable");
+      }
+    }
+  }
+  return { all: open.size, without: [...open].filter(([, bare]) => bare).map(([name]) => name), unread };
+}
+
+function accessRules() {
+  const { all, without, unread } = tables();
+  let scan = all
+    ? `${without.length} of ${all} tables created without row level security${without.length ? `: ${some(without)}` : ""} (text scan of ${MIGRATIONS})`
+    : `tables not checked yet — a text scan finds no table created in ${MIGRATIONS}; put each table's SQL there`;
+  if (unread.length) scan = `row level security unverified — the text scan cannot read ${some(unread)} in ${MIGRATIONS}; check each table by hand`;
+  const safety = result("sign-in safety tests");
+  const tests = safety ? `sign-in safety tests ${safety} (${fromRecord()})` : `sign-in safety tests ${notYet(RUN_CHECK)}`;
+  return `${scan}; ${tests}; a logged-out read is not checked yet — try to read each table while signed out`;
+}
+
+// ── 2. keys in the code ──────────────────────────────────────────────────────────────────────────────────────────
+
+const KEY_SHAPES = [
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----/,
+  /\bsk_live_[A-Za-z0-9]{10,}/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\bsb_secret_[A-Za-z0-9_-]{20,}/,
+  /service_role\w{0,64}["'`]?\s*[:=]\s*["'`]?(?=[A-Za-z_.-]*\d)[A-Za-z0-9_.-]{40,}/i,
+];
+// A Supabase service key names its role only inside its encoded middle part.
+// The line is cut into dotted runs once, so the time grows with its length and no faster.
+function serviceToken(line) {
+  return (line.match(/[\w.-]+/g) || []).some((run) => {
+    const parts = run.split(".");
+    return parts.some((payload, i) => {
+      const head = i ? parts[i - 1].indexOf("eyJ") : -1;
+      if (head < 0 || head + 3 >= parts[i - 1].length || !parts[i + 1]) return false;
+      if (!payload.startsWith("eyJ") || payload.length < 4) return false;
+      return /"role"\s*:\s*"service_role"/.test(Buffer.from(payload, "base64url").toString("utf8"));
+    });
+  });
+}
+const holdsKey = (line) => KEY_SHAPES.some((shape) => shape.test(line)) || serviceToken(line);
+
+// The project's files are listed by walking its folders: no program is started to list them.
+const SKIP_ANYWHERE = new Set(["node_modules", ".git", ".next"]);
+// Tools and build output, not the app.
+const SKIP_AT_ROOT = new Set([".mc", ".claude", "_mc", "out", "build", "coverage", "test-results", "playwright-report"]);
+// Keys belong in env files, so those are not read. The list is fixed: nothing the project writes becomes a pattern.
+const isEnvFile = (name) => name === ".env" || name.startsWith(".env.");
+const MAX_FILES = 20_000;
+
+// What the framework installed is not the app's code. Its install record names each path it wrote (`assets[].dest`
+// and `generated[]`, relative to the project); exactly those paths are left out. With no record nothing is.
+function frameworkPaths() {
+  const installed = readJson(INSTALL_RECORD);
+  const listed = [
+    ...(Array.isArray(installed?.assets) ? installed.assets.map((a) => a?.dest) : []),
+    ...(Array.isArray(installed?.generated) ? installed.generated : []),
+  ];
+  return new Set(listed.filter((p) => typeof p === "string").map((p) => p.replace(/\\/g, "/")));
+}
+
+// Links are not followed: a Dirent for one is neither a file nor a folder.
+function projectFiles() {
+  const installed = frameworkPaths();
+  const files = [];
+  const folders = [""];
+  while (folders.length && files.length <= MAX_FILES) {
+    const dir = folders.pop();
+    let entries = [];
+    try {
+      entries = fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true });
+    } catch {
+      /* a folder that cannot be listed */
+    }
+    for (const e of entries) {
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (installed.has(rel)) continue;
+      if (e.isDirectory()) {
+        if (!SKIP_ANYWHERE.has(e.name) && !(!dir && SKIP_AT_ROOT.has(e.name))) folders.push(rel);
+      } else if (e.isFile() && !isEnvFile(e.name)) files.push(rel);
+    }
+  }
+  return { files: files.slice(0, MAX_FILES).sort(), cut: files.length > MAX_FILES };
+}
+
+function keys() {
+  const history = "history is not checked yet — run a secret scanner over the history";
+  const { files, cut } = projectFiles();
+  const hits = [];
+  let scanned = 0;
+  let unread = 0;
+  for (const file of files) {
+    const text = read(file); // a file that is not measured takes the whole line: no count stands without it
+    if (text === null || text.includes("\0")) {
+      unread += 1;
+      continue;
+    }
+    scanned += 1;
+    // The place is named, never the line: the card must not repeat a key.
+    const place = holdsKey(file) ? "a file whose name holds a key" : file;
+    text.split("\n").forEach((line, i) => holdsKey(line) && hits.push(`${place}:${i + 1}`));
+  }
+  const skipped = (unread ? `, ${unread} non-text or vanished files not read` : "") + (cut ? `, stopped at ${MAX_FILES} files` : "");
+  return `${hits.length} found${hits.length ? `: ${some(hits)}` : ""} (common key shapes in ${scanned} project files outside the ignored folders and .env files; framework files left out${skipped}); ${history}`;
+}
+
+// ── 3 and 5. tests ───────────────────────────────────────────────────────────────────────────────────────────────
+
+const TEST_ROOTS = ["src", "tests", "test", "e2e", "__tests__"]; // the app's own; other folders hold tools
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+
+function testFiles(dir) {
+  let entries;
+  try {
+    if (!fs.lstatSync(at(dir)).isDirectory()) return []; // a linked folder is not the app's
+    entries = fs.readdirSync(at(dir), { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap((e) => {
+    const rel = `${dir}/${e.name}`;
+    if (e.isDirectory()) return e.name === "node_modules" ? [] : testFiles(rel);
+    return TEST_FILE.test(e.name) ? [rel] : [];
+  });
+}
+const allTests = TEST_ROOTS.flatMap(testFiles).sort();
+// camelCase and snake_case names read as words: logIn.test.ts is "log-in".
+const words = (file) => path.basename(file).replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase().replace(/_/g, "-");
+
+// The step of `npm run check` that runs a test file, or null when the check does not run it.
+function stepOf(file) {
+  if (file.startsWith("tests/unit/")) return "unit tests";
+  if (file === "tests/smoke.spec.ts") return "browser test";
+  if (file === "src/lib/supabase/safe-next.test.mjs") return "sign-in safety tests";
+  return null;
+}
+// A file changed after the recorded run started may not have run in it.
+const ranInRecord = (file) => Boolean(record()) && fs.statSync(at(file)).mtimeMs <= Date.parse(record().started_at);
+
+function crossUser() {
+  const files = allTests.filter((f) => /isolation|cross-?user/.test(words(f)));
+  if (!files.length) return notYet("needs a test that signs in as two users (name its file with isolation or cross-user)");
+  // The record holds one result per step, none per file, so no result is claimed for this test.
+  return `a test exists (${some(files)}); its own result is not recorded`;
+}
+
+const JOURNEYS = [
+  ["sign-up", /sign-?up|regist(er|ration)/],
+  ["login", /(^|[^a-z])(log-?in|sign-?in)([^a-z]|$)/],
+  ["payment", /(^|[^a-z])(payments?|checkout|billing)([^a-z]|$)/],
+  ["main action", /(^|[^a-z])(main-?action|main-?flow|core-?flow)([^a-z]|$)/],
+];
+
+function journeys() {
+  const have = [];
+  const missing = [];
+  const used = [];
+  for (const [label, pattern] of JOURNEYS) {
+    const file = allTests.find((f) => pattern.test(words(f)));
+    if (!file) missing.push(label);
+    else {
+      have.push(`${label} (${file})`);
+      used.push(file);
+    }
+  }
+  const named = `${have.length} of ${JOURNEYS.length} have a test file by name${have.length ? `: ${have.join(", ")}` : ""}${missing.length ? `; none for ${missing.join(", ")}` : ""}`;
+  const stale = used.filter((f) => !stepOf(f) || (record() && !ranInRecord(f)));
+  const not = stale.length ? `; not run by the last check: ${some([...new Set(stale)])}` : "";
+  const steps = ["unit tests", "sign-in safety tests", "browser test"].filter(result).map((n) => `${n} ${result(n)}`);
+  const runs = steps.length ? `last check: ${steps.join(", ")} (${fromRecord()})` : `whether they pass is ${notYet(RUN_CHECK)}`;
+  return `${named}; ${runs}${not}`;
+}
+
+// ── 4, 6, 7. packages, alerts, databases ─────────────────────────────────────────────────────────────────────────
+
+function holes() {
+  const report = readJson(AUDIT);
+  const counts = report?.metadata?.vulnerabilities;
+  if (![counts?.high, counts?.critical, counts?.total].every(Number.isFinite)) {
+    const folder = fs.existsSync(at(".mc/check")) ? "" : " (after npm run check, which makes the folder)";
+    return notYet(`run npm audit --json > ${AUDIT}${folder}`);
+  }
+  const serious = Object.values(report.vulnerabilities || {}).filter((v) => ["high", "critical"].includes(v?.severity));
+  const fixable = serious.length ? `, ${serious.filter((v) => v.fixAvailable).length} of those packages with a fix` : "";
+  const saved = fs.statSync(at(AUDIT)).mtime.toISOString();
+  return `${counts.high + counts.critical} high or critical${fixable}, ${counts.total} in all (${AUDIT}, saved ${saved})`;
+}
+
+const ALERT_PACKAGES = ["@sentry/*", "@bugsnag/*", "rollbar", "@rollbar/*", "@honeybadger-io/*", "@highlight-run/*", "@datadog/browser-rum", "dd-trace", "newrelic"];
+const matches = (name, wanted) => (wanted.endsWith("*") ? name.startsWith(wanted.slice(0, -1)) : name === wanted);
+
+function alerts() {
+  const pkg = readJson("package.json");
+  const names = Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies });
+  const have = names.filter((n) => ALERT_PACKAGES.some((w) => matches(n, w)));
+  if (!have.length) return `${notYet("set up an alert")} (package.json has none of: ${ALERT_PACKAGES.join(", ")})`;
+  return `${some(have)} is in package.json; that an alert reaches someone is ${notYet("send one test error and see who is told")}`;
+}
+
+const databases = () => notYet("restore the latest backup of the live database into a separate test database and write down the date");
+
+// ── 8, 9, 10. checks, copy-paste, speed and leftovers ────────────────────────────────────────────────────────────
+
+// The share of this month's (UTC) check runs that failed; null with no run on file.
+function failedShare() {
+  const text = read(HISTORY);
+  if (text === null) return null;
+  const lines = text.split("\n");
+  const month = new Date().toISOString().slice(0, 7);
+  const runs = lines.flatMap((line) => {
+    try {
+      const run = JSON.parse(line);
+      return run.at.startsWith(month) && typeof run.ok === "boolean" ? [run] : [];
+    } catch {
+      return [];
+    }
+  });
+  if (!runs.length) return null;
+  const failed = runs.filter((r) => !r.ok).length;
+  return `${failed} of ${runs.length} runs failed this month, ${Math.round((100 * failed) / runs.length)}% (${HISTORY})`;
+}
+
+function checks() {
+  const last = record();
+  if (!last) return notYet(RUN_CHECK);
+  const skipped = last.steps.filter((s) => s.skipped).map((s) => s.name);
+  const left = skipped.length ? `, not run: ${skipped.join(", ")}` : "";
+  return `last run: ${last.ok ? "ok" : "failed"} at ${last.at}${left} (${RECORD}); ${failedShare() || "no runs on file for this month"}`;
+}
+
+function copyPaste() {
+  const percent = readJson(COPY_REPORT)?.statistics?.total?.percentage;
+  if (!Number.isFinite(percent)) return notYet(RUN_CHECK);
+  const limit = readJson(COPY_LIMIT)?.percent;
+  if (!Number.isFinite(limit)) return `${percent}%, direction ${notYet(`${RUN_CHECK}, which writes ${COPY_LIMIT}`)} (${COPY_REPORT})`;
+  // The check lowers the limit to a better result, so the limit it replaced is in the record.
+  const was = step("copy-paste")?.was;
+  let direction = `the same as the limit ${limit}%`;
+  if (percent < limit) direction = `down from the limit ${limit}%`;
+  else if (percent > limit) direction = `up from the limit ${limit}%`;
+  else if (Number.isFinite(was) && was > percent) direction = `down from ${was}% before the last check`;
+  return `${percent}% of the code in src, ${direction} (${COPY_REPORT}, ${COPY_LIMIT})`;
+}
+
+function phoneAndLeftovers() {
+  const count = step("leftovers")?.found;
+  const left = Number.isFinite(count) ? `${count} leftovers (${fromRecord()}; npx knip lists them)` : `leftovers ${notYet(RUN_CHECK)}`;
+  return `${left}; speed ${notYet("measure the home page on a phone profile")}`;
+}
+
+// ── the card ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const CARD = [
+  ["Access rules on every database table, and a logged-out read fails", accessRules],
+  ["Live passwords or keys in the code", keys],
+  ["User A can reach user B's data", crossUser],
+  ["Known serious holes in third-party packages", holes],
+  ["Tests for sign-up, login, payment and the main action exist and pass", journeys],
+  ["Someone is told when the live app breaks", alerts],
+  ["Test and live databases are separate, and a backup was restored", databases],
+  ["The checks pass on every change", checks],
+  ["How much copy-paste, and which way it is going", copyPaste],
+  ["Fast on a phone, and how many leftovers", phoneAndLeftovers],
+];
+
+CARD.forEach(([question, answer], i) => {
+  let text;
+  try {
+    text = answer();
+  } catch (error) {
+    text = error instanceof NotMeasured ? error.message : notYet(`a file this line reads cannot be read; ${RUN_CHECK} and try again`);
+  }
+  console.log(`${i + 1}. ${question}: ${printable(text)}`);
+});

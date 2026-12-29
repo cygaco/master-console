@@ -73,6 +73,16 @@ function preloadFor(root, labs) {
   return preload;
 }
 
+function hunterTranscript(root, evidence) {
+  const id = `a${require("crypto").randomBytes(8).toString("hex")}`;
+  const config = path.join(root, "claude-config");
+  const dir = path.join(config, "projects", "p", "s", "subagents");
+  fs.mkdirSync(dir, { recursive: true });
+  const model = require("../dispatch/catalog").resolveModelAlias("opus");
+  fs.writeFileSync(path.join(dir, `agent-${id}.jsonl`), `${JSON.stringify({ type: "assistant", message: { model, content: [{ type: "text", text: fs.readFileSync(evidence, "utf8") }] } })}\n`);
+  return { args: ["--agent-id", id], env: { CLAUDE_CONFIG_DIR: config } };
+}
+
 let runs = 0;
 function runStep({ securityHit, labs, hunterVerdict = null, registry = REGISTRY, env: callerEnv }) {
   const root = projectRoot();
@@ -90,7 +100,8 @@ function runStep({ securityHit, labs, hunterVerdict = null, registry = REGISTRY,
       fs.writeFileSync(evidence, JSON.stringify({ verdict: hunterVerdict }));
       const henv = { ...env };
       delete henv.CLAUDE_PROJECT_DIR;
-      const rec = cp.spawnSync(process.execPath, [path.join(__dirname, "epsilon-runtime.js"), "record-inprocess", "--sprint", SPRINT, "--role", "security_claude_hunter", "--step", "gauntlet", "--evidence", evidence, "--packet", args[2]], { encoding: "utf8", env: henv, timeout: 60000 });
+      const t = hunterTranscript(root, evidence);
+      const rec = cp.spawnSync(process.execPath, [path.join(__dirname, "epsilon-runtime.js"), "record-inprocess", "--sprint", SPRINT, "--role", "security_claude_hunter", "--step", "gauntlet", "--evidence", evidence, "--packet", args[2], ...t.args], { encoding: "utf8", env: { ...henv, ...t.env }, timeout: 60000 });
       assert.ok(fs.existsSync(ledger), `the hunter record was written: ${rec.stdout} ${rec.stderr}`);
     }
     return cp.spawnSync(exe, ["-r", preload, ...args], { ...o, env, timeout: 60000 });

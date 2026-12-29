@@ -1696,4 +1696,6 @@ module.exports = {
   mergeHooks,
   convertLocalHooks,
   scanJson,
+  backupSettingsBefore,
+  backupLocalFile,
 };

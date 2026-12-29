@@ -114,6 +114,8 @@ const HOUR = 3600 * 1000;
 const T0 = 1_800_000_000_000;
 const TOOL = { path: "/opt/agy/agy", size: 10, mtimeMs: 5 };
 let caseNo = 0;
+const FAILED = (b) => `${b.cacheFile}.failed`;
+const failedDoc = (failedAt) => JSON.stringify({ schema: "mc/agy-models-failed/v1", failedAt });
 function bench(fetchRows = TODAY_ROWS) {
   const b = { cacheFile: path.join(dir, `case-${++caseNo}`, "agy-models.json"), clock: T0, tool: TOOL, calls: 0, rows: fetchRows };
   b.list = (extra = {}) =>
@@ -165,22 +167,28 @@ test("25 hours old, tool changed, marked stale or a missing id: fetched once", (
     assert.equal(b.read().staleMarked, false, label);
   }
 });
-test("a failed fetch keeps the old rows, and a second call within 10 minutes does not fetch", () => {
+test("a failed fetch gives no old rows, and a second call within 10 minutes does not fetch", () => {
   const b = bench();
   b.list();
   b.clock += 25 * HOUR;
   b.rows = new Error("timed out");
   const r = b.list();
-  assert.equal(r.source, "stale");
-  assert.deepEqual(r.rows, TODAY_ROWS);
-  assert.equal(b.read().lastFailureAt, b.clock);
+  assert.equal(r.source, "none");
+  assert.deepEqual(r.rows, []);
+  assert.equal(JSON.parse(fs.readFileSync(FAILED(b), "utf8")).failedAt, b.clock);
   b.clock += 9 * 60 * 1000;
-  assert.equal(b.list().source, "stale");
+  assert.equal(b.list().source, "none");
   assert.equal(b.calls, 2);
   b.clock += 2 * 60 * 1000;
   b.rows = OLD_ROWS;
   assert.equal(b.list().source, "fetched");
-  assert.equal(b.read().lastFailureAt, null);
+});
+test("a successful listing removes nothing at the failure file's name", () => {
+  const b = bench(OLD_ROWS);
+  fs.mkdirSync(path.dirname(b.cacheFile), { recursive: true });
+  fs.writeFileSync(FAILED(b), "not yours");
+  assert.equal(b.list().source, "fetched");
+  assert.equal(fs.readFileSync(FAILED(b), "utf8"), "not yours");
 });
 test("a failed or empty fetch with no earlier list gives none, and holds off for 10 minutes", () => {
   for (const bad of [new Error("refused"), []]) {
@@ -427,10 +435,11 @@ test("a folder that refuses new files: a failed listing gives no old rows, in th
   for (const [label, extra, calls] of [
     ["fresh", {}, 1],
     ["old", { fetchedAt: T0 - 25 * HOUR }, 1],
-    ["hold-off", { lastFailureAt: T0 }, 0],
+    ["hold-off", {}, 0],
   ]) {
     const b = bench(new Error("timed out"));
     plant(b.cacheFile, extra);
+    if (label === "hold-off") fs.writeFileSync(FAILED(b), failedDoc(T0));
     noNewFiles(b, () => {
       const r = b.list();
       assert.equal(r.source, "none", label);
@@ -474,6 +483,85 @@ test("a read-only cache file is not reused, and is not rewritten to find that ou
   });
 });
 
+const held = (b, fn) =>
+  withFs("renameSync", (real) => (from, to) => {
+    if (to === b.cacheFile) throw refusal("EPERM");
+    return real(from, to);
+  }, () =>
+    withFs("rmSync", (real) => (p, ...rest) => {
+      if (p === b.cacheFile) throw refusal("EBUSY");
+      return real(p, ...rest);
+    }, fn));
+const REFUSED = (b) => `${b.cacheFile}.refused`;
+
+test("a refused list that could be neither marked nor deleted is not used once the file is free again", () => {
+  const b = bench(OLD_ROWS);
+  const body = plant(b.cacheFile);
+  assert.equal(b.list().source, "fresh");
+  held(b, () => names.markStale({ cacheFile: b.cacheFile }));
+  assert.equal(fs.readFileSync(b.cacheFile, "utf8"), body, "the held file was changed");
+  b.clock += 1000;
+  const r = b.list();
+  assert.equal(r.source, "fetched", "the refused rows were used");
+  assert.deepEqual(r.rows, OLD_ROWS);
+  assert.equal(b.list().source, "fresh", "the newly fetched list is held back by the old refusal");
+  assert.deepEqual(fs.readdirSync(path.dirname(b.cacheFile)).filter((n) => n.endsWith(".tmp")), []);
+});
+test("after a failed listing a refused list gives no old rows, 25 hours on too", () => {
+  for (const [label, later] of [["at once", 1000], ["25 hours on", 25 * HOUR]]) {
+    const b = bench(new Error("timed out"));
+    plant(b.cacheFile);
+    held(b, () => names.markStale({ cacheFile: b.cacheFile }));
+    b.clock += later;
+    const r = b.list();
+    assert.equal(r.source, "none", label);
+    assert.deepEqual(r.rows, [], label);
+  }
+});
+test("when the refusal can be recorded nowhere, this process still does not reuse the list", () => {
+  const b = bench(OLD_ROWS);
+  plant(b.cacheFile);
+  held(b, () => noNewFiles(b, () => names.markStale({ cacheFile: b.cacheFile })));
+  assert.equal(fs.existsSync(REFUSED(b)), false);
+  b.clock += 1000;
+  assert.equal(b.list().source, "fetched", "the refused rows were used");
+});
+test("something at the refusal record's path that is no record: the saved list is not trusted", () => {
+  for (const [label, put] of [
+    ["damaged", (at) => fs.writeFileSync(at, "{ not json")],
+    ["another shape", (at) => fs.writeFileSync(at, JSON.stringify({ schema: "other/v1", fetchedAt: T0 - HOUR }))],
+    ["a folder", (at) => fs.mkdirSync(at)],
+  ]) {
+    const b = bench(OLD_ROWS);
+    plant(b.cacheFile);
+    put(REFUSED(b));
+    assert.equal(b.list().source, "fetched", label);
+  }
+});
+test("the refusal of an earlier list does not hold back a newer one", () => {
+  const b = bench(OLD_ROWS);
+  plant(b.cacheFile);
+  fs.writeFileSync(REFUSED(b), JSON.stringify({ schema: "mc/agy-models-refused/v1", fetchedAt: T0 - HOUR }));
+  assert.equal(b.list().source, "fresh");
+  assert.equal(b.calls, 0);
+});
+test("a temp file that was already there is not removed, by the probe or by a write", () => {
+  const b = bench(OLD_ROWS);
+  plant(b.cacheFile);
+  const FIXED = 1234567890123;
+  const theirs = [`${b.cacheFile}.${process.pid}.${FIXED}.tmp`, `${REFUSED(b)}.${process.pid}.${FIXED}.tmp`];
+  for (const f of theirs) fs.writeFileSync(f, "not yours");
+  const realNow = Date.now;
+  Date.now = () => FIXED;
+  try {
+    b.list();
+    names.markStale({ cacheFile: b.cacheFile });
+  } finally {
+    Date.now = realNow;
+  }
+  for (const f of theirs) assert.equal(fs.readFileSync(f, "utf8"), "not yours", f);
+});
+
 test("a cache path with .. in it is read and written at its resolved place", () => {
   const b = bench(OLD_ROWS);
   const resolved = b.cacheFile;
@@ -515,13 +603,125 @@ test("an old list agy has refused (marked stale) is not used", () => {
   }
   assert.equal(b.calls, 1);
 });
-test("an old list from the same agy binary, not marked, is used after a failed fetch", () => {
+test("an old list from the same agy binary, not marked, is not used after a failed fetch either", () => {
   const b = bench(new Error("timed out"));
   plant(b.cacheFile);
   b.clock += 25 * HOUR;
   const r = b.list();
-  assert.equal(r.source, "stale");
-  assert.deepEqual(r.rows, TODAY_ROWS);
+  assert.equal(r.source, "none");
+  assert.deepEqual(r.rows, []);
+});
+
+const NOT_LISTED = "gemini-not-listed";
+test("a failed listing with a fresh, unrefused list of the same tool gives no rows", () => {
+  const b = bench(new Error("timed out"));
+  plant(b.cacheFile);
+  const r = b.list({ wantId: NOT_LISTED });
+  assert.equal(r.source, "none");
+  assert.deepEqual(r.rows, []);
+  assert.ok(r.note);
+  assert.equal(b.calls, 1);
+});
+test("inside the 10-minute hold-off: no fetch and no rows; after it, fetched again", () => {
+  const b = bench(OLD_ROWS);
+  plant(b.cacheFile);
+  fs.writeFileSync(FAILED(b), failedDoc(T0));
+  b.clock += 9 * 60 * 1000;
+  const r = b.list({ wantId: NOT_LISTED });
+  assert.equal(r.source, "none");
+  assert.deepEqual(r.rows, []);
+  assert.equal(b.calls, 0);
+  b.clock += 2 * 60 * 1000;
+  assert.equal(b.list({ wantId: NOT_LISTED }).source, "fetched");
+  assert.equal(b.calls, 1);
+});
+test("a failed listing writes only the failure file: the list's bytes are unchanged", () => {
+  const b = bench(new Error("timed out"));
+  const body = plant(b.cacheFile, { fetchedAt: T0 - 25 * HOUR });
+  b.list();
+  assert.equal(fs.readFileSync(b.cacheFile, "utf8"), body);
+  assert.deepEqual(JSON.parse(fs.readFileSync(FAILED(b), "utf8")), { schema: "mc/agy-models-failed/v1", failedAt: T0 });
+  assert.deepEqual(fs.readdirSync(path.dirname(b.cacheFile)).sort(), ["agy-models.json", "agy-models.json.failed"]);
+});
+test("a missing, unreadable or malformed failure file means no hold-off", () => {
+  const text = (body) => (at) => fs.writeFileSync(at, body);
+  for (const [label, put] of [
+    ["missing", () => {}],
+    ["damaged", text("{ not json")],
+    ["another shape", text(JSON.stringify({ schema: "other/v1", failedAt: T0 }))],
+    ["no time", text(JSON.stringify({ schema: "mc/agy-models-failed/v1" }))],
+    ["a time as text", text(failedDoc(String(T0)))],
+    ["a number too large to hold", (at) => fs.writeFileSync(at, '{"schema":"mc/agy-models-failed/v1","failedAt":1e999}')],
+    ["a folder", (at) => fs.mkdirSync(at)],
+  ]) {
+    const b = bench();
+    fs.mkdirSync(path.dirname(b.cacheFile), { recursive: true });
+    put(FAILED(b));
+    assert.equal(b.list().source, "fetched", label);
+  }
+});
+test("a mark made while another call's listing was failing stays, and the marked rows are not used", () => {
+  const b = bench(OLD_ROWS);
+  plant(b.cacheFile);
+  const first = b.list({
+    wantId: NOT_LISTED,
+    fetch: () => {
+      names.markStale({ cacheFile: b.cacheFile });
+      throw new Error("timed out");
+    },
+  });
+  assert.equal(b.read().staleMarked, true, "the failed listing rewrote the list");
+  assert.equal(first.source, "none");
+  const later = b.list();
+  assert.equal(later.source, "none");
+  assert.deepEqual(later.rows, []);
+});
+
+test("a list whose fetch time is not a finite number is no list, and servedList does not throw", () => {
+  for (const [label, at] of [
+    ["an object that cannot be read as text", '{"toString":1,"valueOf":1}'],
+    ["an empty object", "{}"],
+    ["a string", '"x"'],
+    ["a number too large to hold", "1e999"],
+    ["null", "null"],
+  ]) {
+    const b = bench(new Error("timed out"));
+    const body = plant(b.cacheFile).replace(`"fetchedAt":${T0}`, `"fetchedAt":${at}`);
+    fs.writeFileSync(b.cacheFile, body);
+    const r = b.list();
+    assert.equal(r.source, "none", label);
+    assert.deepEqual(r.rows, [], label);
+    names.markStale({ cacheFile: b.cacheFile });
+    assert.equal(fs.readFileSync(b.cacheFile, "utf8"), body, label);
+  }
+});
+test("a refusal record with no finite fetch time counts as a refusal", () => {
+  for (const [label, extra] of [
+    ["missing", {}],
+    ["a string", { fetchedAt: String(T0) }],
+    ["an object", { fetchedAt: {} }],
+    ["null", { fetchedAt: null }],
+  ]) {
+    const b = bench(OLD_ROWS);
+    plant(b.cacheFile);
+    fs.writeFileSync(REFUSED(b), JSON.stringify({ schema: "mc/agy-models-refused/v1", ...extra }));
+    assert.equal(b.list().source, "fetched", label);
+  }
+});
+test("an error of its own never hands back saved rows", () => {
+  const b = bench(OLD_ROWS);
+  plant(b.cacheFile);
+  const r = names.servedList({
+    cacheFile: b.cacheFile,
+    now: T0,
+    toolStat: () => TOOL,
+    get wantId() {
+      throw new Error("broken");
+    },
+  });
+  assert.equal(r.source, "none");
+  assert.deepEqual(r.rows, []);
+  assert.ok(r.note);
 });
 
 const safeSpawn = require("./safe-spawn");
@@ -587,10 +787,10 @@ test("a failed listing writes no dispatch record, never calls the breaker and na
         assert.ok(!/quota|exhaust|429|provider/i.test(r.note), r.note);
       });
     }
-    assert.ok(fs.existsSync(path.join(temp, "agy-models.json")), "the default cache file is under the runtime folder");
+    assert.ok(fs.existsSync(path.join(temp, "agy-models.json.failed")), "the default cache files are under the runtime folder");
     assert.equal(fs.readFileSync(completions, "utf8"), "before\n");
     assert.equal(fs.readFileSync(deaths, "utf8"), "before\n");
-    assert.deepEqual(fs.readdirSync(temp).sort(), ["agy-models.json", "dispatch-completions.jsonl", "dispatch-deaths.jsonl"]);
+    assert.deepEqual(fs.readdirSync(temp).sort(), ["agy-models.json.failed", "dispatch-completions.jsonl", "dispatch-deaths.jsonl"]);
     assert.deepEqual(breakerCalls, []);
   } finally {
     Object.assign(PATHS, savedPaths);

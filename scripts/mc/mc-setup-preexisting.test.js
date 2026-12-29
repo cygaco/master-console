@@ -196,6 +196,12 @@ test("every line of the health page that says to run the installer again carries
   }
 });
 
+test("the health page checks for retired files that still load", () => {
+  const text = shipped(".claude/commands/mc/health.md");
+  assert.match(text, /node scripts\/mc\/manifest\/validate\.js --json/);
+  assert.match(text, /`loadedLeftovers`/);
+});
+
 test("P3e a planted once-only claim file under .mc/first-build/ stops the install", { skip: SKIP, timeout: 600000 }, (t) => {
   const c = makeCase(t, "p3e");
   write(path.join(c.proj, ".mc/first-build/stop-guard.fired"), "2026-01-01T00:00:00.000Z\n");

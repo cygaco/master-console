@@ -4,6 +4,7 @@
 if (require.main === module) require("../sprint/project-root").requireProjectRoot("epic-plan");
 const fs = require("fs");
 const path = require("path");
+const { MODE, nameOf } = require("../hooks/lib/mode-lifecycle");
 const {
   slugify,
   isValidEpicId,
@@ -126,7 +127,7 @@ ${asList(p.openQuestions, "- None currently recorded.")}
 
 ## Session log
 ### ${date} — Session ${sessionId}
-- Agent(s): ${agent} · Mode: ${asText(p.mode, "sprint")}
+- Agent(s): ${agent} · Mode: ${asText(p.mode, nameOf(MODE.AGILE))}
 - Work performed: authored ${epicId} via /epic:plan (epic file + companion plan ${planRel}).
 - Files changed: trackers/epics/${epicFileBase}, _planning/epics/${epicId}.md · Paths changed: created the epic tracker file · Wirings changed: pending ROADMAP § Epics + TRACKER reconciliation (α at integration).
 - Decisions: see § Decisions · Issues discovered: None recorded at plan time.

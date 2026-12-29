@@ -698,6 +698,14 @@
       "introducedIn": "0.3.0",
       "docsToken": "paths.dispatchCompletionsFile"
     },
+    "servedModelsLog": {
+      "path": ".claude/runtime/served-models.jsonl",
+      "kind": "jsonl",
+      "owner": "runtime",
+      "mutable": true,
+      "introducedIn": "2.9.0",
+      "docsToken": "paths.servedModelsLog"
+    },
     "providerTmp": {
       "path": ".claude/runtime/.provider-tmp",
       "kind": "dir",

@@ -18,13 +18,16 @@ const c = {
   grn: "\x1b[38;5;48m",
 };
 
+const { MODE, defaultId, nameOf } = require("./mode-lifecycle");
+
 function renderBanner(info = {}) {
   const {
     branch = "?",
     uncommitted = 0,
     sessionId = "?",
-    mode = "adhoc",
+    mode = defaultId(),
   } = info;
+  const shownMode = nameOf(mode) || mode;
 
   const lines = [
     ``,
@@ -41,7 +44,7 @@ function renderBanner(info = {}) {
     `${c.b3}    ║${c.b5}                                                              ${c.b3}║${c.reset}`,
     `${c.b3}    ║${c.g}  ┌────────────────────────────────────────────────────────┐  ${c.b3}║${c.reset}`,
     `${c.b3}    ║${c.g}  │${c.gg}  Session ${c.w}${c.bold}${sessionId.padEnd(12)}${c.reset}${c.g}  │${c.gg}  Branch ${c.grn}${c.bold}${branch.padEnd(22)}${c.reset}${c.g}│  ${c.b3}║${c.reset}`,
-    `${c.b3}    ║${c.g}  │${c.gg}  Mode    ${c.gold}${c.bold}${mode.padEnd(12)}${c.reset}${c.g}  │${c.gg}  Files  ${c.w}${c.bold}${String(uncommitted).padEnd(22)}${c.reset}${c.g}│  ${c.b3}║${c.reset}`,
+    `${c.b3}    ║${c.g}  │${c.gg}  Mode    ${c.gold}${c.bold}${shownMode.padEnd(12)}${c.reset}${c.g}  │${c.gg}  Files  ${c.w}${c.bold}${String(uncommitted).padEnd(22)}${c.reset}${c.g}│  ${c.b3}║${c.reset}`,
     `${c.b3}    ║${c.g}  └────────────────────────────────────────────────────────┘  ${c.b3}║${c.reset}`,
     `${c.b3}    ║${c.b5}                                                              ${c.b3}║${c.reset}`,
     `${c.b3}    ║${c.dim}${c.gg}       α architect · β judgement · γ builder · δ runner       ${c.reset}${c.b3}║${c.reset}`,
@@ -61,7 +64,7 @@ if (require.main === module) {
       branch: "feature/example",
       uncommitted: 25,
       sessionId: "s-demo01",
-      mode: "adhoc",
+      mode: MODE.VIBE,
     }),
   );
 }

@@ -3,6 +3,8 @@ const fs = require("fs");
 const path = require("path");
 
 const CACHE_SCHEMA = "mc/agy-models-cache/v1";
+const REFUSAL_SCHEMA = "mc/agy-models-refused/v1";
+const FAILURE_SCHEMA = "mc/agy-models-failed/v1";
 const CACHE_MAX_BYTES = 64 * 1024;
 const FRESH_MS = 24 * 60 * 60 * 1000;
 const RETRY_AFTER_FAILURE_MS = 10 * 60 * 1000;
@@ -52,7 +54,7 @@ function reachedDirectly(folder) {
   return true;
 }
 
-function readCache(file) {
+function readDoc(file) {
   let fd = null;
   try {
     if (!reachedDirectly(path.dirname(file))) return null;
@@ -67,9 +69,7 @@ function readCache(file) {
       size += n;
     }
     if (size > CACHE_MAX_BYTES) return null;
-    const doc = JSON.parse(buf.toString("utf8", 0, size));
-    if (!doc || doc.schema !== CACHE_SCHEMA || !Array.isArray(doc.rows)) return null;
-    return { ...doc, rows: cleanRows(doc.rows) };
+    return JSON.parse(buf.toString("utf8", 0, size));
   } catch {
     return null;
   } finally {
@@ -77,6 +77,12 @@ function readCache(file) {
       try { fs.closeSync(fd); } catch { }
     }
   }
+}
+
+function readCache(file) {
+  const doc = readDoc(file);
+  if (!doc || doc.schema !== CACHE_SCHEMA || !Array.isArray(doc.rows) || !Number.isFinite(doc.fetchedAt)) return null;
+  return { ...doc, rows: cleanRows(doc.rows) };
 }
 
 function containedTarget(file) {
@@ -93,30 +99,55 @@ function containedTarget(file) {
 
 const tempName = (file) => `${file}.${process.pid}.${Date.now()}.tmp`;
 
-function writeCache(file, doc) {
+function writeDoc(file, doc) {
   const temp = tempName(file);
+  let made = false;
   try {
     if (!containedTarget(file)) return false;
     fs.writeFileSync(temp, JSON.stringify(doc) + "\n", { encoding: "utf8", flag: "wx" });
+    made = true;
     fs.renameSync(temp, file);
     return true;
   } catch {
-    try { fs.rmSync(temp, { force: true }); } catch { }
+    if (made) {
+      try { fs.rmSync(temp, { force: true }); } catch { }
+    }
     return false;
   }
 }
 
 function markable(file) {
   const temp = tempName(file);
+  let made = false;
   try {
     fs.accessSync(file, fs.constants.W_OK);
     fs.writeFileSync(temp, "", { flag: "wx" });
+    made = true;
     fs.rmSync(temp, { force: true });
     return true;
   } catch {
-    try { fs.rmSync(temp, { force: true }); } catch { }
+    if (made) {
+      try { fs.rmSync(temp, { force: true }); } catch { }
+    }
     return false;
   }
+}
+
+const refusalFileOf = (file) => `${file}.refused`;
+const refusedHere = new Set();
+const refusalKey = (file, cache) => `${file}|${cache.fetchedAt}`;
+
+function refusedList(file, cache) {
+  if (refusedHere.has(refusalKey(file, cache))) return true;
+  const at = refusalFileOf(file);
+  try {
+    fs.lstatSync(at);
+  } catch (e) {
+    return e.code !== "ENOENT";
+  }
+  const rec = readDoc(at);
+  if (!rec || rec.schema !== REFUSAL_SCHEMA || !Number.isFinite(rec.fetchedAt)) return true;
+  return rec.fetchedAt === cache.fetchedAt;
 }
 
 function defaultToolStat() {
@@ -135,36 +166,35 @@ function defaultFetch() {
 
 const sameTool = (a, b) => !!a && !!b && a.path === b.path && a.size === b.size && a.mtimeMs === b.mtimeMs;
 const within = (then, now, ms) => typeof then === "number" && now - then >= 0 && now - then < ms;
-const oldRows = (cache, tool, file) =>
-  cache && !cache.staleMarked && cache.rows.length && sameTool(cache.tool, tool) && markable(file) ? cache.rows : [];
+const usableRows = (cache, tool, file) =>
+  cache && !cache.staleMarked && cache.rows.length && sameTool(cache.tool, tool) && !refusedList(file, cache) && markable(file)
+    ? cache.rows
+    : [];
+
+const failureFileOf = (file) => `${file}.failed`;
+
+function failedRecently(file, now) {
+  const rec = readDoc(failureFileOf(file));
+  return !!rec && rec.schema === FAILURE_SCHEMA && within(rec.failedAt, now, RETRY_AFTER_FAILURE_MS);
+}
 
 function servedList(opts = {}) {
-  let cache = null;
-  let tool = null;
-  let file = null;
+  const none = (note) => ({ rows: [], source: "none", note });
   try {
     const now = typeof opts.now === "function" ? opts.now() : typeof opts.now === "number" ? opts.now : Date.now();
-    file = cacheFileOf(opts);
-    cache = readCache(file);
+    const file = cacheFileOf(opts);
+    const cache = readCache(file);
+    let tool = null;
     try {
       tool = (opts.toolStat || defaultToolStat)() || null;
     } catch {
       tool = null;
     }
-    const saved = cache && within(cache.fetchedAt, now, FRESH_MS) ? oldRows(cache, tool, file) : [];
+    const saved = cache && within(cache.fetchedAt, now, FRESH_MS) ? usableRows(cache, tool, file) : [];
     if (saved.length && (!opts.wantId || saved.some((r) => r.id === opts.wantId))) {
       return { rows: saved, source: "fresh", note: "" };
     }
-
-    const old = (why) => {
-      const kept = oldRows(cache, tool, file);
-      return kept.length
-        ? { rows: kept, source: "stale", note: `${why}; the last list is used` }
-        : { rows: [], source: "none", note: `${why}; no usable earlier list` };
-    };
-    if (cache && within(cache.lastFailureAt, now, RETRY_AFTER_FAILURE_MS)) {
-      return old("the model listing failed less than 10 minutes ago");
-    }
+    if (failedRecently(file, now)) return none("the model listing failed less than 10 minutes ago");
 
     let rows = [];
     let why = "the model listing gave no rows";
@@ -175,21 +205,13 @@ function servedList(opts = {}) {
       why = `the model listing failed: ${(e && e.message) || "error"}`;
     }
     if (rows.length) {
-      writeCache(file, { schema: CACHE_SCHEMA, fetchedAt: now, tool, rows, lastFailureAt: null, staleMarked: false });
+      writeDoc(file, { schema: CACHE_SCHEMA, fetchedAt: now, tool, rows, staleMarked: false });
       return { rows, source: "fetched", note: "" };
     }
-    writeCache(file, {
-      schema: CACHE_SCHEMA,
-      fetchedAt: cache ? cache.fetchedAt : null,
-      tool: cache ? cache.tool : null,
-      rows: cache ? cache.rows : [],
-      lastFailureAt: now,
-      staleMarked: !!(cache && cache.staleMarked),
-    });
-    return old(why);
+    writeDoc(failureFileOf(file), { schema: FAILURE_SCHEMA, failedAt: now });
+    return none(why);
   } catch (e) {
-    const rows = oldRows(cache, tool, file);
-    return { rows, source: rows.length ? "stale" : "none", note: `the model list could not be read: ${(e && e.message) || "error"}` };
+    return none(`the model list could not be read: ${(e && e.message) || "error"}`);
   }
 }
 
@@ -197,9 +219,11 @@ function markStale(opts = {}) {
   try {
     const file = cacheFileOf(opts);
     const cache = readCache(file);
-    if (cache && !writeCache(file, { ...cache, staleMarked: true }) && reachedDirectly(path.dirname(file))) {
-      fs.rmSync(file, { force: true });
+    if (!cache || writeDoc(file, { ...cache, staleMarked: true })) return;
+    if (!writeDoc(refusalFileOf(file), { schema: REFUSAL_SCHEMA, fetchedAt: cache.fetchedAt })) {
+      refusedHere.add(refusalKey(file, cache));
     }
+    if (reachedDirectly(path.dirname(file))) fs.rmSync(file, { force: true });
   } catch {
   }
 }

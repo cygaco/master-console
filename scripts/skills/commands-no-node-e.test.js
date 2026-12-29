@@ -6,7 +6,7 @@ const path = require("path");
 
 const REPO = path.resolve(__dirname, "..", "..");
 const COMMANDS = path.join(REPO, ".claude", "commands");
-const ALLOWED_FILES = new Set(["session/turbo.md", "mode/adhoc.md"]);
+const ALLOWED_FILES = new Set(["session/turbo.md", "mode/vibe.md"]);
 const NEGATION = /\b(do not|don't|never|blocked|excluded|warns?)\b/i;
 const RUN_IN_BLOCK = /node\s+-e\s+["']/;
 const RUN_INLINE = /`node\s+-e\s+["'][^`]*`|\$\(node\s+-e\s/;

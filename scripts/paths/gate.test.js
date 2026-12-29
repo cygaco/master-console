@@ -117,3 +117,51 @@ test("a real unknown token in prose is still a finding", () => {
   assert.strictEqual(r.status, 1, r.out);
   assert.ok(r.report.findings.some((f) => f.file === "prose.md"), r.out);
 });
+
+const RETIRED_TEXT = "See paths.notARealKey.\n";
+const SOURCE_COPY_REL = ".claude/commands/old.md";
+
+function retiredFixture({ canonical = false } = {}) {
+  const dir = fixture({ git: false });
+  for (const rel of ["scripts/mc/repo-role.js", "scripts/mc/manifest/own-files.js", "scripts/mc/lib/install-record.js", "scripts/mc/lib/content-hash.js", "scripts/hooks/lib/mc-env.js", "scripts/hooks/lib/split-brain-core.js", "scripts/hooks/lib/hook-entry.js", "scripts/hooks/lib/legacy-hook-commands.json"]) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, rel), path.join(dir, rel));
+  }
+  const put = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  };
+  const sha = require("../mc/lib/content-hash").contentHash(Buffer.from(RETIRED_TEXT), { text: true });
+  const entry = { last: "2.1.0", sha256: [sha] };
+  put("framework/retired-files.json", JSON.stringify({ $schema: "mc/retired-files/v1", files: { "old.md": entry, [SOURCE_COPY_REL]: entry } }));
+  put(".claude/framework-installed.json", JSON.stringify({ $schema: "mc/framework-installed/v2", installedVersion: "2.9.0", assets: [] }));
+  if (canonical) put(".mc-canonical", "");
+  return { dir, put };
+}
+
+const flagged = (r) => (r.report ? r.report.findings.map((f) => f.file).sort() : r.out);
+
+test("in a product, a retired file exactly as published is not judged, and neither is its source copy", () => {
+  const { dir, put } = retiredFixture();
+  put("old.md", RETIRED_TEXT);
+  put("_mc/commands/old.md", RETIRED_TEXT.replace("\n", "\r\n"));
+  const r = gate(dir);
+  assert.strictEqual(r.status, 0, r.out);
+});
+
+test("in a product, a retired file that was edited is judged, and so is the same text at another path", () => {
+  const { dir, put } = retiredFixture();
+  put("old.md", RETIRED_TEXT + "my line\n");
+  put("other.md", RETIRED_TEXT);
+  const r = gate(dir);
+  assert.strictEqual(r.status, 1, r.out);
+  assert.deepStrictEqual(flagged(r), ["old.md", "other.md"]);
+});
+
+test("in the framework's own repository a retired file is judged as before", () => {
+  const { dir, put } = retiredFixture({ canonical: true });
+  put("old.md", RETIRED_TEXT);
+  const r = gate(dir);
+  assert.strictEqual(r.status, 1, r.out);
+  assert.deepStrictEqual(flagged(r), ["old.md"]);
+});

@@ -9,7 +9,7 @@ const mcEnv = require("../hooks/lib/mc-env");
 const { isNetworkPath, REFUSAL_MESSAGE } = require("../hooks/lib/network-path");
 const preflightModule = require("./preflight");
 const hookEntry = require("../hooks/lib/hook-entry");
-const { readPriorRecord } = require("./lib/install-record");
+const { readPriorRecord, NEVER_WRITTEN_BY_EARLY_INSTALLERS } = require("./lib/install-record");
 const transactionModule = require("./transaction");
 const postflightModule = require("./postflight");
 const cHash = require("./lib/content-hash");
@@ -275,6 +275,9 @@ function classify(installed, capsule, targetRoot, options = {}) {
     } else if (!localExists && !installedRecord) {
       category = "ADD_SAFE";
       reason = "New asset, not present locally and not previously installed.";
+    } else if (!localExists && installedRecord && installedRecord.currentHashAtInstall === null && NEVER_WRITTEN_BY_EARLY_INSTALLERS.includes(dest)) {
+      category = "ADD_SAFE";
+      reason = "Listed by the install, which never wrote it: added.";
     } else if (!localExists && installedRecord) {
       category = "DELETE_CONFLICT";
       reason =
@@ -968,6 +971,13 @@ function buildInstalledSnapshot(
   }
   const userModified = Array.from(modifiedSet).sort();
 
+  const priorByDest = new Map(((prior && prior.assets) || []).map((a) => [a.dest, a]));
+  for (const rec of assets) {
+    if (rec.currentHashAtInstall !== null || decisionByDest.get(rec.dest)?.category !== "DELETE_CONFLICT") continue;
+    const before = priorByDest.get(rec.dest) || {};
+    rec.currentHashAtInstall = before.currentHashAtInstall || before.installedHash || rec.installedHash;
+  }
+
   const priorOverrides = (prior && Array.isArray(prior.localOverrides)) ? prior.localOverrides : [];
   const newOverrides = (applyResult && Array.isArray(applyResult.localOverrides)) ? applyResult.localOverrides : [];
   const overrideByPath = new Map();
@@ -1387,9 +1397,215 @@ function unreadableLocalSettings(targetRoot) {
   return why ? `${SETTINGS_LOCAL_REL} ${why}` : null;
 }
 
-function captureSettingsBefore(targetRoot, txDir) {
-  const out = { ownFrom: null, priorDefaults: null, error: null, statError: null };
+const earlyForm = (event, matcher, name) => {
+  const script = `scripts/hooks/${name}.js`;
+  const handler = Object.freeze({ type: "command", command: `node "$CLAUDE_PROJECT_DIR/${script}"` });
+  return Object.freeze({ event, matcher, handler, name, script });
+};
+const EARLY_HOOKS = Object.freeze([
+  earlyForm("UserPromptSubmit", "", "smart-context"),
+  earlyForm("PostToolUse", "Edit|Write", "save-session-lint"),
+  earlyForm("PostToolUse", "Edit|Write", "path-guard"),
+]);
+
+function retiredEarlyHooks(sourceTreeRoot) {
+  const registry = readObject(path.join(sourceTreeRoot, "framework", "hooks.registry.json"));
+  if (!registry || !Array.isArray(registry.hooks)) return [];
+  return EARLY_HOOKS.filter(
+    (form) =>
+      !registry.hooks.some(
+        (h) => h && h.enabled !== false && h.script === form.script && (h.registrations || []).some((r) => r.event === form.event),
+      ),
+  );
+}
+
+function removeHookEntries(doc, forms) {
+  return forms.filter((form) => {
+    const blocks = doc?.hooks?.[form.event];
+    if (!Array.isArray(blocks)) return false;
+    const handler = JSON.stringify(form.handler);
+    let found = false;
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const block = blocks[i];
+      if (!block || block.matcher !== form.matcher || !Array.isArray(block.hooks)) continue;
+      const kept = block.hooks.filter((h) => JSON.stringify(h) !== handler);
+      if (kept.length === block.hooks.length) continue;
+      found = true;
+      block.hooks = kept;
+      if (kept.length === 0 && Object.keys(block).every((k) => k === "hooks" || k === "matcher")) blocks.splice(i, 1);
+    }
+    if (found && blocks.length === 0) delete doc.hooks[form.event];
+    return found;
+  });
+}
+
+function takeOutEarlyHooks(targetRoot, sourceTreeRoot, before) {
+  const nothing = { found: [], backup: null };
+  if (before.hadLayer || !before.ownFrom) return nothing;
+  const doc = readObject(before.ownFrom);
+  const found = removeHookEntries(doc, retiredEarlyHooks(sourceTreeRoot));
+  if (found.length === 0) return nothing;
+  const stop = (what, err) =>
+    new Error(`UPDATE STOPPED: ${what} (${String(err.message).replace(/\s+/g, " ")}), so nothing was changed. Run the update again.`);
+  let backup;
   try {
+    const outside = transactionModule.outsideRoot(targetRoot, path.join(targetRoot, ".mc-backup", "copy"));
+    if (outside) throw new Error(outside);
+    backup = settingsCompile().backupSettingsBefore(path.resolve(targetRoot, SETTINGS_REL), fs.readFileSync(before.ownFrom));
+  } catch (err) {
+    throw stop(`a copy of ${SETTINGS_REL} could not be saved`, err);
+  }
+  const without = path.join(path.dirname(before.ownFrom), "settings.own.json");
+  try {
+    fs.writeFileSync(without, JSON.stringify(doc, null, 2) + "\n");
+  } catch (err) {
+    throw stop(`the copy of ${SETTINGS_REL} without the old hooks could not be written`, err);
+  }
+  before.ownFrom = without;
+  return { found, backup };
+}
+
+function earlyHookLines(targetRoot, { found, backup }) {
+  const now = readObject(path.join(targetRoot, SETTINGS_REL));
+  const gone = (form) =>
+    removeHookEntries(structuredClone(now), [form, { ...form, handler: hookEntry.execHookEntry(form.script) }]).length === 0;
+  return found
+    .filter((form) => now && gone(form))
+    .map((form) => `${form.name} has been taken out of ${SETTINGS_REL}; the file as it was is in ${backup}.`);
+}
+
+const EARLY_VERSIONS = Object.freeze(["2.1.0", "2.3.0", "2.3.1"]);
+
+const FIRST_TAKING_VERSION = "2.9.0";
+const ROLLED_BACK_OUTCOMES = Object.freeze(["rolled-back", "rollback-partial"]);
+
+function earlyUpdateRecords(targetRoot) {
+  const root = path.join(targetRoot, ".mc", "transactions");
+  let names;
+  try {
+    names = fs.readdirSync(root);
+  } catch (err) {
+    return err.code === "ENOENT" ? [] : null;
+  }
+  const records = [];
+  for (const name of names.filter((n) => transactionModule.isUpdateTransactionId(n))) {
+    const dir = path.join(root, name);
+    const header = readObject(path.join(dir, "header.json"));
+    if (!header || typeof header.fromVersion !== "string") return null;
+    if (!EARLY_VERSIONS.includes(header.fromVersion)) continue;
+    const reached = compareSemver(header.toVersion, FIRST_TAKING_VERSION);
+    if (reached === null) return null;
+    if (reached >= 0) continue;
+    const resultFile = path.join(dir, "result.json");
+    if (!fs.existsSync(resultFile)) continue;
+    const result = readObject(resultFile);
+    if (!result || typeof result.outcome !== "string") return null;
+    if (ROLLED_BACK_OUTCOMES.includes(result.outcome)) continue;
+    if (!/^committed(-|$)/.test(result.outcome) || result.rollback) return null;
+    const settings = readObject(path.join(dir, "settings-before", "settings.json"));
+    const metadata = readObject(path.join(dir, "snapshot.json"))?.metadata;
+    const entry = Array.isArray(metadata) ? metadata.find((m) => m && m.dest === SETTINGS_LOCAL_REL) : null;
+    if (!settings || !entry || typeof entry.existed_pre_apply !== "boolean") return null;
+    if (entry.existed_pre_apply !== Boolean(entry.backup_path)) return null;
+    const local = entry.existed_pre_apply ? readObject(path.join(dir, String(entry.backup_path))) : {};
+    if (!local) return null;
+    records.push({ settings, local });
+  }
+  return records;
+}
+
+function holdsHook(doc, form) {
+  const blocks = doc?.hooks?.[form.event];
+  return (Array.isArray(blocks) ? blocks : []).some(
+    (b) => b && b.matcher === form.matcher && Array.isArray(b.hooks) && b.hooks.some((h) => hookEntry.hookEntryText(h).includes(form.script)),
+  );
+}
+
+function copiedHookForms(targetRoot, sourceTreeRoot) {
+  const records = earlyUpdateRecords(targetRoot);
+  if (!records) return [];
+  return retiredEarlyHooks(sourceTreeRoot)
+    .filter(
+      (early) =>
+        records.length === 0 ||
+        (records.every((r) => removeHookEntries(structuredClone(r.settings), [early]).length > 0) &&
+          !records.some((r) => holdsHook(r.local, early))),
+    )
+    .map((early) => ({ ...early, handler: hookEntry.execHookEntry(early.script) }));
+}
+
+function withoutHooks(bytes, forms) {
+  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const doc = JSON.parse(text);
+  const found = removeHookEntries(doc, forms);
+  if (found.length === 0) return { found, bytes };
+  const { start, end } = settingsCompile().scanJson(text).props.filter((p) => p.key === "hooks").pop().node;
+  const indent = /\n([ \t]+)\S/.exec(text)?.[1] || "  ";
+  const lead = /[ \t]*/.exec(text.slice(text.lastIndexOf("\n", start) + 1))[0];
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const hooks = JSON.stringify(doc.hooks, null, indent).replace(/\n/g, eol + lead);
+  const next = (bom ? "\ufeff" : "") + text.slice(0, start) + hooks + text.slice(end);
+  return { found, bytes: Buffer.from(next, "utf8") };
+}
+
+function takeOutCopiedHooks(targetRoot, sourceTreeRoot, before) {
+  const nothing = { found: [], backup: null };
+  const file = path.join(targetRoot, SETTINGS_LOCAL_REL);
+  let bytes;
+  try {
+    if (!fs.lstatSync(file).isFile()) return nothing;
+    if (transactionModule.outsideRoot(targetRoot, file) || settingsCompile().localRewriteRefusal(file)) return nothing;
+    bytes = fs.readFileSync(file);
+  } catch {
+    return nothing;
+  }
+  const forms = copiedHookForms(targetRoot, sourceTreeRoot);
+  if (forms.length === 0) return nothing;
+  const next = withoutHooks(bytes, forms);
+  if (next.found.length === 0) return nothing;
+  const stayed = "so hooks an earlier update had copied there were not taken out of it";
+  let without = null;
+  if (before.ownFrom) {
+    try {
+      const own = withoutHooks(fs.readFileSync(before.ownFrom), next.found);
+      if (own.found.length > 0) {
+        without = path.join(path.dirname(before.ownFrom), "settings.own-local.json");
+        fs.writeFileSync(without, own.bytes);
+      }
+    } catch (err) {
+      throw new Error(`the copy of ${SETTINGS_REL} without them could not be written (${err.message}), ${stayed} (${SETTINGS_LOCAL_REL})`);
+    }
+  }
+  let backup;
+  try {
+    const outside = transactionModule.outsideRoot(targetRoot, path.join(targetRoot, ".mc-backup", "copy"));
+    if (outside) throw new Error(outside);
+    backup = settingsCompile().backupLocalFile(file);
+  } catch (err) {
+    throw new Error(`no copy of ${SETTINGS_LOCAL_REL} could be saved (${err.message}), ${stayed}`);
+  }
+  try {
+    const read = transactionModule.sha256Buffer(bytes);
+    writeViaTemp(file, next.bytes, () => assertUnchanged(file, SETTINGS_LOCAL_REL, read), { replaces: true });
+  } catch (err) {
+    throw new Error(`${SETTINGS_LOCAL_REL} could not be rewritten (${err.message}), ${stayed}`);
+  }
+  if (without) before.ownFrom = without;
+  return { found: next.found, backup };
+}
+
+function copiedHookLines(targetRoot, { found, backup }) {
+  const now = readObject(path.join(targetRoot, SETTINGS_LOCAL_REL));
+  return found
+    .filter((form) => now && removeHookEntries(structuredClone(now), [form]).length === 0)
+    .map((form) => `${form.name} has been taken out of ${SETTINGS_LOCAL_REL}, where an earlier update had copied it; the file as it was is in ${backup}.`);
+}
+
+function captureSettingsBefore(targetRoot, txDir) {
+  const out = { ownFrom: null, priorDefaults: null, error: null, statError: null, hadLayer: true };
+  try {
+    out.hadLayer = fs.existsSync(mcProjectPath(targetRoot, "_mc/settings/defaults.json"));
     const dir = path.join(txDir, "settings-before");
     fs.mkdirSync(dir, { recursive: true });
     const take = (src, name) => {
@@ -1976,6 +2192,16 @@ async function runUpdate(opts, pending) {
     }
   }
 
+  const settingsBefore = captureSettingsBefore(targetRoot, txDir);
+  let earlyHooks;
+  try {
+    earlyHooks = takeOutEarlyHooks(targetRoot, sourceTreeRoot, settingsBefore);
+  } catch (err) {
+    if (!opts.noTransaction) transactionModule.clearActiveLock(targetRoot);
+    fs.rmSync(txDir, { recursive: true, force: true });
+    return { ok: false, mode: "apply", error: err.message, report, preflight: preflightReport };
+  }
+
   const installId = require("crypto").randomBytes(16).toString("hex");
   if (!transactionModule.outsideRoot(targetRoot, installedFile)) {
     const bytes = Buffer.from(JSON.stringify({ $schema: "mc/framework-installed/v2", installId, installInProgress: true }, null, 2) + "\n", "utf8");
@@ -1997,8 +2223,6 @@ async function runUpdate(opts, pending) {
       });
     }
   }
-
-  const settingsBefore = captureSettingsBefore(targetRoot, txDir);
 
   const applyStartedAt = Date.now();
   let applyResult;
@@ -2299,6 +2523,7 @@ async function runUpdate(opts, pending) {
       sc.regenerateMcManifest({
         target: targetRoot,
         mcRoot: targetRoot,
+        release: target,
         log: scaffoldLog,
       });
     }
@@ -2319,6 +2544,13 @@ async function runUpdate(opts, pending) {
     });
   } catch (err) {
     warn(`mc:update: entry files skipped (${err.message}) — the framework text in them may be old.`);
+  }
+
+  let copiedHooks = { found: [], backup: null };
+  try {
+    copiedHooks = takeOutCopiedHooks(targetRoot, sourceTreeRoot, settingsBefore);
+  } catch (err) {
+    noteWarning(err.message);
   }
 
   try {
@@ -2383,6 +2615,11 @@ async function runUpdate(opts, pending) {
     } catch (err) {
       noteWarning(`could not tell whether settings of yours were dropped from .claude/settings.json: ${err.message}`);
     }
+  }
+  const takenOut = [...earlyHookLines(targetRoot, earlyHooks), ...copiedHookLines(targetRoot, copiedHooks)];
+  if (takenOut.length > 0) {
+    const lines = [...(settingsOwn.lines || []), ...takenOut];
+    settingsOwn.lines = settingsOwn.olderBroadRules ? settingsCompile().endingWith(lines, settingsOwn.olderBroadRules) : lines;
   }
   if (settingsBefore.error) {
     noteWarning(`could not keep a copy of .claude/settings.json before the update (${settingsBefore.error}), so settings of yours in it may not have been carried`);
@@ -2555,6 +2792,13 @@ async function runUpdate(opts, pending) {
         : "committed-with-settings-left"
       : "committed-with-postcheck-warnings";
 
+  let loadedLeftovers = [];
+  try {
+    loadedLeftovers = require("./manifest/own-files").loadedLeftovers(targetRoot, target);
+  } catch {
+    loadedLeftovers = [];
+  }
+
   return {
     ok: allOk,
     committed: true,
@@ -2566,6 +2810,7 @@ async function runUpdate(opts, pending) {
     settingsLeft,
     settingsOwn,
     adopted,
+    loadedLeftovers,
     entryDocs,
     mode: "apply",
     report,
@@ -3184,6 +3429,7 @@ if (require.main === module) {
             ...r.apply.perFile.filter((p) => p.status === "delete_skipped").map((p) => p.dest),
           );
         }
+        risks.push(...(r.loadedLeftovers || []));
         for (const f of mirrorFailed) risks.push(`_mc/ mirror: could not write ${f.mirror} (${f.reason})`);
         risks.push(...(r.warnings || []));
       }
@@ -3273,6 +3519,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  removeHookEntries,
   run,
   classify,
   planClass,

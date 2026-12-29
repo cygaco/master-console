@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint src tests scripts/check.mjs scripts/check-auth-seam.mjs scripts/verify-auth-hardblock.mjs",
+    "check": "node scripts/check.mjs",
+    "report-card": "node scripts/report-card.mjs",
     "test": "playwright test",
     "test:unit": "vitest run tests/unit",
     "test:auth-hardblock": "node --test scripts/verify-auth-hardblock.test.mjs",
@@ -37,6 +39,11 @@
     "@tailwindcss/postcss": "^4.0.0",
     "@playwright/test": "^1.58.2",
     "pg": "^8.13.0",
-    "vitest": "^3.2.4"
+    "eslint": "^9.0.0",
+    "eslint-config-next": "16.2.1",
+    "vitest": "^3.2.4",
+    "dependency-cruiser": "^17.0.0",
+    "knip": "^5.0.0",
+    "jscpd": "^4.0.0"
   }
 }

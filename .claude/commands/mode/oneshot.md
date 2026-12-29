@@ -1,11 +1,14 @@
 ---
 ask-first: true
+shown: false
 description: Initiate a oneshot build — launch Delta as standalone orchestrator for full skeleton runs
 ---
 
 # /mode:oneshot — Oneshot Mode
 
-Oneshot mode is for rebuilding a product that already has written specs; it is not for a new project (try sprint mode for that). Initiate a oneshot build. Delta (δ) takes over as the standalone orchestrator. This is NOT a team mode — Delta IS the session and manages the entire build autonomously.
+Oneshot is set aside for now and no longer listed; it still runs exactly as before when typed.
+
+Oneshot mode is for rebuilding a product that already has written specs; it is not for a new project (try agile mode for that). Initiate a oneshot build. Delta (δ) takes over as the standalone orchestrator. This is NOT a team mode — Delta IS the session and manages the entire build autonomously.
 
 ## When to use
 
@@ -36,6 +39,8 @@ never auto-start a skeleton run from memory or a handoff alone. (The
 
 ## Procedure
 
+Say this one line first: "Oneshot is set aside for now and no longer listed; it still runs exactly as before when typed." Say it on every path, a stop at Step 0 included. `mode-set` prints the same line on entry (Step 2): do not repeat it then.
+
 ### Step 0: Is there something to rebuild?
 
 Before anything else, and before taking the build lock, run:
@@ -44,7 +49,7 @@ Before anything else, and before taking the build lock, run:
 node scripts/hooks/lib/oneshot-store.js --check
 ```
 
-If it exits 2 it prints "Oneshot rebuilds a product from its written specs, and this project has no oneshot build set up yet. To start a new project, use /mode:sprint." Say that line to the person and stop: do not run `mode-set`, do not enter the mode (nothing is locked, so there is nothing to leave).
+If it exits 2 it prints "Oneshot rebuilds a product from its written specs, and this project has no oneshot build set up yet. To start a new project, use /mode:agile." Say that line to the person and stop: do not run `mode-set`, do not enter the mode (nothing is locked, so there is nothing to leave).
 
 ### Step 1: Pre-flight checks
 

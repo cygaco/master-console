@@ -57,7 +57,7 @@ function runStart(opts = {}) {
 
 const DEAD_CALL_RE = new RegExp("\\bTeam(?:Create|Delete)\\s*\\(");
 const sprintDirective = (c) =>
-  /SPRINT MODE IS ACTIVE/.test(c) &&
+  /AGILE MODE IS ACTIVE/.test(c) &&
   /Agent\(subagent_type:"epsilon"/.test(c) &&
   /Agent\(subagent_type:"beta"/.test(c) &&
   /run_in_background:true/.test(c) &&
@@ -108,12 +108,12 @@ ok("sprint + team WITH ε+β => directive SUPPRESSED", () => {
     mode: "sprint",
     teamMembers: [{ name: "Epsilon", agentType: "epsilon" }, { name: "Beta", agentType: "beta" }],
   });
-  assert.ok(!/SPRINT MODE IS ACTIVE/.test(c), "the correct team is live — no directive");
+  assert.ok(!/AGILE MODE IS ACTIVE/.test(c), "the correct team is live — no directive");
 });
 
-ok("adhoc + NO team => directive FIRES with β+γ faces", () => {
+ok("adhoc + NO team => NO directive", () => {
   const c = runStart({ mode: "adhoc" });
-  assert.ok(/ADHOC MODE IS ACTIVE/.test(c) && /beta/.test(c) && /gamma/.test(c), "adhoc faces are β+γ");
+  assert.ok(!/MODE IS ACTIVE/.test(c) && !/Agent\(subagent_type:/.test(c), "vibe orders no team spawn");
 });
 
 ok("sprint directive: no face spawn carries a model parameter (the spec's resolver-written model decides)", () => {

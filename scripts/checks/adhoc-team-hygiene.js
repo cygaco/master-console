@@ -171,7 +171,7 @@ function main() {
   }
   console.error(
     "\nThese teams accreted members across sessions. Reconcile before reusing:\n" +
-      "  • In /mode:adhoc, reconcile-before-spawn: reuse existing Beta/Gamma rather than re-adding.\n" +
+      "  • In /mode:vibe, reconcile-before-spawn: reuse existing Beta/Gamma rather than re-adding.\n" +
       "  • Or start a fresh team name for a new session.\n" +
       "This check is read-only — it mutates nothing.",
   );

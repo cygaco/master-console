@@ -412,6 +412,11 @@
       "const": ".claude/runtime/dispatch-completions.jsonl",
       "description": "jsonl (runtime) — paths.dispatchCompletionsFile"
     },
+    "servedModelsLog": {
+      "type": "string",
+      "const": ".claude/runtime/served-models.jsonl",
+      "description": "jsonl (runtime) — paths.servedModelsLog"
+    },
     "providerTmp": {
       "type": "string",
       "const": ".claude/runtime/.provider-tmp",

@@ -28,6 +28,13 @@ function runGuard(opts = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "tgg-home-"));
   fs.mkdirSync(path.join(proj, ".claude", "runtime"), { recursive: true });
   fs.mkdirSync(path.join(home, ".claude", "runtime"), { recursive: true });
+  if (opts.roleLibrary) {
+    const org = path.join(proj, ".claude", "agents", "_org");
+    fs.mkdirSync(org, { recursive: true });
+    for (const f of ["org-map.json", "role-registry.json"]) {
+      fs.copyFileSync(path.join(__dirname, "..", "..", ".claude", "agents", "_org", f), path.join(org, f));
+    }
+  }
   if (opts.mode) {
     fs.writeFileSync(
       path.join(proj, ".claude", "runtime", "mode.json"),
@@ -199,6 +206,40 @@ ok("(+) HARD_GATE on + delta face => ALLOW (bootstrap face)", () => {
   const { stdout } = runGuard({ mode: "sprint", hardGate: true, agentType: "delta" });
   assert.ok(!blocks(stdout), "all faces are bootstrap-allowed");
 });
+
+const BUILD_CHAIN = /is build-chain/;
+for (const [label, mode] of [["nothing saved", undefined], ["saved adhoc", "adhoc"]]) {
+  ok(`${label}: frontend-builder named "Beta" => the build-chain refusal`, () => {
+    const { stdout } = runGuard({ mode, agentType: "frontend-builder", name: "Beta", roleLibrary: true });
+    assert.ok(blocks(stdout) && BUILD_CHAIN.test(stdout), "a teammate's name must not admit a builder");
+  });
+  ok(`${label}: general-purpose named "gamma" => ALLOW (the mode lets the lead spawn it)`, () => {
+    const { stdout } = runGuard({ mode, agentType: "general-purpose", name: "gamma", roleLibrary: true });
+    assert.ok(!blocks(stdout), "vibe allows general-purpose under any name");
+  });
+}
+for (const name of ["Beta", "beta", "Beta (β)", "β", "gamma", "γ"]) {
+  ok(`nothing saved: builder named "${name}" => BLOCK`, () => {
+    const { stdout } = runGuard({ agentType: "builder", name, roleLibrary: true });
+    assert.ok(blocks(stdout) && BUILD_CHAIN.test(stdout), "the name alone must not admit");
+  });
+}
+ok('sprint + no team: frontend-builder named "Beta" => BLOCK', () => {
+  const { stdout } = runGuard({ mode: "sprint", agentType: "frontend-builder", name: "Beta" });
+  assert.ok(isGateBlock(stdout), "the sprint gate judges it like any worker");
+});
+ok('sprint + no team: general-purpose named "gamma" => BLOCK', () => {
+  const { stdout } = runGuard({ mode: "sprint", agentType: "general-purpose", name: "gamma" });
+  assert.ok(isGateBlock(stdout), "general-purpose is a worker in sprint");
+});
+for (const [label, mode] of [["nothing saved", undefined], ["saved adhoc", "adhoc"], ["sprint + no team", "sprint"]]) {
+  for (const [agentType, name] of [["beta", "Beta"], ["gamma", "Gamma-two"]]) {
+    ok(`${label}: type ${agentType} named "${name}" => ALLOW`, () => {
+      const { stdout } = runGuard({ mode, agentType, name, roleLibrary: true });
+      assert.ok(!blocks(stdout), "the teammate type admits under any name");
+    });
+  }
+}
 
 console.log(`\nteam-guard-gate: ${pass}/${pass + fail} pass`);
 process.exit(fail ? 1 : 0);

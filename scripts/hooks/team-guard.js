@@ -14,12 +14,20 @@ try {
   modeFaces = new Set(["epsilon", "beta", "gamma", "delta"]);
 }
 
+let MODE = {};
+try {
+  ({ MODE } = require("./lib/mode-lifecycle"));
+} catch {
+}
+
 let GAMMA_ONLY_TYPES;
+let roleLibraryFailed = false;
 try {
   GAMMA_ONLY_TYPES = require("../dispatch/org-roles").gammaOnlyTypes();
   if (!(GAMMA_ONLY_TYPES instanceof Set) || GAMMA_ONLY_TYPES.size === 0)
     throw new Error("empty gamma-only set");
 } catch {
+  roleLibraryFailed = true;
   GAMMA_ONLY_TYPES = new Set([
     "builder", "fixer", "fix-agent", "reviewer", "evaluator", "compliance",
     "ops-analyst", "learner", "auditor", "qa", "redteam", "delta",
@@ -28,8 +36,18 @@ try {
   ]);
 }
 
-const TEAMMATE_NAMES = ["beta", "gamma", "β", "γ"];
+let VIBE_LEAD_REVIEWERS;
+try {
+  VIBE_LEAD_REVIEWERS = require("../dispatch/org-roles").vibeLeadReviewerTypes();
+  if (!(VIBE_LEAD_REVIEWERS instanceof Set))
+    throw new Error("no vibe reviewer set");
+} catch {
+  VIBE_LEAD_REVIEWERS = new Set();
+}
+
 const TEAMMATE_TYPES = new Set(["beta", "gamma"]);
+
+const LEAD_RESEARCH_TYPES = new Set(["explore", "plan", "general-purpose"]);
 
 function teamHeartbeatFresh(projectDir) {
   try {
@@ -68,7 +86,7 @@ function requiredConductor(mode) {
     }
   } catch {
   }
-  return String(mode || "").toLowerCase() === "sprint"
+  return String(mode || "").toLowerCase() === MODE.AGILE
     ? { id: "epsilon", symbol: "ε" }
     : null;
 }
@@ -285,30 +303,45 @@ process.stdin.on("end", () => {
 
     const toolInput = event.tool_input || {};
     const agentType = (toolInput.subagent_type || "").toLowerCase();
-    const agentName = (toolInput.name || "").toLowerCase();
 
-    const isTeammateType = TEAMMATE_TYPES.has(agentType);
-    const normalizedName = agentName.replace(/[\s()\[\]]+/g, "");
-    const isTeammateName = TEAMMATE_NAMES.includes(normalizedName);
-    if (isTeammateType || isTeammateName) {
+    if (TEAMMATE_TYPES.has(agentType)) {
       process.exit(0);
     }
 
     const projectDir =
       process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
-    const modePath = path.join(projectDir, ".claude", "runtime", "mode.json");
 
     let currentMode = null;
+    let modeLibrary = null;
     try {
-      if (fs.existsSync(modePath)) {
-        const modeDoc = JSON.parse(fs.readFileSync(modePath, "utf8"));
-        currentMode = (modeDoc.mode || "").toLowerCase();
+      modeLibrary = require("./lib/mode");
+    } catch {
+    }
+    try {
+      const saved = modeLibrary && modeLibrary.resolveSavedMode();
+      if (saved && (saved.source === "unset" || saved.source === "saved")) {
+        currentMode = saved.id;
       }
     } catch {
     }
 
+    if (!modeLibrary) {
+      if (agentType !== "explore" && agentType !== "plan") {
+        process.stdout.write(
+          JSON.stringify({
+            decision: "block",
+            reason:
+              `[team-guard] Agent type "${agentType}" is refused: the guard could not ` +
+              `read the mode because the mode library could not load. Repair the ` +
+              `install, then try again.`,
+          }),
+        );
+      }
+      process.exit(0);
+    }
+
     const modeDisablesGate =
-      currentMode === "oneshot" || currentMode === "solo";
+      currentMode === MODE.ONESHOT || currentMode === MODE.SOLO;
     const modeContradictsHarness =
       modeDisablesGate && activeMultiAgentTeamPresent();
     if (modeContradictsHarness) {
@@ -338,7 +371,7 @@ process.stdin.on("end", () => {
       process.exit(0);
     }
 
-    if (currentMode === "sprint") {
+    if (currentMode === MODE.AGILE) {
       const hasTeamName = !!(
         toolInput.team_name && String(toolInput.team_name).trim()
       );
@@ -489,7 +522,7 @@ process.stdin.on("end", () => {
       process.exit(0);
     }
 
-    let inAdhocMode = currentMode === "adhoc" || modeContradictsHarness;
+    let inAdhocMode = currentMode === MODE.VIBE || modeContradictsHarness;
     if (!inAdhocMode) {
       const adhocDir = path.join(
         process.env.HOME || process.env.USERPROFILE || "",
@@ -522,12 +555,30 @@ process.stdin.on("end", () => {
       process.exit(0);
     }
 
-    if (GAMMA_ONLY_TYPES.has(agentType)) {
+    if (roleLibraryFailed && !LEAD_RESEARCH_TYPES.has(agentType)) {
+      process.stdout.write(
+        JSON.stringify({
+          decision: "block",
+          reason:
+            `[team-guard] Agent type "${agentType}" is refused: the role library ` +
+            `could not load, so in vibe the lead may spawn only Explore, Plan, ` +
+            `general-purpose and the Beta or Gamma teammates. Builders and fixers ` +
+            `still go through the bounded wrapper (node scripts/dispatch-claude.js); ` +
+            `the read-only reviewers are refused until the install is repaired.`,
+        }),
+      );
+      process.exit(0);
+    }
+
+    if (GAMMA_ONLY_TYPES.has(agentType) && !VIBE_LEAD_REVIEWERS.has(agentType)) {
       const result = {
         decision: "block",
         reason:
           `[team-guard] Agent type "${agentType}" is build-chain — ` +
-          `route through Gamma (γ) in adhoc mode. ` +
+          `in vibe the lead dispatches builders and fixers through the bounded wrapper ` +
+          `(node scripts/dispatch-claude.js) or a Gamma; ` +
+          `the lead may call the read-only reviewers ` +
+          `(${[...VIBE_LEAD_REVIEWERS].join(", ")}) itself. ` +
           `Alpha can spawn: Explore, Plan, general-purpose. ` +
           `Gamma dispatches: builder, fixer, reviewer, compliance, learner, qa, redteam.`,
       };
@@ -538,7 +589,7 @@ process.stdin.on("end", () => {
     try {
       if (
         currentMode &&
-        currentMode !== "sprint" &&
+        currentMode !== MODE.AGILE &&
         requiresTeamMode(currentMode)
       ) {
         const isFace = modeFaces.has(agentType);

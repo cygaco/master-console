@@ -26,7 +26,7 @@ function readRetroDirs(retrosDir = PATHS.oneshotRetros) {
 }
 
 const NO_STORE_LINE =
-  "Oneshot rebuilds a product from its written specs, and this project has no oneshot build set up yet. To start a new project, use /mode:sprint.";
+  "Oneshot rebuilds a product from its written specs, and this project has no oneshot build set up yet. To start a new project, use /mode:agile.";
 
 function oneshotStoreExists(storePath = PATHS.oneshotStore) {
   try {

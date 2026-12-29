@@ -118,8 +118,8 @@ test('a web build request on an installed empty project sets up the working stat
   assert.match(c, /Read, Grep and Glob tools/);
   assert.match(c, /node -v, npm -v, npm audit, npm view/);
   const mode = JSON.parse(read(root, '.claude/runtime/mode.json'));
-  assert.strictEqual(mode.mode, 'solo');
-  assert.strictEqual(mode.activeBuild, 'first-build');
+  assert.strictEqual(mode.mode, 'adhoc');
+  assert.strictEqual(mode.activeBuild, null);
   assert.ok(has(root, 'TRACKER.md'));
   assert.strictEqual(read(root, '_docs/briefs/first-build.md').includes(LEXBOX), true, 'the request is saved verbatim');
   for (const f of ['package.json', 'src/app/page.tsx', 'src/app/layout.tsx', 'src/app/globals.css', 'src/components/ui/button.tsx', 'DESIGN_SYSTEM.md', 'playwright.config.ts', 'next.config.ts']) assert.ok(has(root, f), `base profile file ${f}`);

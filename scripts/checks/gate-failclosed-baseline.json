@@ -53,7 +53,7 @@
     "scripts/hooks/path-guard.js:195",
     "scripts/hooks/path-registry-guard.js:116",
     "scripts/hooks/path-registry-guard.js:53",
-    "scripts/hooks/prompt-logger.js:50",
+    "scripts/hooks/prompt-logger.js:43",
     "scripts/hooks/prompt-validator.js:149",
     "scripts/hooks/requirement-format-guard.js:199",
     "scripts/hooks/response-size-guard.js:108",
@@ -63,12 +63,12 @@
     "scripts/hooks/self-mod-governance.js:24",
     "scripts/hooks/session-end-team-teardown.js:80",
     "scripts/hooks/session-end-team-teardown.js:49",
-    "scripts/hooks/session-start.js:691",
+    "scripts/hooks/session-start.js:686",
     "scripts/hooks/session-stop.js:495",
     "scripts/hooks/session-tracker.js:229",
     "scripts/hooks/session-tracker.js:19",
     "scripts/hooks/settings-edit-guard.js:82",
-    "scripts/hooks/smart-context.js:336",
+    "scripts/hooks/smart-context.js:385",
     "scripts/hooks/sprint-approval-guard.js:157",
     "scripts/hooks/sprint-routing-guard.js:70",
     "scripts/hooks/sprint-routing-guard.js:16",
@@ -86,6 +86,6 @@
     "scripts/lint-json-bom.js:35",
     "scripts/portfolio/open.js:65",
     "scripts/research/openai-extract.js:15",
-    "scripts/teams/lifecycle.js:511"
+    "scripts/teams/lifecycle.js:509"
   ]
 }

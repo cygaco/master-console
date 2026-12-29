@@ -1137,12 +1137,12 @@ if (!SKIP_MANIFEST_CHECK) {
     let coverageSummary = null;
     try {
       const { spawnSync } = require("child_process");
-      const buildRes = regenerateMcManifest({ target: TARGET, mcRoot: MC, log });
+      const buildRes = regenerateMcManifest({ target: TARGET, mcRoot: MC, release: shipManifest.version, log });
       if (!buildRes.ok) {
       } else {
         const valRes = spawnSync(
           process.execPath,
-          [validateScript, "--root", TARGET, "--json"],
+          [validateScript, "--root", TARGET, "--json", "--mc-version", shipManifest.version],
           { encoding: "utf8" },
         );
         try {

@@ -42,12 +42,22 @@ function projectSlug(opts = {}) {
 }
 
 function currentMode(opts = {}) {
-  if (opts.mode) return String(opts.mode).toLowerCase();
   try {
-    const mj = path.join(projectDir(opts), ".claude", "runtime", "mode.json");
-    return (JSON.parse(fs.readFileSync(mj, "utf8")).mode || "").toLowerCase();
+    if (opts.mode) {
+      const asked = require("../hooks/lib/mode-lifecycle").resolveName(opts.mode);
+      return asked ? asked.id : String(opts.mode).toLowerCase();
+    }
+    return require("../hooks/lib/mode").resolveSavedMode(projectDir(opts)).id;
   } catch {
     return "";
+  }
+}
+
+function needsTeam(mode) {
+  try {
+    return require("../hooks/lib/mode-lifecycle").requiresTeam(mode);
+  } catch {
+    return false;
   }
 }
 
@@ -153,6 +163,7 @@ function verify(opts = {}) {
   const slug = projectSlug(opts);
   const mode = currentMode(opts);
   const faces = requiredFaces(mode);
+  const teamNeeded = needsTeam(mode);
   const mine = projectTeams(opts);
 
   let live = null;
@@ -166,7 +177,7 @@ function verify(opts = {}) {
   }
 
   let directive = null;
-  if (!live && faces.length) {
+  if (!live && teamNeeded && faces.length) {
     const team = `${slug}-${mode}`;
     directive = {
       team_name: team,
@@ -181,7 +192,7 @@ function verify(opts = {}) {
     slug,
     mode,
     requiredFaces: faces,
-    requiresTeam: faces.length > 0,
+    requiresTeam: teamNeeded,
     live: !!live,
     team: live ? live.name : null,
     directive,

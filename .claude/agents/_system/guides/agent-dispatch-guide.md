@@ -470,6 +470,8 @@ on the `Agent` tool branch):
 | Agent dispatch of a **build-chain role** (`subagent_type` ∈ builders/fixers/skeleton-builder) | **BLOCKED** — use `node scripts/dispatch-claude.js <role> <prompt-file> -w`. The Agent tool dumps 50-100K tokens into the orchestrator AND lacks the wrapper's reap-safety. Spec/doc authoring via `general-purpose` is fine; a Lead fanning out its OWN sub-reviewers is exempt. | hard block |
 | Agent dispatch whose prompt runs a **heavy aggregate/verify/research skill** (`/scan:full`, `/research:deep`, `/redteam:full`, `/qa:audit`, big synthesis) **without a lean-return request** | **ADVISORY** — instruct the sub-agent to WRITE its full output to a file and RETURN ONE short verdict envelope ("≤8 lines: PASS/FAIL + counts + the file path"), don't return the full aggregation. | non-blocking warning |
 
+**A `general-purpose` helper has no definition of its own.** Its model is the app's choice; report the model the start line or `node scripts/models/served.js` names, never the one that was asked for.
+
 **The lean-return contract:** run heavy skills via a dispatched sub-agent
 that returns an **envelope, not content** — the orchestrator holds envelopes, not
 the tens-of-thousands-of-tokens of sub-output.

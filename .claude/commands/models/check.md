@@ -40,6 +40,15 @@ $ARGUMENTS
 
 ## Procedure
 
+### 0. What this session's helpers really ran on (always, read only)
+
+```bash
+node scripts/models/served.js
+```
+
+It lists the helpers of the newest session: the model asked for, the model the definition names and
+the model that ran. A line marked `DIFFERS` goes into the report. It changes nothing.
+
 ### 1. Refresh the research snapshots (if `--refresh`, or snapshots missing/stale)
 
 Deep-ingest each vendor's docs — **do not rely on training knowledge or a single index
@@ -62,6 +71,8 @@ research agent (`Agent`, `subagent_type: general-purpose`, `run_in_background: t
   top-level `fetched_at` (today's date), and returns a tight summary.
 - Follows ONLY official-domain links (safe). Never invents ids; marks low confidence
   when a detail page is unreachable.
+
+Its model is the app's choice; report the model the start line or `node scripts/models/served.js` names, never the one that was asked for.
 
 Wait for all three, then continue.
 

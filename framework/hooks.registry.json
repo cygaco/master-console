@@ -29,6 +29,17 @@
       "testFixtures": ["fixtures/hooks/default/session-start.json"]
     },
     {
+      "id": "vibe-brief",
+      "script": "scripts/hooks/vibe-brief.js",
+      "owner": "framework",
+      "enabled": true,
+      "failMode": "fail-open",
+      "fixturesRequired": true,
+      "purpose": "SessionStart (startup, clear, compact): when the saved mode is vibe, prints vibe's session brief in an output of its own, so a long hand-over from session-start cannot push it out of view; never blocks.",
+      "registrations": [{ "event": "SessionStart", "matcher": "" }],
+      "testFixtures": ["fixtures/hooks/default/session-start.json"]
+    },
+    {
       "id": "smart-context",
       "script": "scripts/hooks/smart-context.js",
       "owner": "framework",
@@ -455,6 +466,17 @@
       ]
     },
     {
+      "id": "served-model",
+      "script": "scripts/hooks/served-model.js",
+      "owner": "framework",
+      "enabled": true,
+      "failMode": "fail-open",
+      "fixturesRequired": true,
+      "purpose": "After an Agent-tool call: logs the model the helper was started on (paths.servedModelsLog: type, asked, named, served, source, time, session id, helper id, nothing else) and tells the caller in one line when it differs from the model the definition names, or from what the asked short name stands for. Reads no transcript; never blocks.",
+      "registrations": [{ "event": "PostToolUse", "matcher": "Agent" }],
+      "testFixtures": ["fixtures/hooks/served-model/completed.json"]
+    },
+    {
       "id": "edit-watcher",
       "script": "scripts/hooks/edit-watcher.js",
       "owner": "framework",
@@ -638,6 +660,18 @@
       "fixturesRequired": false,
       "purpose": "Stop: run the tracker validator and refuse to let a session end quietly on a RED tracker (advisory by default; TRACKER_GATE_ENFORCE=1 blocks).",
       "registrations": [{ "event": "Stop", "matcher": "" }],
+      "testFixtures": ["fixtures/hooks/default/stop.json"]
+    },
+    {
+      "id": "check-before-done",
+      "script": "scripts/hooks/check-before-done.js",
+      "owner": "framework",
+      "enabled": true,
+      "failMode": "fail-open",
+      "fixturesRequired": false,
+      "purpose": "Stop: in vibe, refuse done while files changed after the last passing npm run check (at most twice per session; reads the check's record, never runs it).",
+      "registrations": [{ "event": "Stop", "matcher": "" }],
+      "blocks": ["end of turn in vibe with no passing check newer than the changes (at most twice per session)"],
       "testFixtures": ["fixtures/hooks/default/stop.json"]
     },
     {

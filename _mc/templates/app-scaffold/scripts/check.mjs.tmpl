@@ -1,0 +1,437 @@
+#!/usr/bin/env node
+// check.mjs: the one check command (`npm run check`). Run it before saying a change is done.
+//
+// Steps, in order, each in its own Node process (argument lists, no shell): types, lint (with the size limits),
+// tangles (import cycles), leftovers (report only), copy-paste (its limit in .copy-paste-baseline.json only goes
+// down), unit tests, the sign-in safety tests, the sign-in seam check and the quick browser test (left out with
+// --quick). A step passes, fails or is skipped, and every skip is printed with its reason. A tool that is not
+// installed fails its step (leftovers: shown as not run). Exit 0 only when every step that ran passed. The result is
+// also written to .mc/check/last.json, and one line per run to .mc/check/history.jsonl (neither is tracked by git).
+// One run at a time (.mc/check/run.lock), and nothing is written through a link.
+//
+// Usage: npm run check            node scripts/check.mjs
+//        npm run check -- --quick (without the browser test)
+
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const RECORD = path.join(ROOT, ".mc", "check", "last.json");
+const HISTORY = path.join(ROOT, ".mc", "check", "history.jsonl"); // one line per run, for `npm run report-card`
+const COPY_REPORT = path.join(ROOT, ".mc", "check", "jscpd", "jscpd-report.json");
+const COPY_LIMIT = path.join(ROOT, ".copy-paste-baseline.json");
+const LOCK = path.join(ROOT, ".mc", "check", "run.lock");
+const BROWSER_REPORT = path.join(ROOT, ".mc", "check", "browser-report.json");
+const require = createRequire(path.join(ROOT, "package.json"));
+const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts || {};
+const quick = process.argv.includes("--quick");
+
+const exists = (rel) => fs.existsSync(path.join(ROOT, rel));
+// A part of the app is checked when package.json has its script or its files are there, so deleting a test file
+// that a script still names fails the check instead of skipping it.
+const part = (names, files) => names.some((n) => scripts[n]) || files.some(exists);
+
+const SAFETY_TESTS = ["scripts/verify-auth-hardblock.test.mjs", "src/lib/supabase/safe-next.test.mjs"];
+const SEAM = "scripts/check-auth-seam.mjs";
+// Lint the app's own code only (the same list as the `lint` script): Master Console's files sit beside it.
+const LINTED = ["src", "tests", "scripts/check.mjs", SEAM, "scripts/verify-auth-hardblock.mjs"].filter(exists);
+
+const STEPS = [
+  // No incremental output: tsc would write build info beside the project's files, through a link if one is there.
+  { name: "types", tool: ["typescript", "bin/tsc"], args: ["--noEmit", "--incremental", "false"] },
+  // Its warnings (the size and complexity limits) are printed also when it passes.
+  { name: "lint", tool: ["eslint", "bin/eslint.js"], args: LINTED, show: true },
+  {
+    name: "tangles",
+    tool: ["dependency-cruiser", "bin/dependency-cruise.mjs"],
+    files: [".dependency-cruiser.cjs", "src"],
+    args: ["--config", ".dependency-cruiser.cjs", "src"],
+  },
+  { name: "leftovers", tool: ["knip", "bin/knip.js"], args: ["--reporter", "json"], report: countLeftovers },
+  {
+    name: "copy-paste",
+    tool: ["jscpd"],
+    files: ["src"],
+    // Code only: text files under src are not counted.
+    args: ["src", "--format", "javascript,jsx,typescript,tsx", "--reporters", "json", "--output", ".mc/check/jscpd"],
+    before: () => fs.rmSync(COPY_REPORT, { force: true }), // an earlier report must not stand for this run
+    judge: judgeCopyPaste,
+  },
+  { name: "unit tests", applies: part(["test:unit"], ["tests/unit"]), tool: ["vitest", "vitest.mjs"], args: ["run", "tests/unit"] },
+  {
+    name: "sign-in safety tests",
+    applies: part(["test:auth-hardblock", "test:auth-redirect"], SAFETY_TESTS),
+    files: SAFETY_TESTS,
+    args: ["--test", ...SAFETY_TESTS],
+  },
+  { name: "auth seam", applies: part(["check:auth-seam"], [SEAM]), files: [SEAM], args: [SEAM] },
+  { name: "browser test", tool: ["@playwright/test", "cli.js"], args: ["test", "tests/smoke.spec.ts", "--reporter=list,json"], browser: true },
+];
+
+const lstat = (file) => fs.lstatSync(file, { throwIfNoEntry: false });
+function refuse(message) {
+  console.error(message);
+  process.exit(1);
+}
+const throughLink = (file) => refuse(`refusing to write through a link: ${path.relative(ROOT, file)}`);
+
+// A second hard link is another name for the same file, so writing into it would change that other file too.
+function oneLink(file) {
+  const found = lstat(file);
+  if (found?.isFile() && found.nlink > 1) refuse(`refusing to write a file with more than one link: ${path.relative(ROOT, file)}`);
+}
+
+// Everything this script or its tools write is in .mc/check/, except the copy-paste limit. A link at any of these
+// places would send the write somewhere else, so the run stops before anything is written. The folders are made one
+// level at a time, each looked at before the next is made inside it.
+function guardOutputs() {
+  for (const dir of [path.join(ROOT, ".mc"), path.dirname(RECORD)]) {
+    if (!lstat(dir)) fs.mkdirSync(dir, { recursive: true });
+    const found = lstat(dir);
+    if (found.isSymbolicLink()) throughLink(dir);
+    if (!found.isDirectory()) refuse(`not a folder: ${path.relative(ROOT, dir)}`);
+  }
+  for (const file of [RECORD, HISTORY, LOCK, BROWSER_REPORT, path.dirname(COPY_REPORT), COPY_REPORT, COPY_LIMIT]) {
+    if (lstat(file)?.isSymbolicLink()) throughLink(file);
+  }
+  for (const file of [RECORD, HISTORY, COPY_LIMIT]) oneLink(file);
+}
+
+// A new file beside the target, then renamed over it: a reader sees the old file or the new one, never half of one.
+// Only a temporary file this call created is removed.
+function replaceFile(file, text) {
+  oneLink(file);
+  const temp = `${file}.${randomUUID()}.tmp`;
+  const made = fs.openSync(temp, "wx");
+  try {
+    try {
+      fs.writeFileSync(made, text);
+    } finally {
+      fs.closeSync(made);
+    }
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+// One run at a time: two runs would share the reports and compare the copy-paste limit against each other. A lock
+// that is there is never taken over, however old: nothing here can tell a dead run from a slow one.
+function takeLock() {
+  const token = `${randomUUID()}\n`;
+  try {
+    fs.writeFileSync(LOCK, token, { flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    refuse("another check is running; if none is, delete .mc/check/run.lock");
+  }
+  process.on("exit", () => {
+    try {
+      if (fs.readFileSync(LOCK, "utf8") === token) fs.rmSync(LOCK);
+    } catch {
+      /* already gone */
+    }
+  });
+  // So that Ctrl+C also releases it; the handler runs between two steps.
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(130));
+}
+
+// True only when git says so: HEAD names a branch, that branch has no ref, and there is no commit anywhere. An error
+// or a warning from any of these is not a yes.
+function unborn(git) {
+  const branch = git("symbolic-ref", "-q", "HEAD");
+  if (branch.status !== 0 || !branch.stdout.trim()) return false;
+  if (git("show-ref", "--verify", "--quiet", branch.stdout.trim()).status !== 1) return false;
+  const commits = git("rev-list", "-n", "1", "--all");
+  return commits.status === 0 && !commits.stdout.trim() && !commits.stderr.trim();
+}
+
+// git, by its full path, never by name: npm puts the project's node_modules/.bin first on PATH, and Windows looks in
+// the current folder before it. PATH is searched with the project's folders and every node_modules/.bin left out,
+// and no file inside the project is loaded or answered (a module from the checked project would run its own code). git is null when none is found. `env`: the environment with that shorter PATH.
+function findGit() {
+  const windows = process.platform === "win32";
+  const real = (p) => {
+    try {
+      return fs.realpathSync.native(p);
+    } catch {
+      return null;
+    }
+  };
+  const own = real(ROOT) || ROOT;
+  const inProject = (p) => {
+    const rel = path.relative(own, p);
+    return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  };
+  const dirs = (process.env.PATH || process.env.Path || "")
+    .split(path.delimiter)
+    .map((entry) => entry.replace(/^"(.*)"$/, "$1"))
+    .filter((entry) => {
+      if (!path.isAbsolute(entry) || /[\\/]node_modules[\\/]\.bin[\\/]*$/i.test(entry)) return false;
+      const dir = real(entry);
+      return dir !== null && !inProject(dir);
+    });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH"));
+  env.PATH = dirs.join(path.delimiter);
+  const outside = (file) => {
+    const found = file && real(file);
+    return found && !inProject(found) ? found : null;
+  };
+  for (const dir of dirs) {
+    for (const name of windows ? ["git.exe", "git.com"] : ["git"]) {
+      const file = outside(path.join(dir, name));
+      if (file && fs.statSync(file).isFile()) return { git: file, env };
+    }
+  }
+  return { git: null, env };
+}
+
+// The limit in git's last commit: null when there is none (no commit yet, a commit without the file, or a folder with
+// no .git and no git or repository to ask), undefined when git cannot say.
+function committedLimit() {
+  const tool = findGit();
+  const env = { ...tool.env, LC_ALL: "C" }; // one message below is read, so it must not be translated
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  const missing = { error: { code: "ENOENT" }, status: null, stdout: "", stderr: "" };
+  const git = (...args) => (tool.git ? spawnSync(tool.git, args, { cwd: ROOT, env, encoding: "utf8", windowsHide: true }) : missing);
+  const repository = git("rev-parse", "--git-dir");
+  if (repository.error?.code === "ENOENT" || /not a git repository/.test(repository.stderr)) {
+    return lstat(path.join(ROOT, ".git")) ? undefined : null; // a .git that gets no answer may hold a limit
+  }
+  if (repository.status !== 0) return undefined;
+  // HEAD that does not resolve is no proof of a new repository: an unreadable branch ref looks the same.
+  if (git("rev-parse", "--verify", "--quiet", "HEAD").status !== 0) return unborn(git) ? null : undefined;
+  const name = path.basename(COPY_LIMIT);
+  const listed = git("ls-tree", "--name-only", "HEAD", "--", name);
+  if (listed.status !== 0) return undefined;
+  if (!listed.stdout.trim()) return null;
+  const shown = git("show", `HEAD:./${name}`);
+  if (shown.status !== 0) return undefined;
+  try {
+    const { percent } = JSON.parse(shown.stdout);
+    return Number.isFinite(percent) ? percent : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// The copy-paste limit is the project's own record, kept in git: the share of duplicated lines in src. The first run
+// writes it, a higher share fails, a lower share lowers it. The limit is the lower of the folder's value and the
+// committed one, so editing the file does not raise it.
+function judgeCopyPaste() {
+  const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+  const fail = (reason) => ({ status: "fail", reason });
+  let percent;
+  try {
+    percent = read(COPY_REPORT).statistics.total.percentage;
+  } catch {
+    percent = null;
+  }
+  if (!Number.isFinite(percent)) return fail("no report from jscpd");
+  const committed = committedLimit();
+  if (committed === undefined) return fail("cannot read the committed limit");
+  let own = null;
+  if (fs.existsSync(COPY_LIMIT)) {
+    try {
+      own = read(COPY_LIMIT).percent;
+    } catch {
+      own = undefined;
+    }
+    if (!Number.isFinite(own)) return fail(`cannot read the limit in ${path.basename(COPY_LIMIT)}`);
+  } else if (committed !== null) {
+    // Starting over here would accept any share, however much higher.
+    return fail(`the copy-paste limit file is missing; restore it (git checkout -- ${path.basename(COPY_LIMIT)})`);
+  }
+  const limit = own !== null && committed !== null ? Math.min(own, committed) : own;
+  if (limit !== null && percent > limit) return fail(`copy-paste ${percent}% is above the limit ${limit}%`);
+  if (own === null || percent < own) replaceFile(COPY_LIMIT, JSON.stringify({ percent }) + "\n");
+  // `was`: the limit this run lowered, so the report card can still say the share went down.
+  return { status: "pass", ...(limit !== null && percent < limit && { was: limit }) };
+}
+
+// With no entry named for a tool, its command is the one its own package.json names.
+function binOf(home, pkg) {
+  try {
+    const { bin } = JSON.parse(fs.readFileSync(path.join(home, "package.json"), "utf8"));
+    return typeof bin === "string" ? bin : bin[pkg];
+  } catch {
+    return null;
+  }
+}
+
+// The tool's own file in node_modules. It is looked up as a file, not with require.resolve: some of these packages
+// do not export their command file.
+function toolFile(pkg, entry) {
+  for (const dir of require.resolve.paths(pkg) || []) {
+    if (path.basename(dir) !== "node_modules") continue;
+    const home = path.join(dir, ...pkg.split("/"));
+    const named = entry || binOf(home, pkg);
+    const file = named && path.join(home, ...named.split("/"));
+    if (file && fs.existsSync(file)) return file;
+  }
+  return null;
+}
+
+// Unused files, exports and dependencies in knip's JSON report. Report only: this step never fails the check, and a
+// tool that is missing, gives no report or fails is shown as not run. knip exits 0 with nothing to report and 1 with
+// findings; any other end, or 1 with an empty report, is a failure.
+function countLeftovers(r) {
+  let report;
+  try {
+    report = JSON.parse(r.stdout);
+  } catch {
+    report = null;
+  }
+  if (!report || !Array.isArray(report.issues)) return { status: "skipped", reason: `no report from knip (exit ${r.status})` };
+  const size = (v) => (Array.isArray(v) ? v.length : v && typeof v === "object" ? Object.values(v).flat().length : 0);
+  let found = size(report.files);
+  for (const issue of report.issues) {
+    for (const [key, value] of Object.entries(issue)) if (key !== "owners") found += size(value);
+  }
+  if (r.error || (r.status !== 0 && !(r.status === 1 && found > 0))) {
+    return { status: "skipped", reason: `knip failed (exit ${r.status})` };
+  }
+  return { status: "pass", label: `${found} found (report only)`, exit: 0, found };
+}
+
+// What Playwright prints when the browser itself is not on this machine.
+const NO_BROWSER = /browserType\.launch\w*: (?:Executable doesn't exist|Chromium distribution '[\w-]+' is not found)/;
+const plain = (text) => text.replace(/\x1b\[[0-9;]*m/g, "");
+// The same words at the start of an error, so a failed assertion that only quotes them does not count.
+const NO_BROWSER_ERROR = new RegExp(`^\\s*(?:Error: )?${NO_BROWSER.source}`);
+
+// True only when no test ran because the browser is not there: Playwright's JSON report has no passed or flaky test,
+// and every error in it, outside the tests or in one, is the browser not starting. (Playwright lists a test whose
+// browser did not start as a failed test.) No report, or anything else in it, is false.
+function onlyNoBrowser() {
+  try {
+    const report = JSON.parse(fs.readFileSync(BROWSER_REPORT, "utf8"));
+    if (report.stats.expected !== 0 || report.stats.flaky !== 0) return false;
+    const resultsIn = (suite) => [
+      ...(suite.specs || []).flatMap((spec) => spec.tests.flatMap((t) => t.results)),
+      ...(suite.suites || []).flatMap(resultsIn),
+    ];
+    const ran = report.suites.flatMap(resultsIn).filter((r) => r.status !== "skipped");
+    if (report.stats.unexpected > 0 && ran.length === 0) return false;
+    const errors = [...report.errors];
+    for (const r of ran) {
+      const own = r.errors?.length ? r.errors : [r.error];
+      if (r.status !== "failed" || !own[0]) return false;
+      errors.push(...own);
+    }
+    return errors.length > 0 && errors.every((e) => NO_BROWSER_ERROR.test(plain(String(e.message))));
+  } catch {
+    return false;
+  }
+}
+
+function run(step) {
+  const result = (status, extra) => ({ status, exit: null, reason: "", output: "", ...extra });
+  if (step.applies === false) return result("skipped", { reason: "not part of this project" });
+  if (step.browser && quick) return result("skipped", { reason: "--quick" });
+  let args = step.args;
+  if (step.tool) {
+    const file = toolFile(...step.tool);
+    if (!file) return result(step.report ? "skipped" : "fail", { reason: "not installed: run npm install" });
+    args = [file, ...args];
+  }
+  const gone = (step.files || []).filter((f) => !exists(f));
+  if (gone.length) return result("fail", { reason: `missing: ${gone.join(", ")}` });
+  if (step.before) step.before();
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT; // inherited from a surrounding test run, it would make `node --test` run nothing
+  if (step.browser) {
+    fs.rmSync(BROWSER_REPORT, { force: true }); // an earlier report must not stand for this run
+    env.PLAYWRIGHT_JSON_OUTPUT_FILE = BROWSER_REPORT;
+    env.PLAYWRIGHT_JSON_OUTPUT_NAME = BROWSER_REPORT; // the name older Playwright versions read
+  }
+  const r = spawnSync(process.execPath, args, { cwd: ROOT, env, encoding: "utf8", windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+  if (step.report) return result("skipped", { exit: r.status, ...step.report(r) });
+  const output = [r.stdout, r.stderr, r.error && r.error.message].filter(Boolean).join("\n");
+  if (r.status === 0 && !r.error && step.judge) return result("fail", { exit: 0, ...step.judge() });
+  if (r.status === 0 && !r.error) return result("pass", { exit: 0, output: step.show ? output : "" });
+  if (step.browser && onlyNoBrowser()) return result("skipped", { exit: r.status, reason: "browser not installed" });
+  return result("fail", { exit: r.status, output });
+}
+
+guardOutputs();
+takeLock();
+const startedAt = new Date().toISOString();
+// An earlier record must not stand for this run if this run is cut short.
+fs.rmSync(RECORD, { force: true });
+
+const done = [];
+for (const step of STEPS) {
+  await new Promise((resolve) => setTimeout(resolve, 10)); // lets a pending Ctrl+C in
+  const start = Date.now();
+  let r;
+  try {
+    r = run(step);
+  } catch (error) {
+    r = { status: "fail", exit: null, reason: `could not run: ${error.message}`, output: "" };
+  }
+  const ms = Date.now() - start;
+  console.log(`${step.name}: ${r.label || r.status}${r.reason ? `: ${r.reason}` : ""} (${(ms / 1000).toFixed(1)}s)`);
+  if (r.output) console.log(r.output.trimEnd().replace(/^/gm, "    "));
+  const counts = { found: r.found, was: r.was }; // left out of the record when a step has none
+  done.push({ name: step.name, status: r.status, reason: r.reason, exit: r.exit, ms, reportOnly: Boolean(step.report), counts });
+}
+
+const ran = done.filter((s) => s.status !== "skipped");
+const failed = ran.filter((s) => s.status === "fail");
+const skipped = done.filter((s) => s.status === "skipped");
+const at = new Date().toISOString();
+const record = (ok) =>
+  JSON.stringify(
+    {
+      schema: "mc/check-record/v1",
+      ok,
+      started_at: startedAt,
+      at,
+      // A skipped step did not fail (ok true); read `skipped` to know it did not run.
+      steps: done.map((s) => ({
+        name: s.name,
+        ok: s.status !== "fail",
+        exit: s.exit,
+        ms: s.ms,
+        skipped: s.status === "skipped",
+        ...(s.reportOnly && { report_only: true }),
+        ...s.counts,
+      })),
+    },
+    null,
+    2,
+  ) + "\n";
+
+// The history first, then the record: a record that says ok stands only when everything before it was written.
+let ok = failed.length === 0;
+let unwritten = "";
+try {
+  guardOutputs(); // a step could have put a link there
+  fs.appendFileSync(HISTORY, JSON.stringify({ started_at: startedAt, at, ok }) + "\n");
+} catch (error) {
+  unwritten = `the history could not be written: ${error.message}`;
+  ok = false;
+}
+try {
+  replaceFile(RECORD, record(ok));
+} catch (error) {
+  unwritten = `the record could not be written: ${error.message}`;
+  ok = false;
+  try {
+    replaceFile(RECORD, record(false));
+  } catch {
+    /* no record at all: the earlier one was removed at the start */
+  }
+}
+if (unwritten) console.log(unwritten);
+
+if (skipped.length) console.log(`not run: ${skipped.map((s) => `${s.name} (${s.reason})`).join(", ")}`);
+const why = failed.length ? `${failed.length} of ${ran.length} steps failed` : "the result could not be written";
+console.log(ok ? "check: PASS" : `check: FAIL (${why})`);
+process.exitCode = ok ? 0 : 1;

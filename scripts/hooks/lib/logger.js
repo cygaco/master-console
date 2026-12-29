@@ -267,8 +267,35 @@ function queryFile(file, filters) {
   }
 }
 
+const PROMPT_TEXT_FIELDS = ["raw", "stripped", "text", "message", "user_input"];
+const PROMPT_SCAN_LIMIT = 262144;
+function redactPromptRow(entry) {
+  if (!entry || entry.cat !== "prompt" || !entry.data) return entry;
+  const data = { ...entry.data };
+  const present = PROMPT_TEXT_FIELDS.filter((field) => data[field] !== undefined);
+  try {
+    const { matchesAny } = require("./secret-patterns");
+    const matched = present.some((field) => {
+      const value = data[field];
+      if (value === null) return false;
+      if (typeof value === "string" && value.length > PROMPT_SCAN_LIMIT) return true;
+      const found = matchesAny(value);
+      if (typeof found !== "boolean") throw new TypeError("the check gave no answer");
+      return found;
+    });
+    if (!matched) return entry;
+    for (const field of present) data[field] = null;
+    data.withheld = true;
+  } catch {
+    for (const field of present) data[field] = null;
+    data.raw = null;
+    data.stripped = null;
+  }
+  return { ...entry, data };
+}
+
 function query(filters) {
-  return queryFile(LOG_FILE, filters);
+  return queryFile(LOG_FILE, filters).map(redactPromptRow);
 }
 
 function queryCategory(cat, filters) {
@@ -304,6 +331,7 @@ module.exports = {
   log,
   query,
   queryCategory,
+  redactPromptRow,
   logEvent,
   logLearning,
   getSessionId,

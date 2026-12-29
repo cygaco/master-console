@@ -484,6 +484,7 @@ try {
         PATHS.runtime = saved.runtime;
         for (const k of ["HOME", "USERPROFILE"]) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
       }
+      assert.ok(["list", "catalog"].includes(seen.result.agy_name_source), `agy_name_source is "list" or "catalog", got ${seen.result.agy_name_source}`);
       return seen;
     }
     const sent = (seen) => seen.spawns[0].argv[seen.spawns[0].argv.indexOf("--model") + 1];
@@ -491,7 +492,7 @@ try {
     test("runProvider sends the listed name and reports it with its source", () => {
       const OLD = [{ id: ID, displayName: "Gemini 4 Neon (High)" }];
       for (const [rows, listed] of [[TODAY, "Gemini Neon (High)"], [OLD, "Gemini 4 Neon (High)"]]) {
-        for (const [source, expected] of [["fetched", "list"], ["fresh", "list"], ["stale", "stale-list"]]) {
+        for (const [source, expected] of [["fetched", "list"], ["fresh", "list"]]) {
           const s = runAgy({ rows, source });
           assert.equal(s.spawns.length, 1);
           assert.equal(sent(s), listed, source);
@@ -506,7 +507,7 @@ try {
       }
     });
     test("runProvider with no list, or a list without the id, sends the catalog name and says so", () => {
-      for (const [rows, source] of [[[], "none"], [TODAY.slice(1), "fetched"], [TODAY.slice(1), "stale"]]) {
+      for (const [rows, source] of [[[], "none"], [TODAY.slice(1), "fetched"]]) {
         const s = runAgy({ rows, source });
         assert.equal(sent(s), "Gemini Neon (High)", source);
         assert.equal(s.result.agy_model_name, "Gemini Neon (High)");
@@ -515,7 +516,7 @@ try {
     });
     test("runProvider with conflicting rows for the id sends the catalog name and says so", () => {
       const rows = [{ id: ID, displayName: "Gemini 4 Neon (High)" }, { id: ID, displayName: "Gemini Neon (High)" }];
-      for (const source of ["fetched", "stale"]) {
+      for (const source of ["fetched"]) {
         const s = runAgy({ rows, source });
         assert.equal(sent(s), "Gemini Neon (High)", source);
         assert.equal(s.result.agy_model_name, "Gemini Neon (High)");

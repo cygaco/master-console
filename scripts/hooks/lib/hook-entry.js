@@ -34,6 +34,11 @@ function hookEntryText(h) {
   return parts.join(" ");
 }
 
+function hookEntryParts(h) {
+  if (!isPlain(h)) return ["", []];
+  return [typeof h.command === "string" ? h.command : "", Array.isArray(h.args) ? h.args.filter((x) => typeof x === "string") : []];
+}
+
 function hookEntryIdentity(h) {
   return JSON.stringify(Array.isArray(h.args) ? [h.type, h.command, h.args] : [h.type, h.command]);
 }
@@ -116,6 +121,7 @@ module.exports = {
   MIN_CLAUDE_CODE_VERSION,
   execHookEntry,
   hookEntryText,
+  hookEntryParts,
   hookEntryIdentity,
   LEGACY_FRAMEWORK_COMMANDS,
   isLegacyFrameworkEntry,

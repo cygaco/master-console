@@ -177,6 +177,7 @@ const ASSET_DIRS = [
   { src: "framework/releases", kind: "release_capsule" },
   { src: "framework/paths.registry.json", kind: "paths_registry" },
   { src: "framework/state-table.json", kind: "state_table" },
+  { src: "framework/retired-files.json", kind: "retired_files" },
   { src: "_mc/templates", kind: "template" },
   { src: "trackers/templates", kind: "template" },
   { src: "framework/hooks.registry.json", kind: "hooks_registry" },

@@ -36,12 +36,13 @@ function slugText(slug) {
 function buildIndex(skills) {
   const units = [];
   skills.forEach((s, i) => {
+    if (s.shown === false) return;
     const st = slugText(s.slug);
     units.push({ s: i, k: 'name', text: st });
     units.push({ s: i, k: 'doc', text: [st, s.description || '', s.whenToUse || ''].join(' . ') });
     for (const p of s.learned || []) units.push({ s: i, k: 'learned', text: p });
   });
-  const N = skills.length || 1;
+  const N = skills.filter((s) => s.shown !== false).length || 1;
   const dfW = new Map();
   const dfC = new Map();
   const perW = skills.map(() => new Set());

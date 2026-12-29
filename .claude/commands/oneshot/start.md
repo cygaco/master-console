@@ -1,4 +1,5 @@
 ---
+shown: false
 description: Lightweight kickoff — verify ready-state and hand off to Delta. Does NOT run setup or destructive work; that's /oneshot:preflight's job.
 user-invocable: true
 ---
@@ -111,5 +112,5 @@ Or, if all your prep is already done from a previous session/branch operation:
 - `/oneshot:retro` — post-run reflection
 - `/oneshot:improve` — when retro reveals a preflight gap
 - `/mode:oneshot` — the mode-switch primitive
-- `/mode:adhoc` — single-feature iteration team mode (different flow)
+- `/mode:vibe` — single-feature iteration team mode (different flow)
 - `/mode:solo` — Alpha-direct mode (rare, quick one-offs)

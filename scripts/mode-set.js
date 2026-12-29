@@ -2,6 +2,15 @@
 
 const fs = require("fs");
 const path = require("path");
+const {
+  MODE,
+  ids,
+  resolveName,
+  nameOf,
+  shownIds,
+  requiresTeam,
+} = require("./hooks/lib/mode-lifecycle");
+const { FIRST_BUILD, isFirstBuildLegacy } = require("./hooks/lib/mode");
 
 const PROJECT_DIR = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const MARKER_PATH = path.join(PROJECT_DIR, ".claude", "runtime", "mode.json");
@@ -45,12 +54,11 @@ function emitModeLifecycleEvents(prevMode, targetMode, opts) {
   const correlation_id = `modeset-${Date.now().toString(36)}-${Math.random()
     .toString(16)
     .slice(2, 6)}`;
-  const requiredTeam =
-    targetMode === "sprint" || targetMode === "adhoc"
-      ? slug
-        ? `${slug}-${targetMode}`
-        : targetMode
-      : null;
+  const requiredTeam = requiresTeam(targetMode)
+    ? slug
+      ? `${slug}-${targetMode}`
+      : targetMode
+    : null;
   const tryEmit = (event, payload) => {
     try {
       if (lc.emit(event, payload, { actor })) emitted.push(event);
@@ -91,14 +99,14 @@ function emitModeLifecycleEvents(prevMode, targetMode, opts) {
   return emitted;
 }
 
-const VALID_MODES = ["solo", "adhoc", "oneshot", "sprint"];
+const ONESHOT_SET_ASIDE_LINE =
+  "Oneshot is set aside for now and no longer listed; it still runs exactly as before when typed.";
 
-const ALLOWED_TRANSITIONS = {
-  solo: ["adhoc", "oneshot", "sprint"],
-  adhoc: ["solo", "oneshot", "sprint"],
-  oneshot: ["solo", "adhoc", "sprint"],
-  sprint: ["solo", "adhoc", "oneshot"],
-};
+const VALID_MODES = ids();
+
+const ALLOWED_TRANSITIONS = Object.fromEntries(
+  VALID_MODES.map((from) => [from, VALID_MODES.filter((to) => to !== from)]),
+);
 
 function parseArgs(argv) {
   const out = {
@@ -134,7 +142,7 @@ function validateTransition(from, to, opts) {
   if (!from) return { ok: true, reason: "no prior marker" };
   if (from.mode === to) return { ok: true, reason: "no-op" };
   const allowed = ALLOWED_TRANSITIONS[from.mode] || [];
-  if (!allowed.includes(to)) {
+  if (from.mode !== null && !allowed.includes(to)) {
     return {
       ok: false,
       reason: `transition ${from.mode} → ${to} not in allowedTransitions ${JSON.stringify(allowed)}`,
@@ -143,16 +151,35 @@ function validateTransition(from, to, opts) {
   if (from.lockOwner && from.lockOwner !== opts.by) {
     return {
       ok: false,
-      reason: `mode ${from.mode} is locked by ${from.lockOwner}; lockOwner must clear the lock or use --force`,
+      reason: `mode ${from.mode || "(unrecognized)"} is locked by ${from.lockOwner}; lockOwner must clear the lock or use --force`,
     };
   }
   if (from.activeBuild && to !== from.mode) {
     return {
       ok: false,
-      reason: `mode ${from.mode} has activeBuild=${from.activeBuild}; halt the build before switching modes`,
+      reason: `mode ${from.mode || "(unrecognized)"} has activeBuild=${from.activeBuild}; halt the build before switching modes`,
     };
   }
   return { ok: true, reason: "valid transition" };
+}
+
+function asPrior(marker) {
+  if (!marker) return null;
+  const word = marker.mode;
+  const exact = typeof word === "string" && word === word.trim();
+  const saved = exact ? resolveName(word) : null;
+  const id = saved ? saved.id : null;
+  const byFirstBuild =
+    marker.enteredBy === FIRST_BUILD || marker.lockOwner === FIRST_BUILD;
+  return {
+    ...marker,
+    mode: isFirstBuildLegacy(marker) ? MODE.VIBE : id,
+    activeBuild:
+      byFirstBuild && marker.activeBuild === FIRST_BUILD
+        ? null
+        : marker.activeBuild,
+    lockOwner: marker.lockOwner === FIRST_BUILD ? null : marker.lockOwner,
+  };
 }
 
 function isFreshEntry(current, mode) {
@@ -197,24 +224,28 @@ function buildMarker(mode, opts, current) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (!args.mode || !VALID_MODES.includes(args.mode)) {
+  const target = resolveName(args.mode);
+  if (!target) {
+    const listed = shownIds().map((id) => nameOf(id)).join("|");
     console.error(
-      `mode-set: invalid mode ${JSON.stringify(args.mode)}; expected one of ${VALID_MODES.join("|")}`,
+      `mode-set: invalid mode ${JSON.stringify(args.mode)}; expected one of ${listed} (older names adhoc and sprint still work)`,
     );
     process.exit(1);
   }
+  const mode = target.id;
 
-  const current = readCurrent();
-  const validation = validateTransition(current, args.mode, args);
+  const saved = readCurrent();
+  const current = asPrior(saved);
+  const validation = validateTransition(current, mode, args);
 
   if (!validation.ok && !args.force) {
     console.error(`mode-set: blocked — ${validation.reason}`);
-    console.error(`  current: ${JSON.stringify(current)}`);
+    console.error(`  current: ${JSON.stringify(saved)}`);
     console.error(`  pass --force to override`);
     process.exit(2);
   }
 
-  const marker = buildMarker(args.mode, args, current);
+  const marker = buildMarker(mode, args, current);
   if (args.force && !validation.ok) {
     marker._forced = {
       reason: validation.reason,
@@ -225,14 +256,16 @@ function main() {
   fs.mkdirSync(path.dirname(MARKER_PATH), { recursive: true });
   fs.writeFileSync(MARKER_PATH, JSON.stringify(marker, null, 2) + "\n");
 
-  emitModeLifecycleEvents(current ? current.mode : null, args.mode, { by: args.by });
+  const prevMode = (current && current.mode) || (saved && saved.mode) || null;
+  emitModeLifecycleEvents(prevMode, mode, { by: args.by });
 
+  if (mode === MODE.ONESHOT) console.log(ONESHOT_SET_ASIDE_LINE);
   console.log(
-    `mode-set: ${current ? current.mode : "(none)"} → ${args.mode} (by ${args.by}${args.lockOwner ? ", lockOwner=" + args.lockOwner : ""}${args.activeBuild ? ", activeBuild=" + args.activeBuild : ""})`,
+    `mode-set: ${nameOf(prevMode) || prevMode || "(none)"} → ${target.name} (by ${args.by}${args.lockOwner ? ", lockOwner=" + args.lockOwner : ""}${args.activeBuild ? ", activeBuild=" + args.activeBuild : ""})`,
   );
 
-  if (isFreshEntry(current, args.mode)) {
-    printPostureBanner(args.mode);
+  if (isFreshEntry(current, mode)) {
+    printPostureBanner(target.name);
   }
 }
 

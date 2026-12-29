@@ -1,5 +1,19 @@
 #!/usr/bin/env node
 
+/**
+ * smart-context.js — Merged prompt engineer + context curator
+ *
+ * Replaces the legacy context-enhancer + prompt-enhancer hooks.
+ * One Haiku call per message: infers intent, enriches the prompt,
+ * and selects relevant context from all memory stores.
+ *
+ * Smart or nothing — no degraded fallback. If Haiku fails,
+ * original prompt passes through with no context injected.
+ *
+ * Session dedup: tracks what's been injected per terminal session.
+ * Permanent logs under paths.logs / {sessionId}/.
+ */
+
 const fs = require("fs");
 const path = require("path");
 const https = require("https");
@@ -19,6 +33,9 @@ const {
 
 const CLAUDE_DIR = path.join(PROJECT, ".claude");
 
+// ── Config ──────────────────────────────────────────────
+
+// Load API key (hooks don't inherit Next.js env)
 if (!process.env.ANTHROPIC_API_KEY) {
   try {
     const envPath = path.join(PROJECT, ".env.local");
@@ -29,6 +46,7 @@ if (!process.env.ANTHROPIC_API_KEY) {
       }
     }
   } catch {
+    /* best-effort */
   }
 }
 
@@ -37,9 +55,15 @@ const MODEL = "claude-haiku-4-5-20251001";
 const MAX_TOKENS = 1000;
 const TIMEOUT_MS = 15000;
 
+// Cap payload size per source.
+// Haiku still sees the most recent slice.
 const MAX_LEARNINGS = 60;
 const MAX_TRACES = 20;
 const MAX_DECISIONS = 20;
+
+// Skill routing is not done here: the plain-language hooks (scripts/hooks/plain-*.js) own it.
+
+// ── Skip words (single-word approvals) ──────────────────
 
 const SKIP_WORDS = new Set([
   "approve",
@@ -60,6 +84,8 @@ const SKIP_WORDS = new Set([
   "accept",
   "reject",
 ]);
+
+// ── Haiku system prompt ─────────────────────────────────
 
 const SYSTEM_PROMPT = `You are a prompt engineer for an AI dev assistant building ${getProjectName()} (${getProjectStack() || "TypeScript app"}).
 
@@ -95,12 +121,15 @@ Output ONLY this JSON (no markdown, no explanation):
 If no enrichment needed and no items are relevant:
 {"prompt":"original text unchanged","learnings":[],"traces":[],"decisions":[],"state":[],"inbox":[]}`;
 
+// ── Session dedup ───────────────────────────────────────
+
 function getLogDir() {
   const sessionId = getSessionId();
   const dir = path.join(PATHS.logs, sessionId);
   try {
     fs.mkdirSync(dir, { recursive: true });
   } catch {
+    /* ignore */
   }
   return { dir, sessionId };
 }
@@ -112,6 +141,7 @@ function loadInjectedHashes(logDir) {
       return new Set(JSON.parse(fs.readFileSync(file, "utf8")));
     }
   } catch {
+    /* ignore */
   }
   return new Set();
 }
@@ -121,6 +151,7 @@ function saveInjectedHashes(logDir, hashes) {
     const file = path.join(logDir, "injected.json");
     fs.writeFileSync(file, JSON.stringify([...hashes]));
   } catch {
+    /* ignore */
   }
 }
 
@@ -128,6 +159,8 @@ function hashItem(item) {
   const str = typeof item === "string" ? item : JSON.stringify(item);
   return crypto.createHash("md5").update(str).digest("hex").slice(0, 12);
 }
+
+// ── Format items for Haiku ──────────────────────────────
 
 function formatLearningsForHaiku(learnings) {
   return learnings
@@ -178,9 +211,13 @@ function formatInboxForHaiku(inboxItems) {
     .join("\n");
 }
 
+// ── Filter already-injected items ───────────────────────
+
 function filterInjected(items, injectedHashes) {
   return items.filter((item) => !injectedHashes.has(hashItem(item)));
 }
+
+// ── Call Haiku ──────────────────────────────────────────
 
 function callHaiku(userMessage, contextPayload) {
   return new Promise((resolve) => {
@@ -224,6 +261,7 @@ function callHaiku(userMessage, contextPayload) {
               resolve(null);
               return;
             }
+            // Parse the JSON response from Haiku (strip markdown fences if present)
             const cleanText = text
               .replace(/^```(?:json)?\s*/i, "")
               .replace(/\s*```$/i, "");
@@ -250,17 +288,23 @@ function callHaiku(userMessage, contextPayload) {
   });
 }
 
+// ── Should skip? ────────────────────────────────────────
+
 function shouldSkip(prompt) {
   if (process.env.DISABLE_SMART_CONTEXT === "1") return "env disabled";
   if (prompt.length <= 5) return "too short";
   if (prompt.startsWith("/")) return "slash command";
   if (SKIP_WORDS.has(prompt.toLowerCase().trim())) return "approval word";
+  // Code-only: contains triple backticks but no substantial text outside them
   const withoutCode = prompt.replace(/```[\s\S]*?```/g, "").trim();
   if (prompt.includes("```") && withoutCode.length < 10) return "code-only";
   return null;
 }
 
+// ── Assemble additionalContext from Haiku response ──────
+
 function assembleContext(result, injectedHashes) {
+  // Filter out lines already injected in this session
   const fresh = (arr) =>
     (arr || []).filter((line) => !injectedHashes.has(hashItem(line)));
   result = {
@@ -302,22 +346,42 @@ function assembleContext(result, injectedHashes) {
   return parts.length > 0 ? parts.join("\n\n") : "";
 }
 
+// ── Logging ─────────────────────────────────────────────
+
+// Prompt text as it may be written to the log: none of it when a secret pattern
+// matches anywhere in it, checked before it is cut.
+const WITHHELD = "(text withheld)";
+function loggable(text, max) {
+  try {
+    if (require("./lib/secret-patterns").matchesAny(text) !== false) return WITHHELD;
+    return text.replace(/\n/g, " ").slice(0, max);
+  } catch {
+    return WITHHELD;
+  }
+}
+
 function log(logDir, ts, prompt, result, skipReason, latencyMs) {
   try {
     let entry;
     if (skipReason) {
-      entry = `[${ts}] SKIP (${skipReason}): ${prompt.replace(/\n/g, " ").slice(0, 200)}\n`;
+      entry = `[${ts}] SKIP (${skipReason}): ${loggable(prompt, 200)}\n`;
     } else if (!result) {
-      entry = `[${ts}] HAIKU_FAIL (${latencyMs}ms): ${prompt.replace(/\n/g, " ").slice(0, 200)}\n`;
+      entry = `[${ts}] HAIKU_FAIL (${latencyMs}ms): ${loggable(prompt, 200)}\n`;
     } else {
       const enriched = result.prompt !== prompt ? "ENRICHED" : "PASSTHROUGH";
       const counts = `L:${result.learnings?.length || 0} T:${result.traces?.length || 0} D:${result.decisions?.length || 0} S:${result.state?.length || 0} I:${result.inbox?.length || 0}`;
-      entry = `[${ts}] ${enriched} (${latencyMs}ms, ${counts})\n  RAW: ${prompt.replace(/\n/g, " ").slice(0, 300)}\n  OUT: ${(result.prompt || "").replace(/\n/g, " ").slice(0, 300)}\n`;
+      const raw = loggable(prompt, 300);
+      // the enriched text can repeat what the prompt held, in a form no pattern matches
+      const out = raw === WITHHELD ? WITHHELD : loggable(result.prompt || "", 300);
+      entry = `[${ts}] ${enriched} (${latencyMs}ms, ${counts})\n  RAW: ${raw}\n  OUT: ${out}\n`;
     }
     fs.appendFileSync(path.join(logDir, "smart-context.log"), entry);
   } catch {
+    /* don't block */
   }
 }
+
+// ── Main ────────────────────────────────────────────────
 
 async function main() {
   if (process.stdin.isTTY) process.exit(0);
@@ -336,6 +400,8 @@ async function main() {
     process.exit(0);
   }
 
+  // Heartbeat: if adhoc team dir exists, write session ID for team-guard identity check
+  // Session ID changes when Claude restarts — no TTL needed, no stale-on-idle risk
   try {
     const adhocDir = path.join(
       process.env.HOME || process.env.USERPROFILE || "",
@@ -353,6 +419,7 @@ async function main() {
       }
     }
   } catch {
+    /* non-critical */
   }
 
   const rawPrompt = event?.prompt || event?.tool_input?.prompt || "";
@@ -364,22 +431,27 @@ async function main() {
   const ts = new Date().toLocaleTimeString("en-GB", { hour12: false });
   const { dir: logDir } = getLogDir();
 
+  // Skip check
   const skipReason = shouldSkip(prompt);
   if (skipReason) {
     log(logDir, ts, prompt, null, skipReason, 0);
     process.exit(0);
   }
 
+  // Load all context
   const allLearnings = loadAllLearnings();
   const allTraces = loadAllTraces();
   const allDecisions = loadAllBetaDecisions();
   const inbox = loadInbox();
   const systemState = getSystemState();
 
+  // Haiku sees the most recent slice per source — dedup happens on OUTPUT, not INPUT.
+  // Slice picks the tail (newest entries) since JSONL is append-ordered.
   const recentLearnings = allLearnings.slice(-MAX_LEARNINGS);
   const recentTraces = allTraces.slice(-MAX_TRACES);
   const recentDecisions = allDecisions.slice(-MAX_DECISIONS);
 
+  // Build Haiku payload from recent slices
   const sections = [];
   if (recentLearnings.length > 0)
     sections.push(
@@ -402,6 +474,7 @@ async function main() {
       `=== INBOX (${inbox.length}) ===\n${formatInboxForHaiku(inbox)}`,
     );
 
+  // If nothing to send, just pass through
   if (sections.length === 0) {
     log(logDir, ts, prompt, null, "no new context", 0);
     process.exit(0);
@@ -409,17 +482,22 @@ async function main() {
 
   const contextPayload = sections.join("\n\n");
 
+  // Call Haiku
   const startMs = Date.now();
   const result = await callHaiku(prompt, contextPayload);
   const latencyMs = Date.now() - startMs;
 
   if (!result) {
+    // Smart or nothing — no fallback.
     log(logDir, ts, prompt, result, null, latencyMs);
     process.exit(0);
   }
 
   log(logDir, ts, prompt, result, null, latencyMs);
 
+  // Dedup on OUTPUT: only hash the strings Haiku actually selected.
+  // Haiku always sees the full pool, but the same curated line
+  // won't be injected into Alex α's context twice in one session.
   const injectedHashes = loadInjectedHashes(logDir);
   const newHashes = new Set(injectedHashes);
   const allSelected = [
@@ -434,14 +512,27 @@ async function main() {
   }
   saveInjectedHashes(logDir, newHashes);
 
+  // Assemble output
   const output = { hookSpecificOutput: { hookEventName: "UserPromptSubmit" } };
 
+  // Enriched prompt (only if changed)
   if (result.prompt && result.prompt !== prompt) {
     output.hookSpecificOutput.modifiedPrompt = result.prompt;
   }
 
+  // Curated context
   let context = assembleContext(result, injectedHashes);
 
+  // Mode-aware directive emission.
+  //
+  // Resolution order (highest priority first):
+  //   1. ONESHOT — oneshot store.heartbeat.agent === "delta" AND fresh (<60min).
+  //      Delta is standalone; β is NOT available; halt-and-save is the escalation.
+  //   2. SOLO — .claude/runtime/mode.json says {mode: "solo"}. Alpha talks to user
+  //      directly. No team-mode directive.
+  //   3. ADHOC — legacy fallback: ~/.claude/teams/adhoc/config.json exists.
+  //      α + β + γ team is active; route decisions through Beta.
+  //   4. Unknown → emit nothing (no mode detected).
   try {
     const oneshotStorePath =
       PATHS.oneshotStore ||
@@ -454,12 +545,14 @@ async function main() {
         "oneshot",
         "store.json",
       );
-    const modeMarkerPath = path.join(
-      PROJECT,
-      ".claude",
-      "runtime",
-      "mode.json",
-    );
+    const { modeFileOf, readModeMarker } = require("./lib/mode");
+    const { MODE, requiresTeam } = require("./lib/mode-lifecycle");
+    // Team routing is only for a saved mode that starts a team.
+    const savedModeRequiresTeam = () => {
+      const saved = require("./lib/mode").resolveSavedMode();
+      return saved.source === "saved" && requiresTeam(saved.id);
+    };
+    const modeMarkerPath = modeFileOf(PROJECT);
     const adhocTeamConfigPath = path.join(
       process.env.HOME || process.env.USERPROFILE || "",
       ".claude",
@@ -470,6 +563,7 @@ async function main() {
 
     let directive = null;
 
+    // 1. Oneshot — via Delta heartbeat freshness.
     if (fs.existsSync(oneshotStorePath)) {
       try {
         const store = JSON.parse(fs.readFileSync(oneshotStorePath, "utf8"));
@@ -485,15 +579,20 @@ async function main() {
           }
         }
       } catch {
+        /* store parse error — fall through */
       }
     }
 
+    // 2. Solo — via explicit mode marker (v2 schema).
     if (!directive && fs.existsSync(modeMarkerPath)) {
       try {
-        const marker = JSON.parse(fs.readFileSync(modeMarkerPath, "utf8"));
+        const marker = readModeMarker(PROJECT);
+        // Mode-mismatch detection: oneshot marker with activeBuild
+        // but no fresh Delta heartbeat → marker stale, build never started
+        // or crashed. Emit a warning so the user can recover (halt or clear lock).
         if (
           marker &&
-          marker.mode === "oneshot" &&
+          marker.mode === MODE.ONESHOT &&
           marker.activeBuild &&
           marker.lockOwner === "delta"
         ) {
@@ -511,6 +610,7 @@ async function main() {
               }
             }
           } catch {
+            /* fall through */
           }
           if (!heartbeatFresh) {
             directive =
@@ -522,14 +622,15 @@ async function main() {
           }
         }
         if (!directive) {
-          if (marker && marker.mode === "solo") {
-            directive = null;
-          } else if (marker && marker.mode === "adhoc") {
+          if (marker && marker.mode === MODE.SOLO) {
+            directive = null; // intentional: solo = no directive, talk to user directly.
+          } else if (savedModeRequiresTeam()) {
             directive =
               "TEAM MODE ACTIVE: Do NOT ask the user questions. " +
               "Route ALL decisions through Beta (β) via SendMessage. " +
               "Only address user when Beta returns ESCALATE.";
-          } else if (marker && marker.mode === "oneshot") {
+          } else if (marker && marker.mode === MODE.ONESHOT) {
+            // Belt-and-suspenders for oneshot before heartbeat has settled.
             directive =
               "ONESHOT MODE ACTIVE: Follow delta.md protocol. " +
               "Do NOT consult Beta (β is not available in oneshot). " +
@@ -537,9 +638,12 @@ async function main() {
           }
         }
       } catch {
+        /* marker parse error — fall through */
       }
     }
 
+    // 3. Adhoc fallback via legacy team config. Only fire if no mode marker exists
+    //    AND no fresh oneshot heartbeat — otherwise marker / heartbeat wins.
     if (directive === null && !fs.existsSync(modeMarkerPath)) {
       if (fs.existsSync(adhocTeamConfigPath)) {
         directive =
@@ -553,6 +657,7 @@ async function main() {
       context += (context ? "\n\n" : "") + directive;
     }
   } catch {
+    /* best-effort */
   }
 
 

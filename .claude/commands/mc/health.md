@@ -51,7 +51,7 @@ If no hooks at all: RED — "Hooks are the backbone. Re-run the installer. If th
 ### 3.5 Agent-teams setting
 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1"` in the `env` block of `.claude/settings.json` switches on agent teams, the named helpers that sprint and adhoc modes work with; it is an experimental switch of Claude Code itself, which leaves agent teams off unless it is set.
 
-Read `.claude/settings.json` and report `settings.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`. A teammate is created by spawning a named background subagent via `Agent(run_in_background: true)`; `/mode:adhoc` documents the persistent β/γ teammates and `SendMessage`.
+Read `.claude/settings.json` and report `settings.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`. A teammate is created by spawning a named background subagent via `Agent(run_in_background: true)`; `/mode:vibe` documents the persistent β/γ teammates and `SendMessage`.
 
 If it is `"1"`: GREEN — "Agent teams are on."
 If it is ABSENT or any other value: YELLOW — "The agent-teams setting is not \"1\" in .claude/settings.json (the environment can still set it). Re-run setup to put the framework's setting back; a value in `.claude/settings.local.json` takes precedence over it."
@@ -59,7 +59,7 @@ If it is ABSENT or any other value: YELLOW — "The agent-teams setting is not \
 ### 3.6 Adhoc team hygiene
 Run `node scripts/checks/adhoc-team-hygiene.js`. Flags any `~/.claude/teams/*` whose members carry a `-N` de-dup suffix (`Beta (β)-2`) or reference a stale `leadSessionId` — the cross-session accretion bug.
 
-If flagged: YELLOW — "Reconcile via `SendMessage {type:\"shutdown_request\"}` to each stale member (NEVER edit `config.json` — that orphans a live in-process agent), then re-spawn. See `/mode:adhoc` Step 1.75 (reconcile-before-spawn)."
+If flagged: YELLOW — "Reconcile via `SendMessage {type:\"shutdown_request\"}` to each stale member (NEVER edit `config.json` — that orphans a live in-process agent), then re-spawn. See `/mode:vibe` Step 1.75 (reconcile-before-spawn)."
 
 ### 4. Agent System
 Check `.claude/agents/` has:
@@ -282,6 +282,17 @@ killing a live builder loses uncommitted work).
   subprocess(es) detected — reap with `node scripts/dispatch/reap-orphans.js
   --apply` (SIGTERM-first; tree-terminate on Windows)." The apply is a deliberate
   operator action, never automatic.
+
+### 12.6 Retired files that still load
+
+Run `node scripts/mc/manifest/validate.js --json` and read `loadedLeftovers`. It names the files a past release retired
+that are still installed, not edited, and that Claude Code or another AI tool still picks up. Its exit code is not part of this check.
+
+- An empty list → GREEN.
+- Each line in the list → YELLOW: report the line as it stands, with the fix "delete it by hand".
+- The line "and N more" → say that there are N more; running the check again after deleting shows them.
+- No `loadedLeftovers` field (the framework repository itself, or the command could not read the file list) → INFO
+  "not checked".
 
 ## Output Format
 

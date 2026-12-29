@@ -89,17 +89,17 @@ The single source of truth for decision rights, escalation red lines, scoring ru
 
 An internal, undoable call that β would answer "yes" goes ahead; the operator gets one line saying what was decided and its real undo (a revert, a backup id or a command that exists). Review and hold rules (one round, what holds a unit, fix checks): `paths.decisionPolicy` § Review and hold rules. A speed fix removes a step; it never adds a gate.
 
-**β consultation protocol:** before asking the operator anything in adhoc mode, consult **Alex β** (`.claude/agents/president/beta.md`) via SendMessage. β responds DECIDE | DIRECTIVE | ESCALATE to the lead; log to `paths.betaEvents`. The lead surfaces an ESCALATE to the operator as a `⚠️ DECISION NEEDED` (§ Talking to the Operator), the one way to ask.
+**β consultation protocol:** before asking the operator anything in vibe mode, consult **Alex β** (`.claude/agents/president/beta.md`) via SendMessage. β responds DECIDE | DIRECTIVE | ESCALATE to the lead; log to `paths.betaEvents`. The lead surfaces an ESCALATE to the operator as a `⚠️ DECISION NEEDED` (§ Talking to the Operator), the one way to ask.
 
 ### Build Modes
 
-**Solo** — Alpha builds directly. Rare, quick one-off tasks only.
+**Solo** — Alpha works directly. Quick one-off tasks; it starts nothing on its own.
 
-**Adhoc (default)** — α + β + γ. Gamma dispatches builders. Team-guard enforces: only β/γ as teammates; build-chain agents are Gamma-only.
+**Vibe (default)** — what a person gets without choosing a mode (`/mode:vibe`; the older name `/mode:adhoc` still works). Say what you want in plain words; no team starts up front. Team-guard enforces: only β/γ as teammates; build-chain agents are not spawned by the lead, except the four read-only reviewers (frontend-reviewer, backend-reviewer, qa-reviewer, security-reviewer). Its working rules, including when a request is too big for vibe, are the session brief in `.claude/commands/mode/vibe.md`, printed at the start of every vibe session. Protocol: `.claude/agents/president/_system/adhoc/protocol.md`.
 
-**Oneshot** — δ runs standalone. Full skeleton builds with state machine, cycles, points. No Alpha/Beta.
+**Agile** — the Agile way of managing product work: ε conducts the full lifecycle (plan→design→build→gauntlet→release→retro) via the registry-driven runtime (`scripts/sprint/epsilon-runtime.js`, ADR-0009), driven by `/sprint:full`; enter with `/mode:agile` (the older name `/mode:sprint` still works); sprints run here and every `/sprint:*` command keeps its name. REAL agent dispatch on both route classes: CLI-routable builders + cross-provider reviewers (`dispatch-claude.js` / `dispatch-agent.js`), and the in-process roster (Claude-pinned managers/leads/design-quality/visual-review) via the harness Agent tool + an evidence-bound `record-inprocess` completion record (the same `ok:true` liveness `gauntlet-verify` reads) — the ε conductor makes those Agent-tool spawns itself, top-level or as a teammate (ADR-0014). β is consulted at the four phase boundaries. The gauntlet runs the package the change classification selects (sanity → combined-focused → touchpoint → smoke → full; Golden Features per `paths.goldenPaths`), never a blanket skip and never an unbounded re-open — see the DISCHARGE rule in `epsilon.md` §4.
 
-**Sprint** — ε conducts the full lifecycle (plan→design→build→gauntlet→release→retro) via the registry-driven runtime (`scripts/sprint/epsilon-runtime.js`, ADR-0009), driven by `/sprint:full`; enter with `/mode:sprint`. REAL agent dispatch on both route classes: CLI-routable builders + cross-provider reviewers (`dispatch-claude.js` / `dispatch-agent.js`), and the in-process roster (Claude-pinned managers/leads/design-quality/visual-review) via the harness Agent tool + an evidence-bound `record-inprocess` completion record (the same `ok:true` liveness `gauntlet-verify` reads) — the ε conductor makes those Agent-tool spawns itself, top-level or as a teammate (ADR-0014). β is consulted at the four phase boundaries. The gauntlet runs the package the change classification selects (sanity → combined-focused → touchpoint → smoke → full; Golden Features per `paths.goldenPaths`), never a blanket skip and never an unbounded re-open — see the DISCHARGE rule in `epsilon.md` §4.
+Oneshot (δ) is set aside: it runs when someone types `/mode:oneshot`, and it is not offered or suggested.
 
 ## Paths — Single Source of Truth
 

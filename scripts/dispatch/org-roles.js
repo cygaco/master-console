@@ -68,6 +68,12 @@ function gammaOnlyTypes(org = readOrgMap()) {
   return new Set([...STATIC_GAMMA_ONLY_AUGMENT, ...buildChainDoerRoles(org)]);
 }
 
+function vibeLeadReviewerTypes() {
+  return new Set([
+    "frontend-reviewer", "backend-reviewer", "qa-reviewer", "security-reviewer",
+  ]);
+}
+
 function gauntlets(org = readOrgMap()) {
   return org.gauntlets || {};
 }
@@ -157,6 +163,7 @@ module.exports = {
   readOrgMap,
   buildChainDoerRoles,
   gammaOnlyTypes,
+  vibeLeadReviewerTypes,
   gauntlets,
   gauntletForDomain,
   reviewGauntletRoles,

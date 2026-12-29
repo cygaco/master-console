@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
+const { redactPromptRow } = require("../hooks/lib/logger");
 
 function loadPaths() {
   try {
@@ -293,7 +294,7 @@ function tail(args) {
     );
     return 0;
   }
-  const slice = events.slice(-n);
+  const slice = events.slice(-n).map(redactPromptRow);
   for (const e of slice) {
     const ts = e.ts || e.timestamp || "";
     const type = e.type || e.event || "?";
@@ -370,6 +371,7 @@ function query(args) {
     );
     return 0;
   }
+  events = events.map(redactPromptRow);
   const grepRe = grep ? new RegExp(grep) : null;
   let matched = 0;
   for (const e of events) {

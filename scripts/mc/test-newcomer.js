@@ -232,7 +232,7 @@ function firstBuildStep(label, projDir, env) {
   }
   let mode = null;
   try { mode = JSON.parse(fs.readFileSync(path.join(projDir, ".claude", "runtime", "mode.json"), "utf8")); } catch { }
-  if (!mode || mode.mode !== "solo" || mode.activeBuild !== "first-build") problem(`${label}: the mode file does not say solo with the first-build active`);
+  if (!mode || mode.mode !== "adhoc" || mode.activeBuild) problem(`${label}: the mode file does not say vibe (adhoc) with no active build`);
   else notes.push(`${label}: first-build start wrote its five files`);
 }
 

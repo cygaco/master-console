@@ -4,6 +4,9 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { PATHS } = require("./hooks/lib/paths");
+const { readModeMarker } = require("./hooks/lib/mode");
+const { nameOf } = require("./hooks/lib/mode-lifecycle");
+const { redactPromptRow } = require("./hooks/lib/logger");
 
 const N = Math.max(1, Math.min(parseInt(process.argv[2] || "3", 10), 10));
 
@@ -13,7 +16,7 @@ function readEvents() {
   if (!raw) return [];
   return raw.split("\n").flatMap((line) => {
     try {
-      return [JSON.parse(line)];
+      return [redactPromptRow(JSON.parse(line))];
     } catch {
       return [];
     }
@@ -185,13 +188,8 @@ function getCurrentState() {
 
   let mode = "?";
   try {
-    const m = JSON.parse(
-      fs.readFileSync(
-        path.resolve(__dirname, "..", ".claude", "runtime", "mode.json"),
-        "utf8",
-      ),
-    );
-    mode = m.mode || "?";
+    const m = readModeMarker(path.resolve(__dirname, ".."));
+    mode = nameOf(m.mode) || m.mode || "?";
   } catch {}
 
   const notesDir = path.resolve(__dirname, "..", ".claude", "runtime", "notes");

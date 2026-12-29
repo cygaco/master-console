@@ -2,13 +2,17 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.8.3
-**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.8.3))
-**Skills:** 242 slash commands
-**Hooks:** 87 automated hooks
+**Version:** 2.9.2
+**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.9.2))
+**Skills:** 244 slash commands
+**Hooks:** 90 automated hooks
 **License:** [AGPL-3.0](LICENSE)
 
 **Quickstart, about two minutes.** In your project folder, clone the engine with `git clone https://github.com/cygaco/master-console.git ../master-console`, install it with `node ../master-console/scripts/mc-setup.js .`, then start a new Claude Code session in that folder and type `/mc:setup`. You need Claude Code, Node.js 20 or newer and Git. Each step is spelled out in [Five-minute path](#five-minute-path).
+
+## New in 2.9.2
+
+The default mode is now called vibe: say what you want in plain words, and Master Console picks the path, builds it, checks it and shows you what changed, with no team started first. Big work is built in pieces and risky work gets a security review; you stay in vibe. Every change ends with a short receipt, and in a git repository you can say "undo that". Sprint mode is now called agile; every `/sprint:` command and the older mode names keep working. New apps get one command that runs the everyday checks (`npm run check`), a report card (`npm run report-card`), and a hook that asks for the check before the assistant says it is done. Projects from the earliest public releases (2.1.0, 2.3.0 and 2.3.1) now update with the ordinary command. You are told when a Claude helper is seen to run on another model than meant. A prompt that holds a key in a format Master Console recognises is kept out of its own journal; a key in another format is not. Details, the reviews and the known issues: [CHANGELOG.md](CHANGELOG.md).
 
 ## New in 2.8.3
 
@@ -80,7 +84,7 @@ node ../master-console/scripts/mc/update.js --to <version> --target . --apply
 
 Run both update commands from your project folder. Pass `--source <the Master Console folder>` when the copy you run the update from does not hold the release: the update looks for no folder by itself. The installer still refuses to run over an older install before it writes anything; use the update command for that.
 
-**An install made from the public 2.3.1** updates the same way. Its five entry files (CLAUDE.md and the four beside it) keep the older form, framework text without the managed markers. When a release changes that text, the update rewrites an entry file you have not edited to the new text (measured on CLAUDE.md). That is the update's ordinary file step; the separate refresh of the framework text between the managed markers, and of the managed block in `.gitignore`, runs only with `--refresh-entry-files` and is off by default. If your project has committed run logs (for example `.claude/project/events/events.jsonl`), the update stops before it changes your project and prints which files they are and what to do about each (for a plain file name, the command that stops git tracking it and the .gitignore line that keeps git from adding it again); do that and run the update again.
+**An install made from the public 2.1.0, 2.3.0 or 2.3.1** updates the same way from 2.9.2 on. The update adds the files that installer listed but never wrote. It takes out of `.claude/settings.json` the hook entries that installer wrote which Master Console no longer runs at that event (the script switched off, removed, or moved to another event), after saving a copy under `.mc-backup/`, and its report names each one. In such a project the five entry files (CLAUDE.md and the four beside it) keep the older form, framework text without the managed markers. When a release changes that text, the update rewrites an entry file you have not edited to the new text (measured on CLAUDE.md). That is the update's ordinary file step; the separate refresh of the framework text between the managed markers, and of the managed block in `.gitignore`, runs only with `--refresh-entry-files` and is off by default. If your project has committed run logs (for example `.claude/project/events/events.jsonl`), the update stops before it changes your project and prints which files they are and what to do about each (for a plain file name, the command that stops git tracking it and the .gitignore line that keeps git from adding it again); do that and run the update again.
 
 **How it was reviewed.** Of the 616 shipped files that changed since 2.3.1, 93 were read by three labs (GPT, Gemini and Claude) at the version this release ships and 434 more by at least one other lab. Read by three labs; the two-family floor printed fail on 3 of 7 packets in the second and last round, every fail by GPT; no finding was confirmed hold-class, each is a listed known issue; released on the operator's decision. The Gemini read proves a live, signed-in read, not which model served it. Six later reads of the files changed after that round found eight items we treated as hold-class, each fixed with a test that failed first; the last of those reads printed pass on the two-family floor. Every printed line and the known issues: [CHANGELOG.md](CHANGELOG.md).
 
@@ -165,7 +169,7 @@ Then, in this order:
 
 1. Open Claude Code in this folder: start a new Claude Code session (run `claude` here). If it asks whether you trust this folder, say yes; hooks do not run until you do.
 2. Say yes when Claude offers the guided setup, or type /mc:setup. That offer in a new session has not yet been seen in a real interactive session, so don't wait for it: /mc:setup always starts the setup.
-3. When the setup ends it gives you two lines to type: /mode:sprint --turbo, then /sprint:full `"<what to build first>"`.
+3. When the setup ends, say what to build first, in plain words. You are in vibe mode: it builds it, checks it and shows you. (To run it like a product team, type /mode:agile.)
 
 /mc:health stays available as the optional full check.
 
@@ -197,21 +201,20 @@ The brand is **Master Console**; the engine in this repository was built and rel
 
 You know how using Claude Code feels like talking to a smart colleague? Master Console turns that colleague into a company.
 
-Instead of one assistant you get **Alex**, one identity shown in five faces depending on the work:
+Instead of one assistant you get **Alex**, one identity shown in four faces depending on the work:
 
 | Face | Symbol | What Alex is doing |
 |------|--------|--------------------|
 | Alpha | α | Running it — architect, spec creator, orchestrator, your main session |
 | Beta | β | Checking it — independent judgment on decisions, read-only, cites precedent |
-| Gamma | γ | Delivering a single feature (adhoc build) — dispatches builders and the review gauntlet |
-| Delta | δ | Delivering a full skeleton build (oneshot) — runs standalone with a state machine |
+| Gamma | γ | Running a change that needs two builders at once — called only then; vibe starts no team |
 | Epsilon | ε | Delivering a sprint — plan → design → build → gauntlet → release → retro |
 
 Under Alex sit the **departments** — Product (with Quality), Engineering and Growth — as directors, leads and specialist workers: builders and fixers that write code in isolated git worktrees, code-quality reviewers, a QA reviewer (traceability, integrity and 13 failure-mode personas), a three-lab security panel, and design/visual reviewers. Roles, models and reporting lines come from one registry file, `.claude/agents/_org/role-registry.json`. See [AGENTS.md](AGENTS.md) and [AGENT-STRUCTURE.md](AGENT-STRUCTURE.md).
 
 Around the agents:
 
-- **242 skills** — slash commands such as `/fix:fast`, `/research:deep`, `/sprint:full`, `/sleep:deep`. They live under `.claude/commands/<namespace>/<name>.md`.
+- **244 skills** — slash commands such as `/fix:fast`, `/research:deep`, `/sprint:full`, `/sleep:deep`. They live under `.claude/commands/<namespace>/<name>.md`.
 - **Hooks** — things that happen automatically around every prompt, edit and command: secret scanning, formatting, path guards, dispatch guards, tracker validation. Registered in `.claude/settings.json`; the scripts are under `scripts/hooks/`.
 - **Memory** — an append-only events log, scored learnings with a validation lifecycle, reasoning traces, and a sleep/dream consolidation cycle that prunes and promotes what the system learned.
 - **Enforcement** — every policy names an enforcer or logs the gap; `/scan:full` runs the whole enforcer suite; the sprint lifecycle refuses to close without real evidence.
@@ -237,7 +240,7 @@ git clone https://github.com/cygaco/master-console.git ../master-console
 node ../master-console/scripts/mc-setup.js .
 ```
 
-Then: start a new Claude Code session in this folder (run `claude` here) and say yes if it asks whether you trust the folder; say yes to the guided setup when Claude offers it, or type /mc:setup. When the setup ends, type /mode:sprint --turbo, then /sprint:full "<what to build first>". In the desktop app, click New session (same folder) and type /mc:setup. /mc:health is the optional full check.
+Then: start a new Claude Code session in this folder (run `claude` here) and say yes if it asks whether you trust the folder; say yes to the guided setup when Claude offers it, or type /mc:setup. When the setup ends, say what to build first, in plain words; you are in vibe mode, which builds it, checks it and shows you. In the desktop app, click New session (same folder) and type /mc:setup. /mc:health is the optional full check.
 
 On Windows, `..\master-console\install.ps1 -Target <your-project>` is a second option (add `-DryRun` to see the plan without writing). install.ps1 runs the same Node installer. Both copy the agents, skills, hooks, schemas and templates enumerated in `.claude/framework-manifest.json`, detect your tech stack, write `.claude/manifest.json`, compile `.claude/settings.json`, and record an install snapshot so `/mc:update` can upgrade you later.
 
@@ -293,10 +296,11 @@ This is on by default. Type `/plain` to see whether it is on and what it costs i
 
 | Mode | Who is in the room | When |
 |------|--------------------|------|
-| `/mode:solo` | You + Alpha | Quick edits, reading, skill management — most of the day |
-| `/mode:adhoc` | Alpha + Beta + Gamma | One feature with oversight: plan, judge, build, gauntlet |
-| `/mode:oneshot` | Delta alone | Rebuild a whole codebase from its specs, feature by feature |
-| `/mode:sprint` | Epsilon conducting the org | Full lifecycle with plan contracts, tickets, release and retro |
+| `/mode:solo` | You + Alpha | Quick one-off tasks; it starts no helper on its own |
+| `/mode:vibe` | Alpha, and a helper only when the change needs one | The default. Say what you want; it plans, builds, checks and shows you. No team up front |
+| `/mode:agile` | Epsilon conducting the org | For product managers who vibe code and want sprints with written stories, the full review package, a release check and a retrospective. You enter it by choice |
+
+`/mode:adhoc` and `/mode:sprint` are the older names of vibe and agile and keep working.
 
 Entering a mode only sets it up; nothing builds until you give an explicit task.
 
@@ -331,8 +335,8 @@ The installer and the updater (`scripts/mc-setup.js`, `scripts/mc/update.js`) co
 ├── AGENTS.md               — agent system router; AGENT-STRUCTURE.md — the org tree
 ├── install.ps1             — PowerShell installer; scripts/mc-setup.js — Node installer
 ├── .claude/
-│   ├── agents/             — president/ (the five faces), engineering/, product/, growth/, _org/ (role registry)
-│   ├── commands/           — the 242 skills, one .md per slash command, grouped by namespace
+│   ├── agents/             — president/ (Alex's faces), engineering/, product/, growth/, _org/ (role registry)
+│   ├── commands/           — the 244 skills, one .md per slash command, grouped by namespace
 │   ├── project/reference/  — reasoning frameworks, operational loop, sprint workflow reference
 │   └── settings.json       — compiled hook wiring
 ├── scripts/                — hooks/, dispatch/, sprint/, paths/, checks/, mc/ (install + release engine)
@@ -358,7 +362,7 @@ Browse `.claude/commands/`. The namespaces:
 | `scan` | Enforcers and health checks — `/scan:full` runs them all |
 | `mode`, `session`, `turbo`, `permissions` | Modes, checkpoints, handoffs, resume, speed levers |
 | `sprint`, `epic`, `trackers`, `roadmap`, `issues`, `report` | The planning and tracking lifecycle |
-| `oneshot`, `karpathy`, `etc` | Autonomous skeleton builds; closed-loop artifact optimization; skill authoring with eval packs |
+| `karpathy`, `etc` | Closed-loop artifact optimization; skill authoring with eval packs |
 | `learn`, `sleep`, `beta`, `memory`, `reasoning` | Learning extraction, consolidation, judgment model, memory verification |
 | `research`, `discover`, `maps`, `docs` | Multi-provider research; system discovery; relationship maps |
 | `agents`, `models`, `hooks`, `skills`, `paths`, `manifest`, `enforcement`, `events` | Managing the engine itself |

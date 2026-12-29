@@ -8,7 +8,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const SKILL = read('.claude/commands/session/turbo.md');
 const ALIAS = read('.claude/commands/turbo.md');
-const SPRINT = read('.claude/commands/mode/sprint.md');
+const SPRINT = read('.claude/commands/mode/agile.md');
 const CLAUDE = read('CLAUDE.md');
 const overclaimRe = /cannot go out|can ?not go out|nothing (else )?(goes|will go|can go) out|never goes out|is never sent|are never sent|guard (is|makes it) complete|refuses every/i;
 const ADR_DIR = path.join(ROOT, '.claude/agents/president/_system/policy/adr');

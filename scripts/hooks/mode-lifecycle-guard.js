@@ -12,7 +12,20 @@ try {
   lifecycle = null;
 }
 
-const KNOWN_MODES = new Set(["solo", "adhoc", "oneshot", "sprint"]);
+let modes = null;
+try {
+  modes = require("./lib/mode-lifecycle");
+} catch {
+  modes = null;
+}
+
+let knownIds = [];
+try {
+  knownIds = modes.ids();
+} catch {
+  knownIds = Object.keys((modes && modes.FALLBACK) || {});
+}
+const KNOWN_MODES = new Set(knownIds);
 const MARKER_OFF = ".mode-guard-off";
 const MARKER_BOOTSTRAP = ".mode-guard-bootstrap";
 
@@ -47,6 +60,15 @@ function extractModeTarget(event) {
       .match(/^\/?mode:([A-Za-z][A-Za-z0-9_-]*)/);
     if (!m) return null;
     return m[1].toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function stableId(word) {
+  try {
+    const found = modes && modes.resolveName(word);
+    return found ? found.id : null;
   } catch {
     return null;
   }
@@ -110,7 +132,8 @@ function resolvePrevMode(projectDir) {
     const p = path.join(projectDir, ".claude", "runtime", "mode.json");
     if (safeExists(p)) {
       const doc = JSON.parse(fs.readFileSync(p, "utf8"));
-      if (typeof doc.mode === "string") return doc.mode.toLowerCase();
+      const id = stableId(doc.mode);
+      if (id) return id;
     }
   } catch {
   }
@@ -249,8 +272,9 @@ function run(event, opts) {
     })();
   const cwd = o.cwd || process.cwd();
 
-  const target = typeof o.target === "string" ? o.target : extractModeTarget(event);
-  if (!target) return { action: "noop", decision: null };
+  const word = typeof o.target === "string" ? o.target : extractModeTarget(event);
+  if (!word) return { action: "noop", decision: null };
+  const target = stableId(word) || word;
 
   const kr = o.forceKill || killReason(projectDir, env);
   if (kr) {
@@ -271,12 +295,13 @@ function run(event, opts) {
     o.activeTeam !== undefined
       ? o.activeTeam
       : findActiveTeamForProject(slug, projectDir, o.homeDir);
-  const requiredTeam =
-    KNOWN_MODES.has(target) && (target === "sprint" || target === "adhoc")
-      ? slug
-        ? `${slug}-${target}`
-        : target
-      : null;
+  let requiredTeam = null;
+  try {
+    if (KNOWN_MODES.has(target) && modes.requiresTeam(target))
+      requiredTeam = slug ? `${slug}-${target}` : target;
+  } catch {
+    requiredTeam = null;
+  }
   const { branch, worktree } = gitLabels(cwd);
   const turbo = turboLabel(projectDir, env);
   const correlation_id = o.correlationId || makeCorrelationId();

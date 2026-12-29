@@ -71,9 +71,9 @@ property, not three separate agents:
 
 | Pass | Provider | Model | Purpose |
 |------|----------|-------|---------|
-| 1 (primary)     | Gemini | `gemini-3.1-pro-preview` (thinking always-on) | Corpus-diverse attack surface — OWASP, injection chains, prompt-injection-prober, attack-chain-correlator |
-| 2 (second_pass) | OpenAI | `gpt-5.6-sol` / effort: xhigh | Jailbreak-tuned adversarial pass — policy-bypass, prompt-injection, adversarial input shaping |
-| 3 (third_pass)  | Claude | `claude-opus-4-8` / effort: xhigh | Final reasoning pass over the merged surface — LAST, so it never displaces the cross-family coverage (Claude pass additive + last is invariant-clean) |
+| 1 (primary)     | Gemini | the model `paths.orgRoleRegistry` pins for `security-reviewer` (thinking always-on) | Corpus-diverse attack surface — OWASP, injection chains, prompt-injection-prober, attack-chain-correlator |
+| 2 (second_pass) | OpenAI | the model and effort `paths.orgRoleRegistry` pins for `security-reviewer.second_pass` | Jailbreak-tuned adversarial pass — policy-bypass, prompt-injection, adversarial input shaping |
+| 3 (third_pass)  | Claude | the model and effort `paths.orgRoleRegistry` pins for `security-reviewer.third_pass` | Final reasoning pass over the merged surface — LAST, so it never displaces the cross-family coverage (Claude pass additive + last is invariant-clean) |
 
 The passes are declared on the `security-reviewer` registry row (`provider` + `second_pass` +
 `third_pass`) and **FIRED by `scripts/dispatch-review.js`** — the dispatch CONSUMER of those keys.

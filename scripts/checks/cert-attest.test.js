@@ -223,6 +223,7 @@ function runProbe({ rows, source }) {
     Object.assign(process.env, saved.env);
     fs.rmSync(temp, { recursive: true, force: true });
   }
+  assert.ok(["list", "catalog"].includes(seen.record.agy_name_source), `agy_name_source is "list" or "catalog", got ${seen.record.agy_name_source}`);
   return seen;
 }
 
@@ -242,8 +243,7 @@ test("the probe, the served-label comparison and the record use one name, with t
     }
   }
 });
-test("the record says when the name came from an old list or from the catalog", () => {
-  assert.equal(runProbe({ rows: TODAY_ROWS, source: "stale" }).record.agy_name_source, "stale-list");
+test("the record says when the name came from the catalog", () => {
   const none = runProbe({ rows: [], source: "none" });
   assert.equal(sentName(none.spawns[0].argv), "Gemini Neon (High)");
   assert.equal(none.record.attested_model_id, "Gemini Neon (High)");

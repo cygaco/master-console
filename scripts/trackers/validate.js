@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const { requireProjectRoot } = require("../sprint/project-root");
+const { ids, nameOf } = require("../hooks/lib/mode-lifecycle");
 
 const NAME = "trackers/validate";
 let ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, "..", "..");
@@ -328,7 +329,7 @@ function parsePercent(val) {
 const isActive = (s) => /\bactive\b/i.test(s || "");
 const isCompleted = (s) => /\b(completed|complete|done)\b/i.test(s || "");
 
-const TRACKER_CONSULT_MODES = ["solo", "adhoc", "oneshot", "sprint"];
+const TRACKER_CONSULT_MODES = ids();
 
 const EXPECTED_ENFORCEMENT_HOOKS = [
   "scripts/hooks/tracker-start-of-work.js",
@@ -1049,7 +1050,7 @@ function run() {
 
   const modeConsults = {};
   for (const mode of TRACKER_CONSULT_MODES) {
-    const md = readRepoFile(`.claude/commands/mode/${mode}.md`);
+    const md = readRepoFile(`.claude/commands/mode/${nameOf(mode)}.md`);
     modeConsults[mode] = md != null && modeConsultsTracker(md);
   }
 

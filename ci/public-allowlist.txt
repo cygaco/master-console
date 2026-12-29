@@ -189,9 +189,11 @@
 .claude/commands/mc/update.md
 .claude/commands/memory/verify.md
 .claude/commands/mode/adhoc.md
+.claude/commands/mode/agile.md
 .claude/commands/mode/oneshot.md
 .claude/commands/mode/solo.md
 .claude/commands/mode/sprint.md
+.claude/commands/mode/vibe.md
 .claude/commands/models/check.md
 .claude/commands/models/route.md
 .claude/commands/models/router.md
@@ -532,12 +534,16 @@ _knowledge/tech-stack-selection/README.md
 _knowledge/tech-stack-selection/STACK_DRIFT_AND_REVERSIBILITY.md
 _knowledge/tech-stack-selection/_domain.json
 _knowledge/tech-stack-selection/registry.json
+_knowledge/topics.json
 _mc/settings/defaults.json
+_mc/templates/app-scaffold/.dependency-cruiser.cjs.tmpl
 _mc/templates/app-scaffold/.env.local.example.tmpl
 _mc/templates/app-scaffold/DESIGN_SYSTEM.md.tmpl
 _mc/templates/app-scaffold/FOUNDERS_CHECKLIST.md.tmpl
 _mc/templates/app-scaffold/README.scaffold.md.tmpl
 _mc/templates/app-scaffold/components.json.tmpl
+_mc/templates/app-scaffold/eslint.config.mjs.tmpl
+_mc/templates/app-scaffold/knip.json.tmpl
 _mc/templates/app-scaffold/next.config.ts.tmpl
 _mc/templates/app-scaffold/package.json.tmpl
 _mc/templates/app-scaffold/playwright.config.ts.tmpl
@@ -545,6 +551,8 @@ _mc/templates/app-scaffold/postcss.config.mjs.tmpl
 _mc/templates/app-scaffold/scripts/__fixtures__/auth-hardblock/absent/0001_password_hardblock.sql
 _mc/templates/app-scaffold/scripts/__fixtures__/auth-hardblock/present/0001_password_hardblock.sql
 _mc/templates/app-scaffold/scripts/check-auth-seam.mjs.tmpl
+_mc/templates/app-scaffold/scripts/check.mjs.tmpl
+_mc/templates/app-scaffold/scripts/report-card.mjs.tmpl
 _mc/templates/app-scaffold/scripts/verify-auth-hardblock.mjs.tmpl
 _mc/templates/app-scaffold/scripts/verify-auth-hardblock.test.mjs.tmpl
 _mc/templates/app-scaffold/src/app/account/page.tsx.tmpl
@@ -785,6 +793,7 @@ fixtures/hooks/plain-session/not-session.json
 fixtures/hooks/plain-session/session-start.json
 fixtures/hooks/response-size-guard/oversized-agent.json
 fixtures/hooks/retro-presence-check/stop.json
+fixtures/hooks/served-model/completed.json
 fixtures/hooks/shell-command/everyday-powershell.txt
 fixtures/hooks/worktree-preflight/non-builder-agent.json
 fixtures/install-empty-next-app/README.md
@@ -798,9 +807,10 @@ framework/admin-panel-registry.json
 framework/hooks.registry.json
 framework/panel-registry.json
 framework/paths.registry.json
-framework/releases/2.8.3/checksums.json
-framework/releases/2.8.3/framework-manifest.json
-framework/releases/2.8.3/release.json
+framework/releases/2.9.2/checksums.json
+framework/releases/2.9.2/framework-manifest.json
+framework/releases/2.9.2/release.json
+framework/retired-files.json
 framework/state-table.json
 install.ps1
 oss-scanner/Dockerfile
@@ -916,6 +926,7 @@ scripts/checks/acceptance-read-choke-point.test.js
 scripts/checks/adhoc-fail-override.js
 scripts/checks/adhoc-team-hygiene.js
 scripts/checks/admin-suite-coverage.js
+scripts/checks/agent-model-pins.test.js
 scripts/checks/agy-liveness-close-gate.js
 scripts/checks/agy-liveness-close-gate.test.js
 scripts/checks/all-writers-route-recordCompletion.js
@@ -1028,6 +1039,7 @@ scripts/checks/integration-seam-gate.js
 scripts/checks/integration-seam-gate.test.js
 scripts/checks/knowledge-coverage.js
 scripts/checks/knowledge-coverage.test.js
+scripts/checks/knowledge-topics.test.js
 scripts/checks/leak-denylist.js
 scripts/checks/leak-denylist.json
 scripts/checks/leak-denylist.test.js
@@ -1534,6 +1546,8 @@ scripts/hooks/build-transaction-boundary.js
 scripts/hooks/build.js
 scripts/hooks/change-trailer-guard.js
 scripts/hooks/change-trailer-guard.test.js
+scripts/hooks/check-before-done.js
+scripts/hooks/check-before-done.test.js
 scripts/hooks/check-lib-prevention.js
 scripts/hooks/commit-data-guard-chain.test.js
 scripts/hooks/commit-data-guard-forms.test.js
@@ -1591,6 +1605,7 @@ scripts/hooks/lib/journal-paths.test.js
 scripts/hooks/lib/journal-switch.js
 scripts/hooks/lib/legacy-hook-commands.json
 scripts/hooks/lib/lifecycle-events.js
+scripts/hooks/lib/logger-prompt-redact.test.js
 scripts/hooks/lib/logger.js
 scripts/hooks/lib/mc-dirs.js
 scripts/hooks/lib/mc-env.js
@@ -1640,6 +1655,9 @@ scripts/hooks/lib/retention.test.js
 scripts/hooks/lib/role-aliases.js
 scripts/hooks/lib/rotate.js
 scripts/hooks/lib/rotate.test.js
+scripts/hooks/lib/secret-patterns.js
+scripts/hooks/lib/secret-patterns.test.js
+scripts/hooks/lib/served-model.js
 scripts/hooks/lib/shell-command-forms.test.js
 scripts/hooks/lib/shell-command-newitem-force.test.js
 scripts/hooks/lib/shell-command.js
@@ -1669,6 +1687,7 @@ scripts/hooks/plain-asked.test.js
 scripts/hooks/plain-guard-headless.test.js
 scripts/hooks/plain-guard.js
 scripts/hooks/plain-hooks.test.js
+scripts/hooks/plain-prompt-redact.test.js
 scripts/hooks/plain-prompt.first-build.test.js
 scripts/hooks/plain-prompt.js
 scripts/hooks/plain-session.js
@@ -1679,6 +1698,7 @@ scripts/hooks/pre-commit-check-lib.test.js
 scripts/hooks/pre-commit-steps-check.js
 scripts/hooks/project-checks.test.js
 scripts/hooks/prompt-logger.js
+scripts/hooks/prompt-logger.test.js
 scripts/hooks/prompt-validator.js
 scripts/hooks/protected-ref-transaction.js
 scripts/hooks/ref-checker.js
@@ -1688,7 +1708,10 @@ scripts/hooks/retro-presence-check.js
 scripts/hooks/scope-contract-guard.js
 scripts/hooks/scope-contract-guard.test.js
 scripts/hooks/secret-guard.js
+scripts/hooks/secret-guard.test.js
 scripts/hooks/self-mod-governance.js
+scripts/hooks/served-model.js
+scripts/hooks/served-model.test.js
 scripts/hooks/session-end-team-teardown.js
 scripts/hooks/session-start-teaminit.test.js
 scripts/hooks/session-start.js
@@ -1706,6 +1729,7 @@ scripts/hooks/steps-registry-shape.test.js
 scripts/hooks/store-validator.js
 scripts/hooks/systems-sync.js
 scripts/hooks/team-guard-gate.test.js
+scripts/hooks/team-guard-lib-missing.test.js
 scripts/hooks/team-guard-readonly.test.js
 scripts/hooks/team-guard-sprint.test.js
 scripts/hooks/team-guard.js
@@ -1720,11 +1744,14 @@ scripts/hooks/ui-lint.js
 scripts/hooks/ui-lint.test.js
 scripts/hooks/untrusted-content-firewall.js
 scripts/hooks/version-bump-guard.js
+scripts/hooks/vibe-brief.js
+scripts/hooks/vibe-brief.test.js
 scripts/hooks/worktree-preflight.js
 scripts/hooks/worktree-preflight.test.js
 scripts/install-git-hooks.sh
 scripts/knowledge/registry.js
 scripts/learn/mine-events-7d.js
+scripts/learn/mine-redacted.test.js
 scripts/learn/probe-shapes.js
 scripts/learn/probe-spec-and-audit.js
 scripts/lib/collect-sources.js
@@ -1792,8 +1819,11 @@ scripts/mc/manifest/build-mc-backup.test.js
 scripts/mc/manifest/build-self-entry.test.js
 scripts/mc/manifest/build.js
 scripts/mc/manifest/installer-hook.golden.test.js
+scripts/mc/manifest/own-files.js
+scripts/mc/manifest/own-files.test.js
 scripts/mc/manifest/regen-all.js
 scripts/mc/manifest/regen-all.test.js
+scripts/mc/manifest/retired-files.test.js
 scripts/mc/manifest/test-bootstrap.js
 scripts/mc/manifest/test-build.js
 scripts/mc/manifest/test-installer-hook.js
@@ -1897,6 +1927,7 @@ scripts/mc/transaction.js
 scripts/mc/update-apply-source-line.test.js
 scripts/mc/update-claude-version.test.js
 scripts/mc/update-closing-report.test.js
+scripts/mc/update-early-install.test.js
 scripts/mc/update-entry-docs.js
 scripts/mc/update-entry-docs.test.js
 scripts/mc/update-full-plan.test.js
@@ -1929,6 +1960,8 @@ scripts/models/find.js
 scripts/models/find.test.js
 scripts/models/models.js
 scripts/models/models.test.js
+scripts/models/served.js
+scripts/models/served.test.js
 scripts/models/swap.js
 scripts/models/swap.test.js
 scripts/oneshot-store-path.test.js
@@ -2072,6 +2105,7 @@ scripts/sprint/epsilon-runtime.review-inputs.test.js
 scripts/sprint/epsilon-runtime.run-binding.test.js
 scripts/sprint/epsilon-runtime.security-handoff.test.js
 scripts/sprint/epsilon-runtime.security-outcome.test.js
+scripts/sprint/epsilon-runtime.served-model.test.js
 scripts/sprint/epsilon-runtime.smoke-exec.test.js
 scripts/sprint/epsilon-runtime.test.js
 scripts/sprint/epsilon-wiring.test.js

@@ -237,7 +237,7 @@ function run(root, request, opts) {
     try { fn(); steps.push({ step: name, ok: true }); } catch (e) { steps.push({ step: name, ok: false, why: String((e && e.message) || e).slice(0, 200) }); }
   };
   step('trackers', () => runNode('scripts/trackers/init.js', ['--root', root], root));
-  step('mode', () => runNode('scripts/mode-set.js', ['solo', '--by', 'first-build', '--active-build', 'first-build'], root));
+  step('mode', () => runNode('scripts/mode-set.js', ['vibe', '--by', require('../hooks/lib/mode.js').FIRST_BUILD], root));
   step('brief', () => {
     putFile(root, BRIEF, `# The first build: the request\n\n${request}\n`);
   });
@@ -268,7 +268,7 @@ function contextFor(m) {
   const failed = m.steps.filter((s) => !s.ok).map((s) => `${s.step} (${s.why || 'failed'})`);
   const lines = [];
   if (m.web) {
-    lines.push('First build, set up for you: trackers (TRACKER.md), solo mode, your request saved to _docs/briefs/first-build.md, the base web app (package.json, src/, DESIGN_SYSTEM.md) and _requirements/00-canonical/FIRST_VERSION.md.');
+    lines.push('First build, set up for you: trackers (TRACKER.md), vibe mode, your request saved to _docs/briefs/first-build.md, the base web app (package.json, src/, DESIGN_SYSTEM.md) and _requirements/00-canonical/FIRST_VERSION.md.');
     lines.push('The short path:');
     lines.push('(a) Run `node scripts/first-build/design.js` before the first screen (one design direction: from the OpenAI tool when it is signed in and can take the call, otherwise the shipped baseline; a few minutes).');
     lines.push('(b) Build on the scaffold, reading DESIGN_SYSTEM.md, _requirements/01-design-system/DIRECTION.md and _requirements/00-canonical/FIRST_VERSION.md.');
@@ -276,7 +276,7 @@ function contextFor(m) {
     lines.push('(d) Run `node scripts/first-build/check.js` (phone, tablet, desktop, plus one read of the code by the Google tool when it is signed in and can take it, or by the OpenAI tool only when that call hits a usage limit; otherwise it prints that the read did not run). If it says Playwright is not installed, run the command it names once, then run the check again.');
     lines.push('(e) Do one round of fixes from its record.');
   } else {
-    lines.push('First build, set up for you: trackers (TRACKER.md), solo mode and your request saved to _docs/briefs/first-build.md.');
+    lines.push('First build, set up for you: trackers (TRACKER.md), vibe mode and your request saved to _docs/briefs/first-build.md.');
     lines.push('No web scaffold was applied because the request names a non-web platform; build from the saved brief.');
   }
   if (failed.length) lines.push(`Not set up: ${failed.join('; ')}.`);

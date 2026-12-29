@@ -77,7 +77,7 @@ Read `paths.eventsFile`. Default scope: last 3 days. Filter by argument if user 
 ##### B.1 Category breakdown
 ```bash
 grep -oP '"cat":"[^"]*"' .claude/project/events/events.jsonl | sort | uniq -c | sort -rn
-tail -50 .claude/project/events/events.jsonl
+node scripts/events/cli.js tail -n 50   # shows prompt rows redacted (raw tail would show them as written)
 ```
 
 ##### B.2 Patterns by category

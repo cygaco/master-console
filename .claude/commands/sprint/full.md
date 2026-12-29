@@ -40,7 +40,7 @@ Do NOT use `/sprint:full` for:
   [--scope minimal_safe|recommended|expanded] \
   [--documentation-scale auto|xs|s|m|l|xl] \
   [--profile light|full] \
-  [--mode solo|adhoc] \
+  [--mode solo|vibe] \        (adhoc still accepted)
   [--sprint <SP-id>] \
   [--resume] \
   [--security-handoff <file>] \
@@ -48,7 +48,7 @@ Do NOT use `/sprint:full` for:
   [--cost-acknowledged]
 ```
 
-Defaults: `--autonomy moderate --scope recommended --documentation-scale auto --mode adhoc`.
+Defaults: `--autonomy moderate --scope recommended --documentation-scale auto --mode vibe`.
 
 **ε-conduct default (sprint-mode only):** When the session mode is `sprint` (`.claude/runtime/mode.json`
 `mode === "sprint"`), `--epsilon` and `--epsilon-dispatch` are ON by default — the orchestrator
@@ -243,7 +243,8 @@ runs in two calls:
    `.claude/runtime/epsilon-handoffs/`: a read-only copy of the security packet, its sha256, the panel
    run id and the exact record command. The halt prints the resume command.
 2. The conductor summons `security_claude_hunter` on that read-only copy (Agent tool, read-only scope,
-   no model parameter), saves its returned JSON unedited, and runs the printed record command.
+   no model parameter), saves its returned JSON unedited, and runs the printed record command with the id
+   the Agent tool returned after `--agent-id`, in place of `HELPER_ID`.
 3. Resume with `/sprint:full --sprint <SP-id> --resume --security-handoff <file>`. The security review
    starts only when the copy is unchanged, the checkout is clean and at the hand-off's commit, and a
    recent signed hunter record of that run is bound to the copy; otherwise the step halts with
@@ -520,15 +521,15 @@ trace in v0.1.
 
 - **Solo:** Alpha runs all 5 phases directly. No Beta cadence. ε-conduct default still applies
   when mode is `sprint`; toggle with `--no-epsilon` if you need bare-scaffold behavior.
-- **Adhoc (default):** Alpha runs phases; Beta consulted at the 4 phase boundaries. ESCALATE
+- **Vibe (default):** Alpha runs phases; Beta consulted at the 4 phase boundaries. ESCALATE
   is recorded for the operator; the run continues. ε-conduct is the default in sprint sessions (see above).
-- **Sprint (session-level):** When `/mode:sprint` is active, the orchestrator auto-enables
+- **Sprint (session-level):** When `/mode:agile` is active, the orchestrator auto-enables
   `epsilon + epsilonDispatch` — ε conducts the full lifecycle via the ADR-0009 registry-driven
   runtime. The ε conductor — top-level OR teammate-spawned — calls the in-process roster directly
   with a `scopeContract` (ADR-0014: no shape is α-only; `alpha_only_shapes` is
   `[]`). The only node-script limit is the runtime's `requires-orchestrator` hand-off to the
   ε-agent.
-- **Oneshot:** NOT supported. `--mode oneshot` is rejected. Oneshot is
+- **Oneshot:** not a `/sprint:full` mode; pass `solo` or `vibe`. Oneshot is
   for skeleton rebuilds, not sprint pipelines.
 
 ## Non-goals

@@ -392,7 +392,8 @@ function stageRecordGaps(decision, records = {}, opts = {}) {
         gaps.push({ ...label, why: `no completion record for ${missing.map((r) => `${r} (${(statusOf(r) && statusOf(r).status) || "no-record"})${statusOf(r) && statusOf(r).reason ? ` — ${statusOf(r).reason}` : ""}`).join(", ")}` });
       } else {
         const labelled = roles.map((r) => [r, statusOf(r) && statusOf(r).label]).filter(([, l]) => typeof l === "string" && l);
-        satisfied.push({ ...label, by: `completion records: ${roles.join(", ")}${labelled.map(([r, l]) => ` — ${r}: ${l}`).join("")}` });
+        const models = roles.map((r) => [r, statusOf(r) && statusOf(r).model_note]).filter(([, n]) => typeof n === "string" && n);
+        satisfied.push({ ...label, by: `completion records: ${roles.join(", ")}${[...labelled, ...models].map(([r, l]) => ` — ${r}: ${l}`).join("")}` });
       }
       continue;
     }
@@ -457,7 +458,7 @@ function closeStageRecords(prior, opts = {}, deps = {}) {
     const verifyFn = deps.verifyGauntlet || require("../dispatch/gauntlet-verify").verifyGauntlet;
     const securityHead = (deps.resolveHead || resolveCloseHead)(opts.reviewHead || (prior.data && prior.data.head) || null, opts.root);
     verify = verifyFn({ runId: opts.sprint, sprintId: opts.sprint, roles, since: prior.ts, until: new Date().toISOString(), requireSignature: true, securityHead });
-    for (const r of (verify && Array.isArray(verify.roles) ? verify.roles : [])) if (r && r.role) roleStatus[r.role] = { satisfied: r.satisfied === true, status: r.status, ...(typeof r.label === "string" && r.label ? { label: r.label } : {}), ...(typeof r.reason === "string" && r.reason ? { reason: r.reason } : {}) };
+    for (const r of (verify && Array.isArray(verify.roles) ? verify.roles : [])) if (r && r.role) roleStatus[r.role] = { satisfied: r.satisfied === true, status: r.status, ...(typeof r.label === "string" && r.label ? { label: r.label } : {}), ...(typeof r.reason === "string" && r.reason ? { reason: r.reason } : {}), ...(r.record && r.record.served_model !== undefined ? { model_note: r.model_note } : {}) };
   }
   return { ...stageRecordGaps(decision, { stages: fileRecs, roles: roleStatus }, { baseDir }), verify };
 }

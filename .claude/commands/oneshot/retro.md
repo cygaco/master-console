@@ -1,4 +1,5 @@
 ---
+shown: false
 description: Post-run retrospective — context + git log + code diffs + cross-run analysis, all 9 categories. Default = full. Args control surgical access.
 user-invocable: true
 ---

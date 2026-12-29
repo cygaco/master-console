@@ -1,0 +1,235 @@
+{
+  "schema": "mc/knowledge-topics/v1",
+  "topics": [
+    {
+      "topic": "security and secrets",
+      "signals": ["security", "secret", "api key", "hacked", "vulnerability", "leak", "breach", "rate limit", "permissions", "firewall"],
+      "area": "security",
+      "guides": ["SECURITY", "INCIDENT_RESPONSE"],
+      "person_steps": [
+        "Put each secret key into the hosting service's settings yourself; do not paste it into the chat.",
+        "If a key has leaked, revoke it in the provider's dashboard and create a new one."
+      ]
+    },
+    {
+      "topic": "sign-in",
+      "signals": ["log in", "login", "sign in", "sign up", "password", "magic link", "google sign-in", "user account", "session", "oauth"],
+      "area": "security",
+      "guides": ["AUTH", "AUTH_RUNBOOK"],
+      "person_steps": [
+        "Create the account with the sign-in provider and copy its keys into the project settings.",
+        "If people sign in with Google or Apple, register the app in that company's developer console."
+      ]
+    },
+    {
+      "topic": "payments",
+      "signals": ["payment", "stripe", "charge", "checkout", "pay", "refund", "price", "invoice", "paywall", "buy"],
+      "area": "compliance",
+      "guides": ["PAYMENTS", "LEGAL"],
+      "person_steps": [
+        "Open a payment provider account and finish its identity and bank checks.",
+        "Copy the provider's keys into the project settings yourself."
+      ]
+    },
+    {
+      "topic": "subscriptions and recurring billing",
+      "signals": ["subscription", "recurring", "monthly plan", "yearly plan", "free trial", "auto-renew", "cancel plan", "membership", "billing cycle"],
+      "area": "compliance",
+      "guides": ["SUBSCRIPTION_CANCELLATION", "PAYMENTS", "LEGAL"],
+      "person_steps": [
+        "Decide the price, the billing period, the trial terms and the refund rule.",
+        "Have someone qualified read the subscription terms before the first real charge."
+      ]
+    },
+    {
+      "topic": "data and databases",
+      "signals": ["database", "table", "save data", "store data", "supabase", "postgres", "migration", "backup", "schema"],
+      "area": "tech-stack-selection",
+      "guides": ["DATABASE", "STAGING"],
+      "person_steps": [
+        "Create the database project in your own account and copy its keys into the project settings."
+      ]
+    },
+    {
+      "topic": "privacy and personal data",
+      "signals": ["privacy", "privacy policy", "gdpr", "cookies", "consent", "delete my account", "export my data", "data request", "tracking consent"],
+      "area": "compliance",
+      "guides": ["PRIVACY_GDPR", "DATA_REQUESTS"],
+      "person_steps": [
+        "Read the privacy policy, fill in who runs the product and how to reach them, and publish it.",
+        "Set up an address where people can send requests about their data, and watch it."
+      ]
+    },
+    {
+      "topic": "collecting personal data",
+      "signals": ["personal data", "collect", "phone number", "home address", "location", "contacts", "date of birth", "profile", "upload photo", "health data"],
+      "area": "compliance",
+      "guides": ["COMPLIANCE_TRIGGERS", "PRIVACY_GDPR", "DATA_REQUESTS"],
+      "person_steps": [
+        "Decide which details you truly need and how long you keep them.",
+        "For health, money, biometric or children's details, talk to a lawyer before collecting them."
+      ]
+    },
+    {
+      "topic": "minors (children's data or age)",
+      "signals": ["child", "children", "kids", "teen", "under 13", "under 18", "age gate", "age check", "school", "parental consent", "students"],
+      "area": "compliance",
+      "guides": ["MINORS", "COMPLIANCE_TRIGGERS"],
+      "person_steps": [
+        "Decide who the product is for, including the youngest age you accept.",
+        "If children may use it, talk to a lawyer before building the sign-up."
+      ]
+    },
+    {
+      "topic": "AI disclosure",
+      "signals": ["ai disclosure", "ai label", "ai-generated", "talking to a bot", "deepfake", "synthetic media", "ai act", "train on user data"],
+      "area": "compliance",
+      "guides": ["AI_COMPLIANCE", "COMPLIANCE_TRIGGERS"],
+      "person_steps": [
+        "Decide what people are told about the AI and whether their data may train a model."
+      ]
+    },
+    {
+      "topic": "AI features",
+      "signals": ["chatbot", "ai feature", "llm", "openai", "anthropic", "prompt", "summarize", "image generator", "assistant", "usage tier"],
+      "area": "security",
+      "guides": ["AI_COMPLIANCE", "API_LIMITS"],
+      "person_steps": [
+        "Open the model provider account, add billing and set a spending limit.",
+        "Copy the provider's key into the project settings yourself."
+      ]
+    },
+    {
+      "topic": "design",
+      "signals": ["design", "layout", "color", "font", "button", "mobile view", "responsive", "accessibility", "animation", "dark mode", "look and feel", "screen"],
+      "area": "design",
+      "guides": ["ONBOARDING"],
+      "person_steps": []
+    },
+    {
+      "topic": "copy",
+      "signals": ["copy", "headline", "wording", "tagline", "tone of voice", "microcopy", "sales page"],
+      "area": "copy",
+      "guides": [],
+      "person_steps": []
+    },
+    {
+      "topic": "audience",
+      "signals": ["audience", "target user", "persona", "who it is for", "customer segment"],
+      "area": "audience",
+      "guides": [],
+      "person_steps": []
+    },
+    {
+      "topic": "market research",
+      "signals": ["market research", "competitor", "similar products", "what people say", "review crawl", "demand"],
+      "area": "research-methods",
+      "guides": [],
+      "person_steps": []
+    },
+    {
+      "topic": "product telemetry",
+      "signals": ["analytics", "telemetry", "track events", "funnel", "activation", "metrics", "dashboard numbers", "retention"],
+      "area": "product-telemetry",
+      "guides": ["ANALYTICS_TELEMETRY"],
+      "person_steps": [
+        "Create the analytics account and copy its key into the project settings."
+      ]
+    },
+    {
+      "topic": "admin tools",
+      "signals": ["admin", "admin panel", "control room", "support tool", "moderate", "impersonate", "audit log"],
+      "area": "admin-tooling",
+      "guides": ["ADMIN_TOOLING"],
+      "person_steps": [
+        "Say which accounts are admins."
+      ]
+    },
+    {
+      "topic": "growth",
+      "signals": ["growth", "referral", "invite friends", "app review prompt", "onboarding", "first run", "share", "community post", "social media", "launch film", "promo video"],
+      "area": "growth-mechanics",
+      "guides": ["GROWTH_LOOPS", "ONBOARDING", "COMMUNITY_DISTRIBUTION", "LAUNCH_FILM"],
+      "person_steps": [
+        "Post from your own accounts and answer the replies yourself."
+      ]
+    },
+    {
+      "topic": "cold outreach",
+      "signals": ["cold email", "outreach", "prospects", "lead list", "first customers"],
+      "area": "growth-mechanics",
+      "guides": ["COLD_OUTREACH", "EMAIL"],
+      "person_steps": [
+        "Set up a separate sending subdomain with its domain records.",
+        "Read and sign off each batch before it is sent."
+      ]
+    },
+    {
+      "topic": "e-mail",
+      "signals": ["email", "e-mail", "newsletter", "verification email", "reset link", "receipt", "resend", "spam folder"],
+      "area": null,
+      "guides": ["EMAIL"],
+      "person_steps": [
+        "Create the e-mail sending account and copy its key into the project settings.",
+        "Add the sending records the provider gives you where your domain is managed."
+      ]
+    },
+    {
+      "topic": "push notifications",
+      "signals": ["push notification", "notify", "reminder", "alert users"],
+      "area": null,
+      "guides": ["PUSH_NOTIFICATIONS"],
+      "person_steps": [
+        "Create the push keys in your Apple or Google developer account."
+      ]
+    },
+    {
+      "topic": "choice of a service or library",
+      "signals": ["which service", "which library", "which provider", "tech stack", "framework", "dependency", "integrate", "third-party api"],
+      "area": "tech-stack-selection",
+      "guides": ["DEV_SETUP", "API_LIMITS"],
+      "person_steps": [
+        "Sign up for the chosen service and accept its terms."
+      ]
+    },
+    {
+      "topic": "app stores",
+      "signals": ["app store", "play store", "ios app", "android app", "testflight", "submit the app", "rejected", "emulator", "test on my phone", "in-app purchase"],
+      "area": "compliance",
+      "guides": ["APP_STORE", "DEV_SETUP", "TESTING_ON_PC"],
+      "person_steps": [
+        "Register the developer account and finish its identity checks.",
+        "Fill in the store listing and its data forms, then send the app for review."
+      ]
+    },
+    {
+      "topic": "domains",
+      "signals": ["domain", "dns", "custom url", "subdomain", "web address"],
+      "area": null,
+      "guides": ["DEPLOYMENT_INFRA", "EMAIL"],
+      "person_steps": [
+        "Buy the domain.",
+        "Add the records the service gives you where the domain is managed."
+      ]
+    },
+    {
+      "topic": "deployment",
+      "signals": ["deploy", "go live", "put it online", "hosting", "vercel", "production", "staging", "preview link", "rollback"],
+      "area": null,
+      "guides": ["DEPLOYMENT_INFRA", "STAGING"],
+      "person_steps": [
+        "Create the hosting account and connect it to the project."
+      ]
+    },
+    {
+      "topic": "launch and terms",
+      "signals": ["launch checklist", "ready to launch", "terms of service", "legal", "trademark", "license", "disclaimer", "guides"],
+      "area": "compliance",
+      "guides": ["README", "LEGAL", "COMPLIANCE_TRIGGERS"],
+      "person_steps": [
+        "Set up the company or the name the product runs under.",
+        "Read the terms of service before they go online, with a lawyer for anything sensitive."
+      ]
+    }
+  ]
+}

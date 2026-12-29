@@ -1,10 +1,27 @@
 {
   "$schema": "mc/hook-manifest/v1",
   "generatedFrom": "framework/hooks.registry.json",
-  "updatedAt": "sha256:4691ec72af7c3315",
+  "updatedAt": "sha256:ec6506712917a299",
   "hooks": {
     "session-start.js": {
       "script": "scripts/hooks/session-start.js",
+      "events": [
+        {
+          "hookEvent": "SessionStart",
+          "matcher": ""
+        }
+      ],
+      "failMode": "fail-open",
+      "blocks": [],
+      "testFixtures": [
+        "fixtures/hooks/default/session-start.json"
+      ],
+      "owner": "framework",
+      "fixturesRequired": true,
+      "enabled": true
+    },
+    "vibe-brief.js": {
+      "script": "scripts/hooks/vibe-brief.js",
       "events": [
         {
           "hookEvent": "SessionStart",
@@ -688,6 +705,23 @@
       "fixturesRequired": true,
       "enabled": true
     },
+    "served-model.js": {
+      "script": "scripts/hooks/served-model.js",
+      "events": [
+        {
+          "hookEvent": "PostToolUse",
+          "matcher": "Agent"
+        }
+      ],
+      "failMode": "fail-open",
+      "blocks": [],
+      "testFixtures": [
+        "fixtures/hooks/served-model/completed.json"
+      ],
+      "owner": "framework",
+      "fixturesRequired": true,
+      "enabled": true
+    },
     "edit-watcher.js": {
       "script": "scripts/hooks/edit-watcher.js",
       "events": [
@@ -971,6 +1005,25 @@
       ],
       "failMode": "fail-open",
       "blocks": [],
+      "testFixtures": [
+        "fixtures/hooks/default/stop.json"
+      ],
+      "owner": "framework",
+      "fixturesRequired": false,
+      "enabled": true
+    },
+    "check-before-done.js": {
+      "script": "scripts/hooks/check-before-done.js",
+      "events": [
+        {
+          "hookEvent": "Stop",
+          "matcher": ""
+        }
+      ],
+      "failMode": "fail-open",
+      "blocks": [
+        "end of turn in vibe with no passing check newer than the changes (at most twice per session)"
+      ],
       "testFixtures": [
         "fixtures/hooks/default/stop.json"
       ],

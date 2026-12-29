@@ -56,6 +56,8 @@ Domain templates live at `$KARPATHY_BASE/_templates/<domain>/`. If missing, gene
 
 Fixtures are authored by **two separate sibling agents that cannot read the target file**. The split prevents both conflict-of-interest AND overfitting to a single fixture corpus the proposer can see during iteration.
 
+Each sibling is a built-in helper. Its model is the app's choice; report the model the start line or `node scripts/models/served.js` names, never the one that was asked for.
+
 **Sibling 1 — visible set** (proposer sees these via `program.md` during iteration): dispatch via the `Agent` tool with `subagent_type: general-purpose`:
 
 ```

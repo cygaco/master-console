@@ -200,7 +200,7 @@
   "mode_profiles": {
     "_doc": "Per-mode dispatch permission profiles. A mode profile NARROWS which dispatch shapes a role-CLASS (`class_shapes`) or a specific role (`role_shapes`) may use WHILE IN THAT MODE. SECURITY INVARIANT (load-bearing): the class_derivation + role-registry constraint is the HARD CEILING — a mode profile can ONLY REMOVE a shape, NEVER ADD one the class/role does not already allow. A role gated to `subprocess-claude` MUST NOT resolve to `subprocess-cross-provider` just because a mode 'grants' it. Every shape a profile lists for a class/role MUST be a SUBSET of that class/role's own `allowed_shapes`; `dispatch-contract.js validate` FAILS a profile that widens past the class (the planted-widen test asserts this). Omitting a class/role = the class default applies (no narrowing). REPORT-ONLY ramp — additive; no dispatch is blocked on a mode profile yet (the runtime narrowing in validateDispatch is defense-in-depth, gated on an explicit `mode`).",
     "adhoc": {
-      "_doc": "α+β+γ. Build-chain is Gamma-only; teammates β/γ only (team-guard). Builders → subprocess-claude; reviewers → cross-provider; managers/leads/visual → in-process. Each is the class default (identity narrowing — a valid subset).",
+      "_doc": "α+β+γ. Build-chain is not spawned by the lead, except the four read-only reviewers; teammates β/γ only (team-guard). Builders → subprocess-claude; reviewers → cross-provider; managers/leads/visual → in-process. Each is the class default (identity narrowing — a valid subset).",
       "class_shapes": {
         "build_chain_worker": ["subprocess-claude"],
         "cross_provider_reviewer": ["subprocess-cross-provider"],

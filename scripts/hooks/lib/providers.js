@@ -630,7 +630,7 @@ function runProvider(role, prompt, opts = {}) {
       const pick = require("../../dispatch/catalog").pickAgyName(model, agyServed);
       agyName = {
         agy_model_name: pick.name,
-        agy_name_source: pick.source === "catalog" ? "catalog" : listed.source === "stale" ? "stale-list" : "list",
+        agy_name_source: pick.source === "catalog" ? "catalog" : "list",
       };
     }
     const built = buildProviderArgv(providerName, model, reasoningArgs, {

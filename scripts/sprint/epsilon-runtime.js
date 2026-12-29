@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const pv = require("../dispatch/provenance-verifier");
+const servedModel = require("../hooks/lib/served-model");
 const readerVerdictLib = require("../dispatch/reader-verdict");
 
 const SPRINT = require("./paths");
@@ -270,10 +271,22 @@ function telemetry() {
   return _telemetry;
 }
 
+function servedFields(agentPlan, served) {
+  const fields = {
+    requested_model: agentPlan.model || servedModel.UNKNOWN,
+    served_model: served.served.join(", ") || servedModel.UNKNOWN,
+    served_source: served.source,
+  };
+  const differs = served.served.some((m) => servedModel.bare(m) !== servedModel.bare(fields.requested_model));
+  if (agentPlan.role === pv.HUNTER_ROLE && !servedModel.servedVerified(fields)) fields.served_note = servedModel.servedProblem(fields);
+  else if (differs) fields.served_note = `${fields.served_model}, not the pinned ${fields.requested_model}`;
+  return fields;
+}
+
 function recordAgentDispatch(
   agentPlan,
   sprintId,
-  { ok, promptBytes = 0, evidenceBytes, evidenceSha, elapsedMs = 0, via = "epsilon-runtime", verdict, shape = "in-process-agent", packetSha, outputDigest, reviewOutput } = {},
+  { ok, promptBytes = 0, evidenceBytes, evidenceSha, elapsedMs = 0, via = "epsilon-runtime", verdict, shape = "in-process-agent", packetSha, outputDigest, reviewOutput, served = {} } = {},
 ) {
   if (typeof ok !== "boolean") {
     return { recorded: false, reason: "refusing to record without a real spawn outcome (ok must be a boolean returned by spawnAgent / derived from real evidence bytes)" };
@@ -313,6 +326,7 @@ function recordAgentDispatch(
     ...(evidenceSha ? { evidence_sha: evidenceSha } : {}),
     ...(verdict ? { verdict } : {}),
     ...(packetSha ? { packet_sha256: packetSha, output_digest: outputDigest } : {}),
+    ...served,
   }, reviewOutput !== undefined ? { reviewOutput } : {});
   return { recorded: true, dispatch_id: dispatchId };
 }
@@ -631,7 +645,7 @@ function spawnAgent(agentPlan, sprintId, opts = {}) {
   return out;
 }
 
-function recordInProcessCompletion(agentPlan, sprintId, { evidenceFile, elapsedMs = 0, packetFile } = {}) {
+function recordInProcessCompletion(agentPlan, sprintId, { evidenceFile, elapsedMs = 0, packetFile, agentId, servedLog } = {}) {
   if (agentPlan.route !== ROUTE.CLAUDE_AGENT && agentPlan.route !== ROUTE.AGENT_TOOL) {
     return {
       recorded: false,
@@ -674,7 +688,9 @@ function recordInProcessCompletion(agentPlan, sprintId, { evidenceFile, elapsedM
   } catch {
   }
   if (isHunter && !verdict) verdict = "error";
+  const fields = servedFields(agentPlan, servedModel.servedFor(agentId, buf.toString("utf8"), { role: agentPlan.role, log: servedLog || servedModel.logFile(agentRoot()) }));
   const result = recordAgentDispatch(agentPlan, sprintId, {
+    served: fields,
     ok,
     evidenceBytes,
     evidenceSha,
@@ -684,7 +700,7 @@ function recordInProcessCompletion(agentPlan, sprintId, { evidenceFile, elapsedM
     ...(readerRole ? { reviewOutput: buf } : {}),
     ...(isHunter ? { packetSha, outputDigest: pv.hunterBindingDigest(packetSha, evidenceSha) } : {}),
   });
-  return { ...result, ok, evidence_bytes: evidenceBytes, evidence_sha: evidenceSha };
+  return { ...result, ok, evidence_bytes: evidenceBytes, evidence_sha: evidenceSha, ...fields, model_note: servedModel.modelNote({ ...fields, model: agentPlan.model }) };
 }
 
 function defaultVerifyGauntlet(args) {
@@ -825,6 +841,7 @@ function buildRecordCommand(dir, sprintId, panelRunId, files = null) {
     "node", __filename, "record-inprocess",
     "--sprint", sprintId, "--role", pv.HUNTER_ROLE, "--step", "gauntlet",
     "--evidence", evidenceFile, "--packet", packetFile,
+    "--agent-id", servedModel.ID_PLACEHOLDER,
   ];
   const env = { MC_PANEL_RUN_ID: panelRunId };
   return {
@@ -1169,7 +1186,11 @@ function checkSecurityHandoffDispatch(promptFile, handoff, sprintId, opts = {}) 
     return no(`the signed Claude hunter record of panel run ${handoff.panel_run_id} was made on commit ${JSON.stringify(bound[0].code_sha)}, not ${handoff.code_sha}, the commit the hand-off was written on`);
   }
   const maxAgeMs = pv.HUNTER_WINDOW_MS - HUNTER_AGE_MARGIN_MS;
-  const fresh = onCommit.filter((r) => {
+  const verified = onCommit.filter(servedModel.servedVerified);
+  if (!verified.length) {
+    return no(`${servedModel.servedProblem(onCommit[0])}: the Claude hunter record of panel run ${handoff.panel_run_id} does not show a Claude model that may give this review; run the Claude review again in a fresh session and record it with --agent-id`);
+  }
+  const fresh = verified.filter((r) => {
     const t = Date.parse(r.completed_at || "");
     return Number.isFinite(t) && Date.now() - t <= maxAgeMs;
   });
@@ -1208,7 +1229,11 @@ function checkSecurityPacketsDispatch(parts, handoff, sprintId, opts = {}) {
     if (!onCommit.length) {
       return no(`${which}: the signed Claude hunter record bound to it was made on commit ${JSON.stringify(signed[0].code_sha)}, not ${handoff.code_sha}, the commit the hand-off was written on`);
     }
-    const fresh = onCommit.filter((r) => {
+    const verified = onCommit.filter(servedModel.servedVerified);
+    if (!verified.length) {
+      return no(`${which}: ${servedModel.servedProblem(onCommit[0])}: its Claude hunter record does not show a Claude model that may give this review; run the Claude review again in a fresh session and record it with --agent-id`);
+    }
+    const fresh = verified.filter((r) => {
       const t = Date.parse(r.completed_at || "");
       return Number.isFinite(t) && Date.now() - t <= maxAgeMs;
     });
@@ -1327,6 +1352,15 @@ const READERS_CLAUDE_ONLY_LABEL = "Passed on the conductor's saved copy of Claud
 const READERS_WAIT_DEFAULT_MINUTES = 30;
 const READERS_POLL_MS = 10000;
 
+function readerModelNotes(rows) {
+  return rows
+    .filter((r) => servedModel.hasServedFields(r.record))
+    .map((r) => [r.role, servedModel.modelNote(r.record)])
+    .filter(([, note]) => !/^ran on [^,]+$/.test(note))
+    .map(([role, note]) => ` ${role}: ${note}.`)
+    .join("");
+}
+
 function readersWaitMs(opts) {
   if (Number.isFinite(opts.readersWaitMs) && opts.readersWaitMs >= 0) return opts.readersWaitMs;
   const m = Number(mcEnv.readEnv("INPROCESS_READERS_WAIT_MINUTES"));
@@ -1351,7 +1385,7 @@ function writeReadersRequest(collected, sprintId, gauntletRunId, opts) {
     const evidenceFile = path.join(dir, `${safeSprintId(c.role)}.reply.txt`);
     const line = [
       "node", __filename, "record-inprocess", "--sprint", sprintId, "--role", c.role, "--step", "gauntlet",
-      "--gauntlet-run", gauntletRunId, "--evidence", evidenceFile,
+      "--gauntlet-run", gauntletRunId, "--evidence", evidenceFile, "--agent-id", servedModel.ID_PLACEHOLDER,
     ].map((x) => (/^[A-Za-z0-9_.\/:\\=@%+,-]+$/.test(x) ? x : JSON.stringify(x))).join(" ");
     return { role: c.role, prompt_file: path.resolve(c.promptFile), evidence_file: evidenceFile, record_command: line };
   });
@@ -1397,7 +1431,7 @@ function waitForInProcessReaders(collected, sprintId, gauntletRunId, decision, o
   const minutes = Math.max(1, Math.round(waitMs / 60000));
   process.stderr.write(
     `Waiting up to ${minutes} minutes for ${collected.map((c) => c.role).join(", ")}: summon each with the Agent tool on its prompt file, ` +
-    `save its reply to a file, and run its record command (all in ${req.file}, run ${gauntletRunId}).\n`,
+    `save its reply to a file, and run its record command with the helper's id in place of HELPER_ID (all in ${req.file}, run ${gauntletRunId}).\n`,
   );
   const clock = opts.readersClock || Date.now;
   const sleep = opts.readersSleep || sleepBlocking;
@@ -1807,7 +1841,7 @@ function conductGauntletStepBody(composition, sprintId, decision, opts, gauntlet
 
   if (opts.dispatch && haltedAtStage === null && haltReason === null) {
     const roleStatus = {};
-    for (const r of verify && Array.isArray(verify.roles) ? verify.roles : []) if (r && r.role) roleStatus[r.role] = { satisfied: r.satisfied === true, status: r.status, ...(typeof r.label === "string" && r.label ? { label: r.label } : {}) };
+    for (const r of verify && Array.isArray(verify.roles) ? verify.roles : []) if (r && r.role) roleStatus[r.role] = { satisfied: r.satisfied === true, status: r.status, ...(typeof r.label === "string" && r.label ? { label: r.label } : {}), ...(servedModel.hasServedFields(r.record) ? { model_note: r.model_note } : {}) };
     const stageRecs = {};
     for (const sr of stageResults) stageRecs[String(sr.stage)] = sr;
     // liveness-verified: `rec` is not a ledger row. It is this step's own in-memory stage result (stageResults, pushed
@@ -1825,7 +1859,7 @@ function conductGauntletStepBody(composition, sprintId, decision, opts, gauntlet
     .map((r) => ({ role: r.role, verdict: "warn", items: Array.isArray(r.record.verdict_findings) ? r.record.verdict_findings.filter((x) => typeof x === "string" && x) : [] }));
   // liveness-verified: `verify` is not a ledger row. It is the whole result of this step's gauntlet check (verifyGauntlet,
   const readersClaudeOnlyLabels = verify && verify.ok === true && readerRows.some((r) => r.record.shape === "in-process-agent")
-    ? [{ role: readerRows.filter((r) => r.record.shape === "in-process-agent").map((r) => r.role).join(", "), text: READERS_CLAUDE_ONLY_LABEL, counted: true, kind: "readers_claude_only" }]
+    ? [{ role: readerRows.filter((r) => r.record.shape === "in-process-agent").map((r) => r.role).join(", "), text: READERS_CLAUDE_ONLY_LABEL + readerModelNotes(readerRows), counted: true, kind: "readers_claude_only" }]
     : [];
 
   return {
@@ -2066,10 +2100,11 @@ function main(argv) {
     const step = get("--step");
     const evidenceFile = get("--evidence");
     const packetFile = get("--packet");
+    const agentId = get("--agent-id");
     const elapsedMs = parseInt(get("--elapsed-ms") || "0", 10) || 0;
     if (!role || !step || !evidenceFile) {
       process.stderr.write(
-        "usage: epsilon-runtime.js record-inprocess --sprint <id> --role <role> --step <step> --evidence <file> [--packet <file>] [--elapsed-ms <n>]\n",
+        "usage: epsilon-runtime.js record-inprocess --sprint <id> --role <role> --step <step> --evidence <file> [--packet <file>] [--agent-id <id>] [--elapsed-ms <n>]\n",
       );
       return 2;
     }
@@ -2095,9 +2130,12 @@ function main(argv) {
     if (grFlag.present) mcEnv.setEnv("GAUNTLET_RUN_ID", grFlag.value);
     let out;
     try {
-      out = recordInProcessCompletion(agentPlan, sprintId, { evidenceFile, elapsedMs, packetFile });
+      out = recordInProcessCompletion(agentPlan, sprintId, { evidenceFile, elapsedMs, packetFile, agentId });
     } finally {
       mcEnv.restoreEnv(grSnap);
+    }
+    if (out.recorded && out.served_source === "none") {
+      process.stderr.write(`record-inprocess: served model unknown; --agent-id takes the helper id the Agent tool returned, and --evidence what that helper replied, unchanged but for white space.${role === pv.HUNTER_ROLE ? ` This Claude review does not count: ${servedModel.NOT_VERIFIED}; run it again in a fresh session.` : ""}\n`);
     }
     process.stdout.write(JSON.stringify({ command: "record-inprocess", sprint_id: sprintId, ...agentPlan, ...out }, null, json ? 2 : 0) + "\n");
     return out.recorded ? 0 : 1;
@@ -2126,7 +2164,7 @@ Claude-only fallback and both other labs are signed out.
   - Under a package decision (--gauntlet-package or --security-handoff), with --dispatch and no hand-off, the step
     stops before any stage with "security_hunter_required" and writes a hand-off: a read-only copy of the security
     packet, its sha256, the panel run id, and the record-inprocess command. Summon the hunter on that copy, save its
-    returned JSON, run the record command, then run the step again with --security-handoff <file>. The security
+    returned JSON, run the record command with the helper's id in place of HELPER_ID, then run the step again with --security-handoff <file>. The security
     review starts only when the packet is unchanged and a signed hunter record of that panel run is bound to it.
     A packet too large for one lab is reviewed in 2 or more packets: the hand-off then lists each packet's read-only
     copy, digest and record command; summon the hunter once for each and run each command.

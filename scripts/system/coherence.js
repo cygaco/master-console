@@ -102,8 +102,12 @@ function checkPath(root = ROOT) {
 }
 
 function checkMode(root = ROOT) {
-  const mode = readJson(root, ".claude/runtime/mode.json", null);
-  if (!mode) return sev("yellow", "mode marker missing; run node scripts/mode-set.js adhoc --by alpha");
+  let mode = null;
+  try {
+    mode = require("../hooks/lib/mode").readModeMarker(root);
+  } catch {
+  }
+  if (!mode) return sev("yellow", "mode marker missing; run node scripts/mode-set.js vibe --by alpha");
   if (mode.$schema !== "mc/mode-marker/v2") return sev("red", "mode marker schema is not v2");
   return sev("green", `mode marker present: ${mode.mode}`);
 }

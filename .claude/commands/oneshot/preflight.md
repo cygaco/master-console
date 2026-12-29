@@ -1,4 +1,5 @@
 ---
+shown: false
 description: Pre-run preflight — branch creation + skeleton gut + 7-pass verification audit. Default = full setup+gut+audit. Args control surgical access.
 user-invocable: true
 ---

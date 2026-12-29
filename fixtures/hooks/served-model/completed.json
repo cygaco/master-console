@@ -1,0 +1,1 @@
+{"hook_event_name":"PostToolUse","tool_name":"Agent","cwd":".","tool_input":{"subagent_type":"general-purpose","model":"opus","description":"fixture","prompt":"fixture"},"tool_response":{"status":"completed","agentId":"a4d2c8f1e0b3a297","resolvedModel":"claude-opus-5-6"}}

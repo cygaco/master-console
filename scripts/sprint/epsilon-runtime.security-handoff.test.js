@@ -547,7 +547,7 @@ test("phase 1: a packet too large for one lab writes the packet set and one hand
     assert.ok(rt.securityPacketFits({ text }), `packet ${i + 1} fits one lab`);
     const rc = handoff.record_commands[i];
     assert.deepStrictEqual(rc.env, { MC_PANEL_RUN_ID: handoff.panel_run_id }, "one panel run id for every packet");
-    assert.deepStrictEqual(rc.argv.slice(rc.argv.indexOf("--evidence")), ["--evidence", p.evidence_file, "--packet", p.file]);
+    assert.deepStrictEqual(rc.argv.slice(rc.argv.indexOf("--evidence")), ["--evidence", p.evidence_file, "--packet", p.file, "--agent-id", "HELPER_ID"]);
     assert.ok(rc.line.includes(p.file) && rc.line_powershell.includes(p.file));
     assert.strictEqual(out.security_handoff.packets[i].record_command, rc.line);
   }

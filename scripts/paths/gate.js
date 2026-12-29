@@ -28,7 +28,21 @@ function ignoresCase() {
   const r = spawnTool("git", ["config", "--bool", "core.ignorecase"], { cwd: ROOT, encoding: "utf8" });
   return String(r.stdout || "").trim() === "true";
 }
+let retiredAsShipped = null;
+function isRetiredAsShipped(rel) {
+  if (!retiredAsShipped) {
+    try {
+      retiredAsShipped = require("../mc/repo-role").isCanonicalDir(ROOT)
+        ? () => false
+        : require("../mc/manifest/own-files").publishedRetired(ROOT);
+    } catch {
+      retiredAsShipped = () => false;
+    }
+  }
+  return retiredAsShipped(rel.replace(/\\/g, "/"));
+}
 function isJudged(rel) {
+  if (isRetiredAsShipped(rel)) return false;
   if (!FLAGS.tracked) return true;
   if (!trackedFiles) {
     const r = spawnTool("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });

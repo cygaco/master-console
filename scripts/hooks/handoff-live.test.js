@@ -5,7 +5,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { execSync } = require("child_process");
+const { execSync, spawnSync } = require("child_process");
 
 const mod = require("./handoff-live.js");
 
@@ -151,6 +151,28 @@ ok("garbled/empty stdin is tolerated (fail-open, never throws)", () => {
     .readdirSync(path.join(repo, ".claude", "runtime"))
     .filter((n) => /^handoff-live-.+\.md$/.test(n));
   assert.ok(written.length >= 1, "still writes a fail-open snapshot");
+});
+
+ok("an old unredacted prompt row is listed without its text in the live handoff file", () => {
+  const repo = mkTempRepo();
+  const events = path.join(repo, ".claude", "project", "events");
+  fs.mkdirSync(events, { recursive: true });
+  const body = "e".repeat(24);
+  const text = `use ${"sk" + "-" + body} for the call`;
+  const row = { id: "e1", ts: "2026-01-01T00:00:01.000Z", cat: "prompt", actor: "user", session: "s", data: { raw: text, stripped: text } };
+  fs.writeFileSync(path.join(events, "events.jsonl"), JSON.stringify(row) + "\n");
+  const r = spawnSync(process.execPath, [path.join(__dirname, "handoff-live.js")], {
+    input: JSON.stringify({ session_id: "sidE", hook_event_name: "Stop" }),
+    cwd: repo,
+    env: { ...process.env, CLAUDE_PROJECT_DIR: repo },
+    encoding: "utf8",
+    timeout: 30000,
+  });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const written = fs.readFileSync(liveFile(repo, "sidE"), "utf8");
+  assert.ok(written.includes("[00:00:01] (no text)"), "the ask is listed, without its text");
+  assert.ok(!written.includes("for the call"), "none of the row's words");
+  assert.ok(!written.includes(body), "no part of the key");
 });
 
 console.log(`\nhandoff-live: ${pass}/${pass + fail} pass`);

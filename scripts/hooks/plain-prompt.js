@@ -24,6 +24,25 @@ const MULTILINE = new RegExp('[' + [13, 10, 0x2028, 0x2029, 0x85].map((c) => Str
 
 const heldInPaste = (stored, name, cfg, core) => Boolean(stored) && stored.skills.some((s) => s.slug.toLowerCase() === name && core.typedOnlyNow(s, cfg));
 
+function withoutKeys(text) {
+  try {
+    const { redactSecrets } = require('./lib/secret-patterns');
+    const r = redactSecrets(text);
+    if (!r.count) return r.text;
+    return r.text.split(/(\s+)/).map((t) => (t.includes('[redacted]') ? ' ' : t)).join('');
+  } catch { return ''; }
+}
+
+function namesWithoutKeys(asked, text) {
+  let patterns = null;
+  try { patterns = require('./lib/secret-patterns').SECRET_PATTERNS; } catch { patterns = null; }
+  const names = asked.namesIn(patterns ? withoutKeys(text) : '');
+  if (!patterns) return [];
+  try {
+    return names.filter((n) => !patterns.some(({ pattern }) => new RegExp(pattern.source, 'i').test(n)));
+  } catch { return []; }
+}
+
 function notePaste(root, now) {
   const where = require('./lib/plain/where.js');
   const safefs = require('./lib/plain/safefs.js');
@@ -103,10 +122,10 @@ async function main() {
     tagged = asked.startsWithTag(prompt);
     person = asked.isInteractive(process.env) && asked.isPerson(event, prompt);
     if (person) {
-      names = asked.namesIn(prompt);
+      names = namesWithoutKeys(asked, prompt);
       const paste = require('./lib/plain/paste.js');
       parts = paste.split(prompt);
-      typed = new Set(asked.namesIn(paste.typedText(parts)));
+      typed = new Set(namesWithoutKeys(asked, paste.typedText(parts)));
     }
   } catch { person = false; }
   if (person && parts.clean && parts.pairs) { try { notePaste(root, Date.now()); } catch { } }
@@ -127,12 +146,13 @@ async function main() {
   const misslog = require('./lib/plain/misslog.js');
   const stored = core.load(root);
   const r = stored ? core.route(stored, prompt, cfg) : { layer: null, slugs: [], text: '' };
-  const extra = r.layer === 'name' || r.layer === 'hint' ? String(r.slugs[0] || '').toLowerCase() : '';
+  let extra = r.layer === 'name' || r.layer === 'hint' ? String(r.slugs[0] || '').toLowerCase() : '';
   if (extra && person) {
     const yields = (text, layers) => {
-      try { const o = core.route(stored, text.trim(), cfg); return layers.includes(o.layer) && String(o.slugs[0] || '').toLowerCase() === extra; } catch { return false; }
+      try { const o = core.route(stored, withoutKeys(text).trim(), cfg); return layers.includes(o.layer) && String(o.slugs[0] || '').toLowerCase() === extra; } catch { return false; }
     };
-    if (yields(parts.outside, ['name', 'hint']) || parts.short.some((t) => yields(t, ['name']))) typed.add(extra);
+    if (withoutKeys(prompt) !== prompt && !yields(prompt, ['name', 'hint'])) extra = '';
+    else if (yields(parts.outside, ['name', 'hint']) || parts.short.some((t) => yields(t, ['name']))) typed.add(extra);
   }
   const recorded = (extra ? record(extra, true) : false) || first;
   misslog.settleAndRecord(root, event.transcript_path, prompt, r);

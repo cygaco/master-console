@@ -12,6 +12,8 @@ Runs the manifest validator in `--strict` mode. Fails if ANY of:
 - A user-modified framework file (`user_modified`)
 - A schema-shape violation (`schema_violation`)
 
+In an installed product, a file of the project's own (no ownership rule knows it and no release shipped it) is counted as `own files, not listed` and is not a finding. A file of your own inside Master Console's folders, such as `.claude/hooks/`, is still a finding.
+
 ```bash
 node scripts/mc/manifest/validate.js --strict
 ```

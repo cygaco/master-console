@@ -15,7 +15,7 @@ If the person has not run the guided setup yet, give them these first and in thi
 1. Install: from the project folder, run `node ../master-console/scripts/mc-setup.js .`
 2. Open Claude Code in the project and trust the folder when it asks; hooks do not run until you do.
 3. Say yes to the guided setup when Claude offers it, or type `/mc:setup`.
-4. When the setup ends, type `/mode:sprint --turbo`, then `/sprint:full "<what to build first>"`.
+4. When the setup ends, say what to build first, in plain words. You are in vibe mode: it builds it, checks it and shows you. (To run it like a product team, type `/mode:agile`.)
 
 ### Step 1: Welcome
 
@@ -29,19 +29,17 @@ Let me walk you through what you've got."
 
 ### Step 2: The Team
 
-Explain the four agents in simple terms:
+Explain the three agents in simple terms:
 
-"You have four team members:
+"You have three team members:
 
 **Alpha** is your architect. When you talk to me, you're talking to Alpha. I plan features, make decisions, and coordinate the team.
 
 **Beta** is your quality checker. Before I make a big decision, I check with Beta to make sure it's the right call. Beta can't write code — it only judges. That's on purpose. The person who builds shouldn't also be the person who reviews.
 
-**Gamma** is your builder manager. When you need a feature built, Gamma sets up an isolated workspace, assigns a builder, and runs four reviewers on the result before it touches your code.
+**Gamma** is your builder manager. It is called only when a change needs two builders at once.
 
-**Delta** is your overnight builder. Give it a list of features and it builds them all autonomously — dispatching builders, running reviews, fixing failures, tracking progress. You sleep, it builds.
-
-You don't need to manage these agents. They work automatically based on which mode you're in."
+You don't need to manage these agents. Vibe mode, the default, starts no team up front: each helper is called only when the change needs it."
 
 ### Step 3: The Three Modes
 
@@ -49,11 +47,11 @@ You don't need to manage these agents. They work automatically based on which mo
 
 **Solo mode** (`/mode:solo`) — Just you and me. No team, no reviews. Good for quick fixes, config changes, asking questions. This is the simplest mode.
 
-**Adhoc mode** (`/mode:adhoc`) — The default for building features. I plan it, Beta validates the decision, Gamma dispatches a builder into an isolated copy of your code, and four reviewers check the work before it merges. If something fails, a fixer agent tries up to 3 times automatically.
+**Vibe mode** (`/mode:vibe`) — The default: say what you want; it plans, builds, checks and shows you.
 
-**Oneshot mode** (`/mode:oneshot`) — For building lots of features at once. You need full specs (descriptions of what to build) for this to work. Delta takes over and builds everything in phases. This is the most powerful mode but requires preparation.
+**Agile mode** (`/mode:agile`) — The Agile way of managing product work: sprints with stories, the full review package, a release check and a retrospective.
 
-Right now you're in solo mode. Try `/mode:adhoc` when you're ready to build your first feature with the team."
+Vibe is the default, so when you're ready to build your first feature, just say what you want."
 
 ### Step 4: Skills You Can Try Right Now
 
@@ -100,7 +98,7 @@ Run `/mc:health` and show the results. If anything is yellow or red, explain wha
 1. **Try `/fix:fast` on a real bug** — see how the diagnostic system works
 2. **Run `/maps:all`** — I'll scan your project and build a map of everything
 3. **Ask me to help with your product brief** — say 'Help me write a product brief for my project' and I'll interview you about what you're building, then fill in the requirements templates
-4. **When you're ready to build a feature**, switch to `/mode:adhoc` and describe what you want
+4. **When you're ready to build a feature**, describe what you want in vibe mode, the default (`/mode:vibe` takes you back to it)
 
 You also have requirements templates in your project (under `_requirements/` if installed, or you can create them). These are like blueprints — they help Alex understand exactly what you want built. I can help you fill them in just by asking you questions about your project.
 

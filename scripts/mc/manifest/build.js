@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { isFrameworkViewDest } = require("../views/populate-source");
+const { releaseFiles, installedRelease, isFrameworkPlace, namedLines } = require("./own-files");
 
 const SCHEMA_ID = "mc/manifest/v1";
 
@@ -45,7 +46,9 @@ Flags:
   --root <dir>            walk this dir (default: cwd)
   --out <file>            manifest destination (default: <root>/_mc/MANIFEST.json)
   --source-prefix <dir>   framework source dir (default: framework; products use _mc)
-  --mc-version <v>    pin manifest's mcVersion (default: read version.json)
+  --mc-version <v>        pin manifest's mcVersion (default: read version.json; in a product,
+                          the install record first). In a product it also names the release
+                          whose list says what was shipped (default: the install record)
   --dry-run               print to stdout, no write
   --json                  emit summary as JSON
   --allow-unclassified    write manifest even with unclassified paths (NOT RECOMMENDED)
@@ -122,6 +125,16 @@ function buildRules(sourcePrefix) {
         managed: false,
         kind: "json",
         _note: "Build-mode state — created/mutated by mc-setup.js + dispatch. Not a framework view.",
+      }),
+    },
+    {
+      name: "runtime-model-preset-log",
+      match: (rel) => sourcePrefix !== "framework" && rel === ".claude/project/model-presets.log.jsonl",
+      entry: () => ({
+        owner: "runtime",
+        managed: false,
+        kind: "jsonl",
+        _note: "paths.modelPresetLog — written by Master Console when a model preset changes.",
       }),
     },
     {
@@ -625,7 +638,8 @@ function build(opts) {
     return { ok: false, code: 2, error: `--root not a directory: ${root}` };
   }
 
-  let mcVersion = opts.mcVersion;
+  const product = opts.sourcePrefix !== "framework";
+  let mcVersion = opts.mcVersion || (product && installedRelease(root));
   if (!mcVersion) {
     try {
       const vj = JSON.parse(
@@ -641,19 +655,34 @@ function build(opts) {
   const paths = {};
   const unclassified = [];
   const ruleHits = Object.create(null);
+  const release = product ? releaseFiles(root, opts.mcVersion) : null;
+  let ownCount = 0;
+  let unlistedCount = 0;
+  const leftovers = [];
+  const changedAtRetiredPaths = [];
 
   for (const full of walk(root)) {
     const rel = relPath(root, full);
     if (!rel || rel.startsWith("..")) continue;
     const classification = classify(rel, rules);
+    const answer = release && release(rel);
+    const changed = Boolean(release) && answer !== "leftover" && release.changedAtRetiredPath(rel);
+    if (answer === "leftover") leftovers.push(rel);
+    else if (changed) changedAtRetiredPaths.push(rel);
     if (!classification) {
-      unclassified.push(rel);
+      const listsSay = release && release.fromLists(rel);
+      if (listsSay !== "own" && listsSay !== "leftover") unclassified.push(rel);
+      else if (answer === "own") {
+        if (isFrameworkPlace(rel)) unlistedCount++;
+        else ownCount++;
+      }
       continue;
     }
     if (classification.skip) {
       ruleHits[classification.rule] = (ruleHits[classification.rule] || 0) + 1;
       continue;
     }
+    if (release?.leftOut(rel)) continue;
     const entry = { ...classification.entry };
     if (entry.owner === "framework") {
       try {
@@ -668,6 +697,16 @@ function build(opts) {
       (ruleHits[classification.rule] || 0) + 1;
   }
 
+  const notShipped = release
+    ? {
+        ownCount,
+        leftoverCount: leftovers.length,
+        unlistedCount,
+        leftovers: leftovers.sort(),
+        changedAtRetiredPaths: changedAtRetiredPaths.sort(),
+      }
+    : {};
+
   if (unclassified.length > 0 && !opts.allowUnclassified) {
     return {
       ok: false,
@@ -675,6 +714,7 @@ function build(opts) {
       error: `${unclassified.length} unclassified path(s); add a rule or pass --allow-unclassified`,
       unclassified,
       ruleHits,
+      ...notShipped,
     };
   }
 
@@ -710,6 +750,7 @@ function build(opts) {
       ruleHits,
       pathCount: Object.keys(paths).length,
       unclassifiedCount: unclassified.length,
+      ...notShipped,
       manifestPreview: { ...manifest, paths: undefined, _pathCount: Object.keys(paths).length },
     };
   }
@@ -733,6 +774,7 @@ function build(opts) {
     ruleHits,
     pathCount: Object.keys(paths).length,
     unclassifiedCount: unclassified.length,
+    ...notShipped,
   };
 }
 
@@ -761,6 +803,13 @@ function main() {
     process.stdout.write(
       `manifest written: ${r.outPath}\n  paths: ${r.pathCount}\n  rules hit: ${Object.keys(r.ruleHits).length}\n`,
     );
+    if (r.ownCount || r.leftoverCount)
+      process.stdout.write(
+        `  your own files, not listed: ${r.ownCount}; left over from an earlier release: ${r.leftoverCount}\n`,
+      );
+    if (r.unlistedCount)
+      process.stdout.write(`  in Master Console's folders, shipped by no release: ${r.unlistedCount}\n`);
+    for (const line of namedLines(r.leftovers, r.changedAtRetiredPaths)) process.stdout.write(`${line}\n`);
     if (r.dryRun)
       process.stdout.write(`  (dry-run — no file was written)\n`);
   }

@@ -11,6 +11,7 @@ const {
   parseProviderJson,
 } = require("./hooks/lib/providers");
 const { PATHS } = require("./hooks/lib/paths");
+const { resolveName } = require("./hooks/lib/mode-lifecycle");
 const {
   acquireSlotSync,
   releaseSlot,
@@ -206,7 +207,7 @@ function dispatchTarget({ role, providerOverride, modelOverride, prompt, needsWo
 
 const AGENT_ROOT = path.resolve(__dirname, "..");
 const AGENT_ROOT_NORM = path.normalize(AGENT_ROOT);
-const VALID_MODES = new Set(["adhoc", "oneshot", "sprint", "solo"]);
+const stableMode = (word) => resolveName(word)?.id || null;
 
 function canonicalFile(pathsValue, relFallback) {
   if (pathsValue && path.isAbsolute(pathsValue)) {
@@ -546,20 +547,16 @@ function recordDeath(record) {
 
 function readModeFromProjectRoot(root) {
   try {
-    const p = path.join(root, ".claude", "runtime", "mode.json");
-    if (!fs.existsSync(p)) return null;
-    const doc = JSON.parse(fs.readFileSync(p, "utf8"));
-    const mode = String((doc && doc.mode) || "").toLowerCase();
-    return VALID_MODES.has(mode) ? mode : null;
+    const saved = require("./hooks/lib/mode").resolveSavedMode(root);
+    return saved.source === "unset" ? null : saved.id;
   } catch {
     return null;
   }
 }
 
 function detectMode() {
-  const explicit = mcEnv.readEnv("MODE");
-  if (explicit && VALID_MODES.has(String(explicit).toLowerCase()))
-    return String(explicit).toLowerCase();
+  const explicit = stableMode(mcEnv.readEnv("MODE"));
+  if (explicit) return explicit;
   const envRoot = process.env.CLAUDE_PROJECT_DIR
     ? path.resolve(process.env.CLAUDE_PROJECT_DIR)
     : null;

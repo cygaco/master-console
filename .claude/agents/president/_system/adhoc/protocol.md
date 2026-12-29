@@ -1,23 +1,53 @@
-# Adhoc Build Protocol
+# Vibe Protocol
 
-Lightweight gauntlet loop for building individual features or tasks outside of full skeleton runs. No state machine, no cycles, no heartbeat management.
+The steps of a change in vibe mode (stable id `adhoc`), run by the lead; Gamma follows the same steps when it is called for a change that needs two builders.
 
 ## When to use
 
-Alpha dispatches gamma in adhoc mode for:
-- Single feature builds during development
-- Bug fix gauntlet runs
-- Any builder -> reviewer -> fix loop that doesn't need the full oneshot orchestration
+- **Vibe is the default:** changes asked for in plain words. Vibe stays in vibe: it never tells the person to change modes and never changes the saved mode. Agile mode is the product team's way (stories, sprints, reviews).
+- **Too big, risky or unclear** (detail: `.claude/commands/mode/vibe.md`, same heading): too big is built in pieces (five listed at most, smallest useful first, the next when the person says so); risky is built here with the security review, and one plain line says what will happen to real data and how to undo it before anything touches it; unclear gets stated defaults and at most one question.
+- **Before building:** read the area's README.md when `_knowledge/topics.json` lists the topic; name the step only the person can do, with its guide; look up an outside fact that matters (a few minutes, one line on what and where). Never say the product is compliant, legal or allowed.
+- **No team up front:** a builder, a reviewer, the judge (β) or Gamma is called only when the change needs it. β is for a real trade-off, and is always asked before the person is.
 
-## Protocol
+## 1. Pick the path
+
+The assistant picks one; the person never has to choose.
+
+- **A question:** read and answer; no plan, nothing built.
+- **A small fix or tweak:** fix it directly, run the checks, show the change.
+- **Something is broken:** reproduce it, find the cause, write a test that fails, fix, re-run, say what was wrong.
+- **A feature:** every step below.
+
+Knowledge in three layers, so a growing library does not slow every request:
+
+- **Always loaded:** what the project is and the rules (`CLAUDE.md`), its stage (`paths.currentStage`: `.claude/agents/president/_system/policy/current-stage.md`), current work (`TRACKER.md`), the last handoff (`paths.handoffLatest`).
+- **Fetched when relevant:** decisions and learnings about the area being touched, the design direction for a page, the patterns already in the files being changed.
+- **Only on request:** deep research, long specialist guides, full history.
+
+## 2. The four-line plan (features)
+
+In the chat; no file, no ticket; skipped for trivial changes.
+
+```
+Goal: what the person gets
+Approach: how it will be built
+Boundary: what stays unchanged
+Done when: what will be true and checked
+```
+
+It waits for the person only when the plan holds a choice only they can make.
+
+## 3. Build
+
+- Build in small steps. The lead edits directly for small changes; a builder is used only when the change is big enough to hand off.
+- A handed-off builder's whole brief is the four-line plan (for a bug: how to reproduce it and the failing test).
+- Every change adds or updates a test; a test is never weakened. A bug gets a failing test first.
+- Run the project's one check command until it passes (`npm run check` in a project made from the Master Console scaffold; otherwise its build and test commands). Types stay strict.
+- **Save points** before and after each change, and "undo that" by revert: the rules are on the vibe page, § Save points and "undo that". Files are committed by name; no reset, restore, clean or history rewrite.
 
 > ### ⚠ CANONICAL DISPATCH — NO EXCEPTIONS
 >
-> **All build-chain roles** (the ADR-0007 roster: `*-builder`, `*-fixer`, the pod reviewers `frontend-reviewer`/`backend-reviewer`, `qa-reviewer`, `security-reviewer`) **MUST** be dispatched via Bash subprocess — **`node scripts/dispatch-claude.js <role>` for Claude-routed BUILD roles** (`*-builder`/`*-fixer`/`stub-scaffold`: the bounded wrapper; raw `claude -p --agent <build-role>` silently REAPS and is blocked by the dispatch-route-guard hook), `claude -p --agent <role>` for the non-build Claude fallback (qa-reviewer/security-reviewer/etc.), and `node scripts/dispatch-agent.js <role>` for OpenAI/Gemini-routed. **Do NOT use the in-process `Agent` tool** for any of these roles, even when running locally as Claude. The `Agent` tool returns the full agent response into the orchestrator conversation; Bash dispatch captures stdout and parses only the JSON envelope. See `.claude/agents/president/gamma.md` Dispatch Method for the full reference pattern.
-
-### 1. Dispatch builder(s)
-
-Gamma dispatches Layer 2 agents via Bash subprocess (the Agent tool is not available to teammates). Build roles go through the bounded wrapper:
+> **Builders and fixers** (`*-builder`, `*-fixer`, `stub-scaffold`) **MUST** be dispatched via Bash subprocess: `node scripts/dispatch-claude.js <role>` for Claude-routed build roles (the bounded wrapper; raw `claude -p --agent <build-role>` silently REAPS and is blocked by the dispatch-route-guard hook), `node scripts/dispatch-agent.js <role>` for OpenAI/Gemini-routed. **Do NOT use the in-process `Agent` tool** for them: it returns the full agent response into the conversation, while Bash dispatch parses only the JSON envelope. See `.claude/agents/president/gamma.md` Dispatch Method for the full reference pattern.
 
 ```bash
 # build-chain Claude role (builder/fixer/*-builder/stub-scaffold) — bounded, recorded:
@@ -26,12 +56,11 @@ node scripts/dispatch-claude.js <build-role> <prompt-file> --model sonnet -w
 claude -p --model sonnet --agent <agent-name> "prompt"
 ```
 
-Available agents (ADR-0007 roster, under `.claude/agents/engineering/` + `product/quality/`): `frontend-builder`/`backend-builder`/`security-builder`, the pod reviewers `frontend-reviewer`/`backend-reviewer`, `qa-reviewer` (absorbs the legacy qa+compliance+req-reviewer), `security-reviewer` (replaces redteam), and the pod fixers `frontend-fixer`/`backend-fixer`/`security-fixer`. Note: `learner` is oneshot-only — adhoc has no learner in the gauntlet (the learner runs cross-cycle pattern analysis, which only oneshot has cycles for).
+Builders are `frontend-builder`, `backend-builder` and `security-builder`: one per feature area, dispatched one after another.
 
-- One builder per feature. Sequential dispatches (CLI is blocking).
-- Pass the feature spec (PRD + stories) and the adhoc prompt template.
+## 3.5 Integration phase (multi-builder features only)
 
-### 1.5 Integration phase (multi-builder features only)
+A change that needs two builders is Gamma's (`.claude/agents/president/gamma.md`).
 
 When a feature was built by **more than one builder** (e.g. `frontend-builder` +
 `backend-builder`), Gamma runs an explicit **integration phase** AFTER the builders
@@ -52,74 +81,63 @@ fail-closed error → HALT. In oneshot (no α/β) an unresolved conflict is park
 ship-ready. Full detail: `.claude/agents/president/gamma.md` → "Integration phase".
 Single-builder features skip this step.
 
-### 2. Run gauntlet
+## 4. Look
 
-The reviewer specs list no shell (it takes effect in a session whose role files carry this change). Before any reviewer is dispatched, run the change's tests and the git/npm commands yourself, write the diff file, test result file and repo facts file, and name them in each brief (the `REVIEW INPUTS` block: `.claude/agents/president/gamma.md`).
+Anything a person sees is opened and looked at, on desktop and on phone, before the review. For a larger visual change the `visual-review` role can look as well (in-process `Agent` tool: it needs the browser tools).
 
-After the builder(s) complete, derive the review roster from the registry
-(`org-roles.expectedGauntletRoles(pods)` — pod code-reviewers for the pods that
-built + qa-reviewer + security-reviewer; NEVER a hardcoded role list) and dispatch
-each reviewer via CLI:
-- **frontend-reviewer / backend-reviewer** — code-quality only (Check-7 7A-7G + holdout-fixture). One per pod that built; a FE-only feature runs only frontend-reviewer.
-- **qa-reviewer** — ABSORBS the legacy qa + compliance + req-reviewer scopes: the 13 functional QA personas + integrity (COPY.md exact-match, hallucinated-dep) + traceability (behavior↔req↔code↔test, contract-propagation, risk-class agreement). Skipped only if `_requirements/_index/requirements.graph.json` is missing (older installs) drops the traceability lane.
-- **security-reviewer** — REPLACES redteam: OWASP Top 10 + adversarial patterns + attack-chain correlator + prompt-injection prober (gemini corpus-diverse + the internal 2nd-GPT pass).
+## 5. One review, sized by risk
 
-Dispatch the readers in parallel (one bounded-wrapper call each, issued together). Collect ALL results before proceeding. One round per feature, depth sized to risk (`paths.decisionPolicy` § Review and hold rules).
+One round, readers in parallel, depth sized to the change's risk (`paths.decisionPolicy` § Review and hold rules). A real change gets one independent review.
 
-### 3. Fix cycle (if needed)
+| The change | Who reads it |
+|---|---|
+| Low risk, mostly screens | `frontend-reviewer` |
+| Low risk, mostly server or data code | `backend-reviewer` |
+| Low risk, mostly behaviour | `qa-reviewer` |
+| On the risk list: who can see what (sign-in, permissions), payments, changing or deleting real data, secrets | the above, plus the three-lab security panel (`paths.agentDispatchGuide` § "Security runs as a 3-lab panel") |
 
-Only a hold-class finding (an outsider-usable security hole, data loss, a false claim about a user's data) holds the feature. Every other finding is one known-issues row in `human_report.risks_remaining`, fixed afterwards; personal content, the security read before anything goes public, and passing tests are never deferred (same section). For a hold-class finding:
-1. Put it in a fix brief
-2. Dispatch the pod fixer via the bounded wrapper (fixers are build-chain): `node scripts/dispatch-claude.js <pod>-fixer <fix-brief-file> --model sonnet -w` (e.g. `frontend-fixer`/`backend-fixer`/`security-fixer` — match the pod whose reviewer failed)
-3. Check the fix against only the finding it was written for, without a full re-read
-4. Two rounds at most; the second needs a product reason in one sentence
+The security read before anything goes public is never skipped. With no requirements map the testing reviewer skips its requirement-to-test check (`.claude/agents/product/quality/qa-reviewer.md`, "no `_requirements/` yet").
 
-> **Independence invariant (ADR-0007): the dispatcher CANNOT override a binding FAIL.**
-> If a reviewer's hold-class finding still stands after the second round, the run is reported
-> `status: "fail"`/`"halted"` and the feature is NOT placed in `features_completed` — a
-> dispatcher may never flip a binding FAIL to a declared success. Enforced by
-> `scripts/checks/adhoc-fail-override.js` (`/scan:adhoc-fail-override`), which reads the
-> GAMMA_RESULT verdict CONTENT and rejects a FAIL-coexists-with-success result (the
-> verdict-value blind spot `gauntlet-verify.js`'s record-presence check leaves open).
+The lead may call these read-only reviewers itself; Gamma dispatches them by Bash (`node scripts/dispatch-agent.js <role> <prompt-file>` for OpenAI/Gemini-routed, `claude -p --agent <role>` for the Claude fallback).
 
-### 4. Report
+The reviewer specs list no shell. Before any reviewer is dispatched, run the change's tests and the git/npm commands yourself, write the diff file, test result file and repo facts file, and name them in each brief (the `REVIEW INPUTS` block: `.claude/agents/president/gamma.md`).
 
-Return structured GAMMA_RESULT to caller:
+**A reviewer FAIL holds the change.** Only a hold-class finding (an outsider-usable security hole, data loss, a false claim about a user's data) holds it; every other finding is listed as left, and fixed afterwards. The dispatcher CANNOT override a binding FAIL: a change whose hold-class finding still stands is reported as failed, never as done. `scripts/checks/adhoc-fail-override.js` (`/scan:adhoc-fail-override`) rejects that in a `GAMMA_RESULT`; for a change the lead reports without one, nothing detects it.
+
+## 6. Fix loop
+
+- Two rounds at most; the second needs a product reason in one sentence.
+- A small fix is made directly; a handed-off one goes to the fixer of the failing reviewer's area through the bounded wrapper: `node scripts/dispatch-claude.js <pod>-fixer <fix-brief-file> --model sonnet -w`.
+- After a fix, only the finding that fix was for is checked again.
+- When a fix for the same problem has failed twice: commit that attempt and revert it, say in two lines what is known and what was tried, find the cause with the failing test, and get the reviewer's diagnosis before the next change. Never a third blind attempt.
+
+## 7. Report
+
+A receipt of at most five short lines, only those that apply, each from something that happened in this session: Done, Checked (with anything not checked or left), Read, You, Saved (with the time, only when measured). The lines are defined on the vibe page, § The receipt and the tracker line.
+
+Save notes for the next session. Gamma returns the same facts as its `GAMMA_RESULT` (shape: `.claude/agents/president/gamma.md`).
+
+## 8. One tracker line
+
+Each finished change adds one line at the end of the `# Untracked Work` section of `TRACKER.md`:
 
 ```
-GAMMA_RESULT:
-  scope: "<feature-name or task>"
-  mode: "adhoc"
-  status: "pass" | "fail" | "halted"
-  features_completed: [...]
-  features_failed:
-    - name: "<feature>"
-      reason: "<why>"
-      fix_attempts: <N>
-  gate_checks:                                 # ADR-0007 roster (one key per dispatched reviewer)
-    - feature: "<name>"
-      frontend_reviewer: "pass" | "fail" | "skipped"   # skipped when no FE pod built
-      backend_reviewer: "pass" | "fail" | "skipped"    # skipped when no BE pod built
-      qa_reviewer: "pass" | "fail"             # absorbs qa/compliance/req-reviewer
-      security_reviewer: "pass" | "fail"       # replaces redteam
-  human_report:
-    verdict: "<pass/fail/halted in one sentence>"
-    what_changed: ["<material change>"]
-    why: "<why this work mattered>"
-    risks_remaining: ["<known residual risk or none>"]
-    what_was_rejected: ["<out-of-scope or rejected change>"]
-    what_was_tested: ["<gate/test/review>"]
-    needs_human_decision: ["<decision or none>"]
-    recommended_next_action: "<one next action>"
-  halt_reason: "<if halted>"
-  next_recommendation: "<what gamma thinks should happen next>"
+- <YYYY-MM-DD> · <what changed> · checked: <checks>
 ```
 
-## What adhoc does NOT do
+Remove the words "None currently recorded." from that section if they are there. Keep the line free of links and of the tracker's banned vague phrases: `scripts/trackers/validate.js` turns red on a banned phrase or a link to a missing file. It does not read the line's shape, so nothing detects a malformed or missing line. Pinned by `tests/regression/S-MODES-01/vibe-tracker-line.test.js`.
 
-- No store.json state machine updates
-- No cycle counting or heartbeat management
+## What vibe does NOT do
+
+- No tickets, plan contracts, or separate requirement and acceptance documents
+- No tracker per feature, no release orchestration, no retrospectives
+- No scheduled review rounds, and no judge (β) at fixed points
+- No asking the person to approve ordinary build choices
+- No telling the person to change modes
+- No store.json state machine updates, cycle counting or heartbeat management
 - No points/XP/rank calculation
 - No lead agent analysis (unless caller requests)
 - No pre-flight skeleton verification
-- No phase sequencing — caller decides what to build
+- No phase sequencing — the person decides what to build
+
+Agile keeps the tickets, documents, review rounds, judge points, release and retrospective.

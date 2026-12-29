@@ -6,6 +6,10 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
+const { buildRules, classify } = require("./build");
+const { releaseFiles, isFrameworkPlace, namedLines, loadedLeftovers } = require("./own-files");
+const { resolveRepoRole } = require("../repo-role");
+
 const SCHEMA_ID = "mc/manifest/v1";
 
 function parseArgs(argv) {
@@ -14,6 +18,7 @@ function parseArgs(argv) {
     root: null,
     strict: false,
     json: false,
+    mcVersion: null,
     help: false,
   };
   for (let i = 2; i < argv.length; i++) {
@@ -23,6 +28,7 @@ function parseArgs(argv) {
     else if (a === "--root") out.root = path.resolve(argv[++i]);
     else if (a === "--strict") out.strict = true;
     else if (a === "--json") out.json = true;
+    else if (a === "--mc-version") out.mcVersion = argv[++i];
   }
   return out;
 }
@@ -39,6 +45,8 @@ Flags:
   --root <dir>        default: derived from manifest location
   --strict            exit 1 on ANY finding (drift, user_modified, unmanifested)
   --json              emit findings as JSON
+  --mc-version <v>    in a product: the release whose list says what was shipped
+                      (default: the install record)
   --help, -h          show this message
 
 Exit codes:
@@ -185,10 +193,25 @@ function validate(opts) {
     }
   }
 
+  const release = resolveRepoRole({ root }).consumer ? releaseFiles(root, opts.mcVersion) : null;
+  const rules = release && buildRules("_mc");
+  let ownCount = 0;
+  const leftovers = [];
+  const changedAtRetiredPaths = [];
   for (const rel of onDisk) {
-    if (!(rel in manifest.paths)) {
-      findings.unmanifested.push(rel);
+    const listed = Object.hasOwn(manifest.paths, rel);
+    if (release) {
+      const answer = release(rel);
+      const changed = answer !== "leftover" && release.changedAtRetiredPath(rel);
+      if (answer === "leftover") leftovers.push(rel);
+      else if (changed) changedAtRetiredPaths.push(rel);
+      if (!listed && release.leftOut(rel) && classify(rel, rules)) continue;
+      if (release.fromLists(rel) === "own" && !listed && !isFrameworkPlace(rel) && !classify(rel, rules)) {
+        if (answer === "own") ownCount++;
+        continue;
+      }
     }
+    if (!listed) findings.unmanifested.push(rel);
   }
 
   for (const [rel, entry] of Object.entries(manifest.paths)) {
@@ -258,6 +281,15 @@ function validate(opts) {
     generatedAt: manifest.generatedAt,
     pathCount: Object.keys(manifest.paths).length,
     ownerCounts,
+    ...(release
+      ? {
+          ownCount,
+          leftoverCount: leftovers.length,
+          leftovers: leftovers.sort(),
+          changedAtRetiredPaths: changedAtRetiredPaths.sort(),
+          loadedLeftovers: loadedLeftovers(root, opts.mcVersion),
+        }
+      : {}),
     findings,
     summary: {
       missing: findings.missing.length,
@@ -295,6 +327,13 @@ function formatHuman(r) {
   lines.push(`    drift:             ${r.summary.drift}`);
   lines.push(`    user_modified:     ${r.summary.user_modified}`);
   lines.push(`    schema_violation:  ${r.summary.schema_violation}`);
+  if (r.ownCount !== undefined) {
+    lines.push("");
+    lines.push(`  own files, not listed:             ${r.ownCount}`);
+    lines.push(`  left over from an earlier release: ${r.leftoverCount}`);
+    lines.push(...namedLines(r.leftovers, r.changedAtRetiredPaths));
+    lines.push(...r.loadedLeftovers.map((line) => `  ${line}`));
+  }
   if (r.findings.missing.length) {
     lines.push("");
     lines.push("  MISSING (in manifest but not on disk):");

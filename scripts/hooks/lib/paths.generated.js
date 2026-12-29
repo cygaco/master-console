@@ -90,6 +90,7 @@ const PATHS = {
   "dispatchLocks": path.join(PROJECT, ".claude", "runtime", "dispatch-locks"),
   "dispatchDeathsFile": path.join(PROJECT, ".claude", "runtime", "dispatch-deaths.jsonl"),
   "dispatchCompletionsFile": path.join(PROJECT, ".claude", "runtime", "dispatch-completions.jsonl"),
+  "servedModelsLog": path.join(PROJECT, ".claude", "runtime", "served-models.jsonl"),
   "providerTmp": path.join(PROJECT, ".claude", "runtime", ".provider-tmp"),
   "providerTierConfig": path.join(PROJECT, ".claude", "runtime", "provider-tier-config.json"),
   "modelSigninCache": path.join(PROJECT, ".claude", "runtime", "model-signin.json"),

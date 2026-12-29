@@ -96,6 +96,7 @@ function toSkill(slug, f, raw) {
     denyClass: denied,
     typedOnly: denied && typedOnlyOf([slug, ...namesOf(f, fm.name)], fm, body, values),
     deletes: deletesOf([slug, ...namesOf(f, fm.name)], fm, body, values),
+    shown: !/^false$/i.test(String(fm.shown || '').trim()),
     origin: f.origin,
     file: f.file,
   };

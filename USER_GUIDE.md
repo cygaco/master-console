@@ -11,7 +11,7 @@ If you've just installed, start at §1. If you want the mode summary, skip to §
 1. Install: from your project folder run `node ../master-console/scripts/mc-setup.js .` (the full install lines are in [README.md](README.md))
 2. Open Claude Code in this folder: start a new Claude Code session (run `claude` here). If Claude Code asks whether you trust this folder, say yes; hooks do not run until you do. In the desktop app, click New session (same folder). No need to quit the app; a new session is enough. The hooks have not yet been seen running inside the desktop app. They need Claude Code 2.1.139 or later; on Windows they no longer need Git Bash.
 3. In the terminal, type `/mc:setup` to start the guided setup, or say yes if Claude offers it. That greeting has not yet been seen in a real interactive session, so don't wait for it: `/mc:setup` always starts the setup. In the desktop app, type `/mc:setup` too. It checks the install, sets up the trackers, then turns your idea into a product brief, a roadmap and a first screen, asking a few plain questions. If it stops midway, the next session offers to continue; say "not now" and it will not offer again.
-4. At the end it gives you the two lines to type: `/mode:sprint --turbo` (it hands you one more line for the speed profile), then `/sprint:full "<what to build first>"`.
+4. When the setup ends, say what to build first, in plain words. You are in vibe mode: it builds it, checks it and shows you. (To run it like a product team, type `/mode:agile`.)
 5. `/mc:health` is the optional full check: it verifies every system and reports green/yellow/red. Fix anything red before doing real work (Codex and Gemini are optional tools: they are not required and never show red when they are not installed).
 
 Once things are running, watch what fires:
@@ -34,28 +34,21 @@ This is on by default. Type `/plain` to see whether it is on and what it costs i
 
 ## 2. The Three Modes
 
-Pick ONE at a time. Modes are **project-wide and persistent** — whatever you set stays active until you change it, across every terminal you open. You can't have solo in one terminal and adhoc in another simultaneously; switching in any terminal switches for all. Switch with `/mode:solo`, `/mode:adhoc`, `/mode:oneshot`.
+Pick ONE at a time. Modes are **project-wide and persistent** — whatever you set stays active until you change it, across every terminal you open. You can't have solo in one terminal and vibe in another simultaneously; switching in any terminal switches for all. Switch with `/mode:solo`, `/mode:vibe`, `/mode:agile`. `/mode:adhoc` and `/mode:sprint` are older names that keep working.
 
 | Mode | Who's in the room | When to use |
 |---|---|---|
-| **solo** | You + Alex α | System tweaking, quick edits, exploratory reading, skill management. Default most of the day. |
-| **adhoc** | α + β (judgment) + γ (builder orchestrator) | Building **one feature** with oversight. Gamma dispatches the builder → gauntlet: cross-lab code-quality reviewer → QA-Reviewer (traceability + integrity + 13 personas) → the 3-lab security panel. |
-| **oneshot** | δ (standalone) | **End-to-end rebuild of an entire codebase from requirements.** Run when the existing code has drifted badly from its specs or a feature came out muddled. Delta runs a state machine with cycles, fix loops, points, rebuilds feature-by-feature in dependency order. No α/β involved. |
+| **solo** | You + Alex α | System tweaking, quick edits, exploratory reading, skill management. |
+| **vibe** (the default) | α; helpers only when a change needs them | Say what you want; it plans, builds, checks and shows you. No team up front. A real change gets one review; a risky one also gets the security review. |
+| **agile** | α + β (judgment) + ε (sprint conductor) | Sprints: stories, the full review package, a release check, a retrospective. |
 
 **Starting solo:** just type. You're Alex's pair.
 
-**Starting adhoc:** `/mode:adhoc` → describe the feature. Alpha plans, Beta judges the plan (DECIDE / DIRECTIVE / ESCALATE), Gamma dispatches. Use this when the feature is significant enough to warrant review.
+**Starting vibe:** it is the default (`/mode:vibe` brings you back to it). Say what you want in plain words. A big request is built in pieces, an unclear one with stated defaults, and each change ends with a short receipt.
 
-> **Note:** even when it's just you + α in the room (γ idle, no build in flight), α still **probes β** on every non-trivial decision in adhoc mode. You'll see β's DECIDE / DIRECTIVE responses appear in your log. That's the mode doing its job — β is always watching, not just during builds.
+> **Note:** nothing is spawned when vibe starts. Each helper is called only when the change needs it; the judge (β) only for a real trade-off or before a question to you.
 
-**Starting oneshot:** first run `/oneshot:preflight` (non-negotiable — see §5.6), then `/mode:oneshot` → write a skeleton spec → Delta builds every feature in dependency order with full gauntlet between phases. Wake up to either a completed project or a detailed halt report.
-
-**When oneshot makes sense:**
-- Cleaning up a project where features came out muddled and need a clean rewrite from spec
-- Quality pass: features work but violate your design system / architecture / spec — rebuild them right
-- Bootstrapping a new product from spec alone, no code yet (skeleton mode)
-
-**Rule of thumb:** solo for 80% of work, adhoc for real feature builds, oneshot for overnight rebuilds or skeleton-from-scratch runs.
+**Rule of thumb:** vibe to improve your product, solo for system tweaks and reading.
 
 ---
 
@@ -66,7 +59,7 @@ AI agents move fast and touch many files. Without discipline, you lose work or e
 1. **`main` stays clean at all times.** Never commit exploratory work to it. Always shippable.
 2. **Every feature/fix/experiment gets its own branch.** `feat/auth-flow`, `fix/rate-limit`, `spike/new-prompts`.
 3. **Commit often. Push often.** Any time you'd feel bad losing the work → commit. Laptop could die → push. The commit terminal (Terminal 4) is load-bearing.
-4. **Test on a branch, not on main.** Oneshot run? Risky refactor? Branch first. If it goes sideways, `git checkout main` and your clean state is intact.
+4. **Test on a branch, not on main.** Risky refactor? Branch first. If it goes sideways, `git checkout main` and your clean state is intact.
 5. **Merge deliberately.** Open a PR (even to yourself), review what changed, then merge.
 
 ```bash
@@ -95,7 +88,7 @@ Minimum productive setup:
 | # | Terminal | Mode | What happens here |
 |---|---|---|---|
 | 1 | **Main** | `/mode:solo` | Your home base. System questions, quick edits, skill management. Read handoff here, plan the day. |
-| 2 | **Team / Build** | `/mode:adhoc` | When building a real feature. Keep this window focused — don't multitask inside it. |
+| 2 | **Build** | `/mode:vibe` | When building a real feature. Keep this window focused — don't multitask inside it. |
 | 3 | **Tools / Skills** | solo | `/skills:create`, `/skills:edit`, `/hooks:add`, updates to paths.json / manifest / docs. |
 | 4 | **Commits** | solo | Just runs `/commit:both`. While agents work in Terminal 2, you stage + push from here without interrupting their flow. |
 
@@ -113,7 +106,7 @@ Bad:
 
 Good:
 ```
-/session:write "gamma finished auth build on feat/auth. All 6 gauntlet gates passed. Branch pushed to origin. Ready for /commit:both from Terminal 4."
+/session:write "auth build finished on feat/auth. Check passed, review findings fixed. Branch pushed to origin. Ready for /commit:both from Terminal 4."
 /session:write "investigated the checkout timeout: root cause is a 5s client limit in payments-client.ts while the batch call takes ~8s. Fix drafted but not applied — needs β confirm on whether to split the batch or raise the limit."
 ```
 
@@ -160,8 +153,8 @@ Setup pattern:
 | Terminal | What it's running | Purpose |
 |---|---|---|
 | 1 | MC, `/mode:solo` | Home base. `/portfolio:status`, decide what to work on, dispatch into products. |
-| 2 | Product A (e.g. your product), `/mode:adhoc` | Build features for product A. |
-| 3 | Product B (e.g. another product), `/mode:adhoc` | Build features for product B in parallel. |
+| 2 | Product A (e.g. your product), `/mode:vibe` | Build features for product A. |
+| 3 | Product B (e.g. another product), `/mode:vibe` | Build features for product B in parallel. |
 | 4 | MC, solo | `/portfolio:sync`, `/skills:create`, tooling work. |
 
 The active-CWD guard fires when you `/portfolio:open <slug> --spawn` against a product whose `repo_path` already equals `process.cwd()` — opening it would just duplicate the session you're in. Pass `--force` to spawn anyway, or stay put.
@@ -180,7 +173,7 @@ Six command families cover 90% of daily work.
 
 | Skill | Purpose |
 |---|---|
-| `/learn:deep` | Combined extraction from three sources in parallel — conversation (corrections, surprises), event log (tool hotspots, frustration signals), and oneshot retro files. Dedupes and appends to `paths.learningsFile`. |
+| `/learn:deep` | Combined extraction from three sources in parallel — conversation (corrections, surprises), event log (tool hotspots, frustration signals), and retro files. Dedupes and appends to `paths.learningsFile`. |
 | `/learn:ingest <url or file>` | Ingest external knowledge — webpages, YouTube transcripts, research docs. Supports hub crawling: give it `platform.openai.com/docs/models`, it fetches every model page + dependencies. |
 | `/learn:integrate` | Promote validated high-score learnings into actual system enforcement (hooks, rules, skills, agent specs, reference docs). |
 
@@ -236,8 +229,8 @@ The sleep cycle isn't ceremony — it actively reshapes the memory that the next
 **The super-charging pattern:**
 
 ```
-Terminal 1 (main):      /session:write "starting adhoc build of auth in terminal 2"
-Terminal 2 (adhoc):     [your next prompt auto-sees: "starting adhoc build of auth in terminal 2"]
+Terminal 1 (main):      /session:write "starting vibe build of auth in terminal 2"
+Terminal 2 (vibe):      [your next prompt auto-sees: "starting vibe build of auth in terminal 2"]
                         → builds auth. When done:
                         /session:write "auth done, on feat/auth, gates passed"
 Terminal 4 (commits):   [next prompt sees the note]
@@ -249,7 +242,7 @@ Terminal 1:             [sees everything that happened]
 
 No copy-paste between windows. Every terminal independently sees the timeline.
 
-### 5.6 Check + Preflight + Retro — system integrity
+### 5.6 Check — system integrity
 
 **Check** — six specialists + one aggregator. Run when you need to know "is the system healthy?"
 
@@ -262,34 +255,6 @@ No copy-paste between windows. Every terminal independently sees the timeline.
 | `/scan:requirements` | Spec consistency + drift (static + review modes; folded in the old `/reqs:review`). |
 | `/scan:system` | System inventory — scan disk vs manifest, flag drift. |
 | **`/scan:full`** | **Runs all six in parallel, produces one unified report with ship/block/caution verdict.** Pre-ship gate. |
-
-**Preflight** — the **pre-run** workflow that prepares everything Delta needs **for `/mode:oneshot`**.
-
-ELI5: Oneshot is Delta building your entire codebase overnight. It builds from **skeleton stubs** — one-line placeholder files for every feature, created before the run starts. Delta replaces each stub with real code, phase by phase. Preflight is the bouncer at the door: it makes sure every stub is in place, every spec is consistent, every dependency is declared, and the branch is clean, *before* Delta touches anything. If preflight fails, Delta doesn't start.
-
-The 7 passes preflight runs:
-1. **Branch setup** — creates `skeleton-testN` branch off main, ensures clean working tree
-2. **Skeleton stubs** — creates one-line placeholder files for every feature Delta will build; Delta replaces these, not empty dirs
-3. **Spec consistency** — every feature dir has PRD + STORIES + INPUTS; template versions match; no STALE banners
-4. **Environment readiness** — node, git, provider CLIs, API keys, Claude Code settings
-5. **Run transition** — archives the previous oneshot's retros; resets the store cycle counter
-6. **Architecture** — cross-references between specs are valid; SPEC_GRAPH has no dangling edges
-7. **Skeleton check** — every stub file matches an entry in the manifest feature list
-
-| Skill | Purpose |
-|---|---|
-| `/oneshot:preflight` | Runs the 7 passes above. Only needed for oneshot. |
-| `/oneshot:improve` | Update preflight passes based on gaps discovered during runs. |
-
-**Run `/oneshot:preflight` before every `/mode:oneshot` kickoff.** Non-negotiable — Delta's state machine assumes the skeleton + specs + branch are already set up. No other mode needs it; solo and adhoc just work off main.
-
-**Retro** — retrospective analysis. **Best during and after oneshot runs**; also useful at feature boundaries.
-
-| Skill | Purpose |
-|---|---|
-| `/oneshot:retro` | Full retrospective — context + git log + code diffs + cross-run analysis across all 9 categories. Default = full; args allow surgical access to subsets (e.g. `--context-only`, `--code-only`). Run at the END of a oneshot run or major feature; can also run mid-run for a phase boundary check. |
-
-**Oneshot rhythm:** `/oneshot:retro` (in `--context-only` mode) after each phase → full `/oneshot:retro` at the end → `/learn:deep` to capture. Without this, you lose the expensive intelligence from the run.
 
 ---
 
@@ -346,9 +311,6 @@ Never edit these by hand — `memory-guard` will block. Read them with the skill
 - **Don't forget `/maps:all` after structural changes.** Stale maps mislead the next session.
 - **Don't ignore `/mc:health` yellow items.** They compound.
 - **Don't edit `events.jsonl` / `learnings.jsonl` directly.** The guard will block; the system will drift.
-- **Don't run oneshot without specs.** It'll build confidently in the wrong direction.
-- **Don't skip preflight before oneshot.** Non-negotiable.
-- **Don't forget retro during oneshot runs.** The pattern intelligence you lose is the main thing you were there to capture.
 
 ---
 

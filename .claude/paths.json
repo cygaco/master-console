@@ -80,6 +80,7 @@
   "dispatchLocks": ".claude/runtime/dispatch-locks",
   "dispatchDeathsFile": ".claude/runtime/dispatch-deaths.jsonl",
   "dispatchCompletionsFile": ".claude/runtime/dispatch-completions.jsonl",
+  "servedModelsLog": ".claude/runtime/served-models.jsonl",
   "providerTmp": ".claude/runtime/.provider-tmp",
   "providerTierConfig": ".claude/runtime/provider-tier-config.json",
   "modelSigninCache": ".claude/runtime/model-signin.json",

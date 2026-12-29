@@ -43,6 +43,7 @@ const PROFILES = ["full", "base"];
 const BASE_FILES = new Set([
   "package.json", "tsconfig.json", "next.config.ts", "postcss.config.mjs", "components.json",
   "playwright.config.ts", "DESIGN_SYSTEM.md", "README.scaffold.md",
+  "eslint.config.mjs", "scripts/check.mjs", "scripts/report-card.mjs", ".dependency-cruiser.cjs", "knip.json",
   "src/app/globals.css", "src/app/layout.tsx", "src/app/page.tsx", "src/app/not-found.tsx",
   "src/components/ui/button.tsx", "src/components/ui/card.tsx", "src/components/ui/dialog.tsx",
   "src/components/ui/input.tsx", "src/components/ui/label.tsx", "src/components/ui/textarea.tsx",
@@ -60,6 +61,7 @@ function basePackageJson(text) {
     for (const d of Object.keys(pkg[k])) if (BASE_DROP_DEPS.some((re) => re.test(d))) delete pkg[k][d];
   }
   for (const s of BASE_DROP_SCRIPTS) delete pkg.scripts[s];
+  if (pkg.scripts.lint) pkg.scripts.lint = pkg.scripts.lint.split(" ").filter((a) => !a.startsWith("scripts/") || BASE_FILES.has(a)).join(" ");
   return JSON.stringify(pkg, null, 2) + "\n";
 }
 
@@ -264,6 +266,7 @@ const GITIGNORE_STORAGE_BLOCK = [
   "*.db-*",
   "*.sqlite*",
   "/.data/",
+  "/.mc/check/",
   "# --- end MC app-scaffold local storage ---",
 ];
 

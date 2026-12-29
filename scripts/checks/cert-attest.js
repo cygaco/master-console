@@ -484,7 +484,7 @@ function main(argv, deps = {}) {
     agyNames = {
       agy_model_name: pick.name,
       agy_catalog_name: agyPick(model).name,
-      agy_name_source: pick.source === "catalog" ? "catalog" : listed.source === "stale" ? "stale-list" : "list",
+      agy_name_source: pick.source === "catalog" ? "catalog" : "list",
     };
   }
   const attestModel = agyNames ? agyNames.agy_model_name : model;

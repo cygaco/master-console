@@ -11,7 +11,22 @@ npm install          # one-time (the scaffold ships pinned deps, not node_module
 npm run dev          # http://localhost:3000
 npm run build        # production build
 npm test             # Playwright e2e (desktop + mobile)
+npm run check        # every check, before saying a change is done
 ```
+
+## Before saying a change is done
+
+Run one command: `npm run check`. It prints one line per step and ends with `check: PASS` or `check: FAIL`.
+
+- types: the TypeScript check
+- lint: ESLint, with size and complexity limits (warnings for now)
+- tangles: no files in `src` that import each other in a circle
+- leftovers: unused files, exports and packages, counted and never failing (`npx knip` lists them)
+- copy-paste: the share of duplicated code may only go down; keep `.copy-paste-baseline.json` in git
+- unit tests, sign-in safety tests and the sign-in seam check, where the app has them
+- browser test: the quick one (`npm run check -- --quick` leaves it out)
+
+`npm run report-card` prints ten lines on access rules, keys, tests, alerts, backups and code health, each with its evidence or "not checked yet".
 
 ## Structure
 

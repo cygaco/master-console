@@ -29,6 +29,13 @@
             "type": "command",
             "command": "node",
             "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/vibe-brief.js"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/tracker-start-of-work.js"
             ]
           },
@@ -596,6 +603,13 @@
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/response-size-guard.js"
             ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/served-model.js"
+            ]
           }
         ]
       },
@@ -668,6 +682,13 @@
             "command": "node",
             "args": [
               "${CLAUDE_PROJECT_DIR}/scripts/hooks/tracker-completion-gate.js"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/hooks/check-before-done.js"
             ]
           },
           {
@@ -755,6 +776,6 @@
     ]
   },
   "_compiledBy": "mc/settings-compiler/v1",
-  "_defaultsSha": "cf4d2d851b636dc63d74bc22809efec19f12e435e2875a284cdd26b1e34ced66",
+  "_defaultsSha": "e23d7cbfef11e4f5a104858bee3e4c81fd0066b3edb34783d182105d8634b55c",
   "_localSha": null
 }
