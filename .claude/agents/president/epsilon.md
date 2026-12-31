@@ -72,7 +72,7 @@ Dispatch builders. You are the **sole builder-dispatcher** — no manager dispat
 Gauntlet roster and scope are **registry-fixed** — sourced from the hook-point registry, never constructed ad-hoc. The `dispatch-route-guard` enforces this: a caller passing a dynamically-constructed reviewer list exits non-zero.
 
 ### 4. gauntlet
-**Review inputs come first.** The reviewer specs list no shell (it takes effect in a session whose role files carry this change). The change's tests run BEFORE any reviewer is dispatched: the sprint runtime writes the diff, test result and repo facts files under `.claude/runtime/epsilon-review-inputs/` and names them in each reviewer's brief (the REVIEW INPUTS block). A reviewer you brief by hand gets the same block, from your own runs.
+**Review inputs come first.** The reviewer specs list no shell (it takes effect in a session whose role files carry this change). The change's tests run BEFORE any reviewer is dispatched: the sprint runtime writes the diff, test result and repo facts files under `.claude/runtime/epsilon-review-inputs/` and names them in each reviewer's brief (the REVIEW INPUTS block). A reviewer you brief by hand gets the same block, from your own runs, and its diff from `node scripts/dispatch/review-diff.js` and in no other way: it leaves secrets files out.
 
 Dispatch gauntlet lanes in parallel per the registry:
 - Unit-type pod: `frontend-reviewer` (claude-opus-5-6) on FE units, `backend-reviewer` (claude-opus-5-6) on BE units — unconditioned on `unit_type`, unchanged. Models as recorded in the role registry.

@@ -2,7 +2,6 @@
 "use strict";
 
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const cp = require("child_process");
 
@@ -103,7 +102,8 @@ PHASE 0 PROBE
 
 KEY LOADING
   Keys are resolved via auth-resolver.js full source-chain precedence:
-    override key-file → process.env → .env.local → .env → ~/.gemini/.env → OAuth
+    override key-file → process.env → .env.local → .env → ~/.gemini/.env
+  The login of a provider's own tool is never sent to its API.
 
 OUTPUTS
   <outdir>/brief.json        Research brief (Gemini CLI or inline fallback)
@@ -130,6 +130,9 @@ function defaultSpawnSync(cmd, args, opts) {
   return cp.spawnSync(cmd, args, opts);
 }
 
+const GEMINI_KEY_NEEDED =
+  "Gemini deep research needs a Gemini API key, because Google does not allow the login of its own tools to be used by other software: set GEMINI_API_KEY in .env.local, or pass --providers openai";
+
 function resolveOpenAIKey() {
   const r = authResolver.resolveKey("OPENAI_API_KEY", { withValue: true });
   if (!r.found || r.oauth) return null;
@@ -140,19 +143,8 @@ function resolveGeminiAuth() {
   for (const keyName of ["GEMINI_API_KEY", "GOOGLE_API_KEY"]) {
     const r = authResolver.resolveKey(keyName, { withValue: true });
     if (r.found && !r.oauth && r.value) {
-      return { type: "apikey", header: "x-goog-api-key", value: r.value };
+      return { header: "x-goog-api-key", value: r.value };
     }
-  }
-  for (const credsPath of [
-    path.join(os.homedir(), ".gemini", "oauth_creds.json"),
-    path.join(os.homedir(), ".config", "gemini", "oauth_creds.json"),
-  ]) {
-    try {
-      const creds = JSON.parse(fs.readFileSync(credsPath, "utf8"));
-      if (creds.access_token && creds.expiry_date && Date.now() < creds.expiry_date) {
-        return { type: "oauth", header: "Authorization", value: "Bearer " + creds.access_token };
-      }
-    } catch { }
   }
   return null;
 }
@@ -607,8 +599,8 @@ function createRunner(opts = {}) {
     }
     if (providers.includes("gemini")) {
       if (!geminiAuth) {
-        log("[phase0] gemini: SKIPPED — no Gemini auth (set GEMINI_API_KEY in .env.local, or run gemini auth login)");
-        providersSkipped.push({ provider: "gemini", reason: "no Gemini auth — set GEMINI_API_KEY in .env.local or run 'gemini auth login'" });
+        log("[phase0] gemini: SKIPPED — " + GEMINI_KEY_NEEDED);
+        providersSkipped.push({ provider: "gemini", reason: GEMINI_KEY_NEEDED });
       } else {
         providersOk.push("gemini");
       }
@@ -642,7 +634,7 @@ function createRunner(opts = {}) {
             const msg = result === "insufficient_quota"
               ? "gemini: insufficient_quota — check quota at console.cloud.google.com or pass --providers openai"
               : result === "auth_failed"
-                ? "gemini: auth_failed — check GEMINI_API_KEY or run 'gemini auth login'"
+                ? "gemini: auth_failed — check GEMINI_API_KEY"
                 : "gemini: " + result + " — skipping";
             log("[phase0] " + msg);
             providersSkipped.push({ provider: "gemini", reason: msg });

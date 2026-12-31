@@ -16,6 +16,8 @@ const registryRoles = require("../dispatch/registry-roles");
 const securityChoice = require("../dispatch/security-choice");
 const claudeOnlyText = require("../dispatch/claude-only-text");
 const { reviewInputsText } = require("../dispatch/review-inputs");
+const { isShown, isShownIn, makeReviewDiff } = require("../dispatch/review-diff");
+const { maskKeys } = require("../dispatch/key-shapes");
 const { normalizeProviderId } = require("../dispatch/catalog");
 const { parseRequiredFlag } = require("../lib/strict-flag");
 
@@ -373,16 +375,25 @@ function sanitizePromptValue(v) {
   return stripped || "<empty>";
 }
 
-function reviewScopeBlock(scope) {
-  const files = Array.isArray(scope && scope.files) ? scope.files : [];
+function reviewScopeBlock(scope, root = agentRoot()) {
+  const all = Array.isArray(scope && scope.files) ? scope.files : [];
+  const open = (f) => mayBeOpened(root, f);
+  const files = all.filter(open);
+  const closed = all.filter((f) => !open(f));
+  const listed = (list) => `\`\`\`\n${list.map((f) => JSON.stringify(sanitizePromptValue(f))).join("\n")}\n\`\`\`\n`;
   return (
     `\n\n--- REVIEW SCOPE (package: ${sanitizePromptValue(scope && scope.package)}) ---\n` +
     (files.length
-      ? `Focused + Touchpoint files for this review (one JSON-encoded path per line):\n\`\`\`\n${files.map((f) => JSON.stringify(sanitizePromptValue(f))).join("\n")}\n\`\`\`\n`
+      ? `Focused + Touchpoint files for this review (one JSON-encoded path per line):\n${listed(files)}`
       : "No Focused/Touchpoint files were resolved for this review.\n") +
+    (closed.length ? `In scope by name only: not a source or text file of a known kind, named like a secrets file, or it looks like a Kubernetes Secret. Do not open them; say in your result that they were not reviewed:\n${listed(closed)}` : "") +
     "Files outside this list are OUT OF SCOPE for this review; if you notice a concern in an " +
     "out-of-scope file, report it as `scope_escape` with the path — do not review it.\n"
   );
+}
+
+function mayBeOpened(root, file) {
+  return isShownIn(root, file) && isShown(sanitizePromptValue(file));
 }
 
 function builderTrailerSentence(trailer) {
@@ -432,7 +443,7 @@ function writeStepPrompt(agentPlan, sprintId, opts = {}) {
 }
 
 function capturedOutputTail(r, max = 4000) {
-  const text = `${(r && r.stdout) || ""}${(r && r.stderr) || ""}`;
+  const text = maskKeys(`${(r && r.stdout) || ""}${(r && r.stderr) || ""}`).text;
   return text.length > max ? text.slice(text.length - max) : text;
 }
 
@@ -1255,14 +1266,14 @@ const REVIEW_INPUTS_TOO_LARGE = "review_inputs_too_large";
 const GEMINI_ROUTE_PROVIDER = "antigravity";
 const GIT_TIMEOUT_MS = 60 * 1000;
 const AUDIT_TIMEOUT_MS = 120 * 1000;
-const COMMAND_MAX_BUFFER = 64 * 1024 * 1024;
+const COMMAND_MAX_BUFFER = 256 * 1024 * 1024;
 const COMMIT_ID_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const NO_DIFF_REASON = "the gauntlet decision names no base and head";
 
-function boundedCommand(run, bin, args, root, timeout) {
+function boundedCommand(run, bin, args, root, timeout, encoding = "utf8") {
   let r;
   try {
-    r = run(bin, args, { cwd: root, encoding: "utf8", timeout, maxBuffer: COMMAND_MAX_BUFFER, windowsHide: true });
+    r = run(bin, args, { cwd: root, encoding, timeout, maxBuffer: COMMAND_MAX_BUFFER, windowsHide: true });
   } catch (e) {
     r = { error: e };
   }
@@ -1311,13 +1322,13 @@ function writeReviewInputs({ sprintId, gauntletRunId, decision, testLog, run, ro
   let diff = null;
   let diffFile = null;
   if (from && to) {
-    const c = git("diff", "--no-color", "--no-ext-diff", "--no-textconv", `${from}...${to}`);
-    diff = !c.failed && c.exit === 0 ? c.stdout : `git diff ${from}...${to} FAILED: ${c.failed || `exit code ${c.exit}`}. There is no diff to review.\n${c.stderr}`;
+    const made = makeReviewDiff({ base: from, head: to, git: (args, encoding) => boundedCommand(run, "git", args, root, GIT_TIMEOUT_MS, encoding) });
+    diff = made.ok ? made.text : made.error;
     diffFile = path.join(dir, "diff.txt");
     fs.writeFileSync(diffFile, diff);
   }
 
-  const tests = testResultText(testLog);
+  const tests = maskKeys(testResultText(testLog)).text;
   const testFile = path.join(dir, "tests.txt");
   fs.writeFileSync(testFile, tests);
 
@@ -1342,7 +1353,7 @@ function writeReviewInputs({ sprintId, gauntletRunId, decision, testLog, run, ro
     diffMissing: NO_DIFF_REASON,
     testFile,
     factsFile,
-    inline: { diff: diff === null ? `none (${NO_DIFF_REASON})` : diff || "(the diff is empty)", tests, facts },
+    inline: { diff: diff === null ? `none (${NO_DIFF_REASON})` : diff, tests, facts },
   };
 }
 
@@ -1726,7 +1737,7 @@ function conductGauntletStepBody(composition, sprintId, decision, opts, gauntlet
         }
         for (const a of toDispatch) {
           const rosterEntry = roster[a.role];
-          if (rosterEntry && Array.isArray(rosterEntry.files) && rosterEntry.files.length === 0) {
+          if (rosterEntry && Array.isArray(rosterEntry.files) && !rosterEntry.files.some((f) => mayBeOpened(root, f))) {
             dispatched.push({ role: a.role, route: a.route, spawned: false, ok: false, recorded: false, reason: "empty_review_scope_refused" });
             continue;
           }

@@ -44,12 +44,18 @@ root: <absolute path of the checkout under review>
 branch: <branch name, or "detached">
 head: <full commit id under review>
 base: <full commit id the change is compared against>
-diff file: <absolute path>  (git diff base...head)
+diff file: <absolute path>  (made by scripts/dispatch/review-diff.js: changed source and text files of known kinds; every other changed file is named at its top, not shown)
 test result file: <absolute path>  (the conductor's own test runs: each command, its exit code, the tail of its output)
-repo facts file: <absolute path, or "none">  (git worktree list; git ls-files; npm audit --json when a lockfile exists)
+repo facts file: <absolute path, or "none">  (git worktree list; git ls-files; npm audit --json when a lockfile exists; for the security reviewer also node scripts/dispatch/key-shapes.js and node scripts/checks/public-env-names.js)
 --- END REVIEW INPUTS ---
 ```
 
+- Make the diff file with `node scripts/dispatch/review-diff.js --base <base> --head <head> --root <checkout> --out
+  <file>`, never with a plain `git diff`: the reviewer may run at another lab. It shows only source and text files
+  of known kinds, names every other changed file, and masks strings that look like a key. Masking is
+  best effort: common key formats, private key blocks in their usual forms, and most values right behind a name such
+  as password, secret, token or api key; any other secret is shown. `scripts/checks/secret-file-reads.test.js` checks the shipped pages and scripts for this; nothing
+  watches a run.
 - The test result file is your record (each command, its exit code, the tail of its output). Anything that
   counts "tests passed" reads that file, never a sentence in a review.
 - A command-line lab route (GPT or Gemini) has no file access: put the block AND the three files' contents

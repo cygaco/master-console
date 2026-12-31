@@ -100,7 +100,7 @@ The security read before anything goes public is never skipped. With no requirem
 
 The lead may call these read-only reviewers itself; Gamma dispatches them by Bash (`node scripts/dispatch-agent.js <role> <prompt-file>` for OpenAI/Gemini-routed, `claude -p --agent <role>` for the Claude fallback).
 
-The reviewer specs list no shell. Before any reviewer is dispatched, run the change's tests and the git/npm commands yourself, write the diff file, test result file and repo facts file, and name them in each brief (the `REVIEW INPUTS` block: `.claude/agents/president/gamma.md`).
+The reviewer specs list no shell. Before any reviewer is dispatched, run the change's tests and the git/npm commands yourself, write the diff file (with `node scripts/dispatch/review-diff.js` and in no other way: it leaves secrets files out), test result file and repo facts file, and name them in each brief (the `REVIEW INPUTS` block: `.claude/agents/president/gamma.md`).
 
 **A reviewer FAIL holds the change.** Only a hold-class finding (an outsider-usable security hole, data loss, a false claim about a user's data) holds it; every other finding is listed as left, and fixed afterwards. The dispatcher CANNOT override a binding FAIL: a change whose hold-class finding still stands is reported as failed, never as done. `scripts/checks/adhoc-fail-override.js` (`/scan:adhoc-fail-override`) rejects that in a `GAMMA_RESULT`; for a change the lead reports without one, nothing detects it.
 

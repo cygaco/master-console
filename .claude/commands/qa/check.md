@@ -27,7 +27,13 @@ The reviewer specs list no shell (it takes effect in a session whose role files 
 are the conductor: before spawning, run the tests that cover the changed files and write three files under
 `.claude/runtime/`: the diff of the range from Step 1, the test result file (each command, its exit code, the
 tail of its output) and the repo facts file (`git worktree list`; `git ls-files`; `npm audit --json` when a
-lockfile exists). Name them at the end of the prompt:
+lockfile exists). Make the diff file with `node scripts/dispatch/review-diff.js --base <base> --head <head> --out
+<file>`, never with a plain `git diff`: the reviewer may run at another lab. It shows only source and text files of
+known kinds, names every other changed file, and masks strings that look like a key. Masking is best effort: common key
+formats, private key blocks in their usual forms, and most values right behind a name such as password, secret, token
+or api key; any other secret is shown.
+`scripts/checks/secret-file-reads.test.js` checks the shipped pages and scripts for this; nothing watches a run. Name
+the files at the end of the prompt:
 
 ```
 --- REVIEW INPUTS (written by the conductor; you have no shell) ---
@@ -35,7 +41,7 @@ root: <absolute path of the checkout under review>
 branch: <branch name, or "detached">
 head: <full commit id under review>
 base: <full commit id the change is compared against>
-diff file: <absolute path>  (git diff base...head)
+diff file: <absolute path>  (made by scripts/dispatch/review-diff.js: changed source and text files of known kinds; every other changed file is named at its top, not shown)
 test result file: <absolute path>  (the conductor's own test runs: each command, its exit code, the tail of its output)
 repo facts file: <absolute path, or "none">  (git worktree list; git ls-files; npm audit --json when a lockfile exists)
 --- END REVIEW INPUTS ---

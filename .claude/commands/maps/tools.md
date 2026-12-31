@@ -26,7 +26,8 @@ Otherwise → Step 2 (build).
 **External CLIs** — check each for: install command, health check, required env vars, cost tier, which skills use it.
 Known CLIs: gemini, codex, yt-dlp, puppeteer.
 
-**API services** — extract from CLAUDE.md, .env.local, and skill bodies.
+**API services** — extract from CLAUDE.md, the variable names in `.env.example` or `.env.local.example`, and skill
+bodies. Never open `.env.local` or any other `.env` file: this map holds names, not values.
 Known services: Claude API, OpenAI Deep Research, Gemini API, and the shipped app scaffold's Supabase, PostHog and Resend.
 
 **npm scripts** — read `package.json` scripts section.
@@ -53,7 +54,8 @@ After writing output, clear the `tools` entry from `.claude/project/maps/.stale.
 **`--health` mode:** For each external_cli and api_service with a `health_check` field:
 1. Run the health check command
 2. Report pass/fail with output
-3. Check required env vars are set (don't show values)
+3. Check required env vars are set with `node scripts/dispatch/auth-resolver.js report <NAME> ...`: it prints
+   whether a name is set and where, never the value. Don't open a `.env` file to find out
 
 **`--deps <skill>` mode:** Read the skill's entry, follow `external_deps` to show the full chain:
 ```

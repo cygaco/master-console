@@ -94,7 +94,7 @@ with the person's own words of this command: `node scripts/sprint/add-sprint.js 
 4. Install, build and test, with its commits on the sprint branch: `npm install && npm run build && npm test`
 5. The walkthrough, written as the product's own test `tests/walkthrough.test.js`, run with the server up: `node scripts/first-build/serve.js -- node --test tests/walkthrough.test.js`
 6. The rendered check: `node scripts/first-build/check.js --sprint <id>`. If it says Playwright is not installed, run the command it names once, then run the check again.
-7. The one security read, on a prompt file that holds the change: `node scripts/dispatch-agent.js security-reviewer <prompt-file>` (name the model that answered; when no other lab is signed in, Claude reads it and the report says "reviewed by Claude only — no second lab")
+7. The one security read, on a prompt file that holds the change. Make the change's text with `node scripts/dispatch/review-diff.js --base <base> --head <head> --out <file>` and in no other way: the reader may be another lab, and that script leaves secrets files out and says so at its top. Then: `node scripts/dispatch-agent.js security-reviewer <prompt-file>` (name the model that answered; when no other lab is signed in, Claude reads it and the report says "reviewed by Claude only — no second lab")
 8. One round of fixes for what the checks and the read found, then steps 4 to 6 again.
 
 A change whose code writes local storage adds that folder to the ignore file in the same change.

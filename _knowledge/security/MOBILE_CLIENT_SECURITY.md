@@ -114,7 +114,7 @@ Concrete attack shapes:
 
 | Failure | How it bites | How to detect |
 |---|---|---|
-| Real secret embedded in the binary/config | Decompiled key bypasses the app, runs up spend, reads data | Server/service/LLM/payment-secret/DB value in RN code, `app.config`/`extra`, `EXPO_PUBLIC_*`, or bundled `.env`; grep the JS bundle / unzip the IPA/APK |
+| Real secret embedded in the binary/config | Decompiled key bypasses the app, runs up spend, reads data | Server/service/LLM/payment-secret/DB value in RN code, `app.config`/`extra`, `EXPO_PUBLIC_*`, or `.env` values bundled into the JS; grep the JS bundle / unzip the IPA/APK, never open the `.env` file itself |
 | Sensitive token in plain `AsyncStorage`/`SharedPreferences` | Token lifted off a rooted device or backup extract | Long-lived/session/refresh token written to `AsyncStorage`/plain `SharedPreferences`/`UserDefaults` instead of SecureStore/Keychain/Keystore |
 | Custom-scheme deep link trusted | Sibling app claims the scheme; payload spoofed | Security-relevant action keyed off a `myapp://` custom-scheme link with no domain verification / payload validation |
 | Wildcard or loose OAuth redirect | Malicious app intercepts the authorization code | OAuth redirect URI is a wildcard/custom scheme; flow runs in an embedded WebView; PKCE/`state` missing |
@@ -129,7 +129,7 @@ Concrete attack shapes:
 Each rule is a PASS/FAIL assertion the `security-builder` / `security-fixer` / `security-reviewer` can apply. Format: **[ID] severity — assertion → maps_to → detection (observed vs expected).**
 
 **Binary secrecy**
-- **[MOB-01] critical — No real secret is embedded in the mobile binary or its shipped config — only public, RLS-bound/origin-restricted values are client-side.** → `mobile-client`. Detect: an API secret, service-role key, LLM key, payment **secret** key, or DB credential present in RN code, `app.config`/`extra`, an `EXPO_PUBLIC_*` var, a bundled `.env`, or extractable from the IPA/APK = FAIL (observed embedded secret, expected server-side only).
+- **[MOB-01] critical — No real secret is embedded in the mobile binary or its shipped config — only public, RLS-bound/origin-restricted values are client-side.** → `mobile-client`. Detect: an API secret, service-role key, LLM key, payment **secret** key, or DB credential present in RN code, `app.config`/`extra`, an `EXPO_PUBLIC_*` var (by its name), or in the JS bundle or IPA/APK (never open the `.env` file to check) = FAIL (observed embedded secret, expected server-side only).
 
 **Local storage**
 - **[MOB-02] serious — Sensitive local tokens use Keychain/Keystore/Secure-Enclave-backed storage (e.g. `expo-secure-store`/`react-native-keychain`), not plain key-value stores.** → `mobile-client`. Detect: a long-lived/session/refresh token in `AsyncStorage`, plain `SharedPreferences`, or `UserDefaults` = FAIL/WARN.

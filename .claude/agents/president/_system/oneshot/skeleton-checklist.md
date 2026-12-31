@@ -145,7 +145,7 @@ The skeleton ships a `.env.local.example` listing env var NAMES (no values). `EN
 1. **TypeScript strict mode** — type mismatches caught at compile time with exact file and line
 2. **Security headers** — X-Frame-Options, HSTS, Referrer-Policy and Permissions-Policy baked into next.config.ts
 3. **Auth seam guard** — `check:auth-seam` asserts every symbol the auth UI imports from `@/lib/supabase/*` is exported
-4. **Auth hard-block verifier** — `verify:auth` checks the password hard-block migration, fail-closed
+4. **Auth hard-block verifier** — `verify:auth` checks the password hard-block migration and reads the "Confirm email" setting, fail-closed
 5. **Tests** — Playwright smoke and composer specs (desktop + mobile); vitest unit tests
 
 ### Missing (to be added)

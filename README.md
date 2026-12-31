@@ -2,13 +2,17 @@
 
 **Master Console.** An AI operating system for Claude Code: it turns one assistant into an autonomous AI company — an architect that plans, a judge that second-guesses, builders that work in isolated branches, reviewers that check every build, and a memory that survives sessions.
 
-**Version:** 2.9.2
-**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.9.2))
+**Version:** 2.9.3
+**Status:** Public beta ([release notes](https://github.com/cygaco/master-console/releases/tag/v2.9.3))
 **Skills:** 244 slash commands
 **Hooks:** 90 automated hooks
 **License:** [AGPL-3.0](LICENSE)
 
 **Quickstart, about two minutes.** In your project folder, clone the engine with `git clone https://github.com/cygaco/master-console.git ../master-console`, install it with `node ../master-console/scripts/mc-setup.js .`, then start a new Claude Code session in that folder and type `/mc:setup`. You need Claude Code, Node.js 20 or newer and Git. Each step is spelled out in [Five-minute path](#five-minute-path).
+
+## New in 2.9.3
+
+A patch release with three security fixes. Master Console's review pages no longer hand your project's `.env` files to an AI reviewer, which can run at another AI provider; review diffs are now made by one script that shows only known kinds of source and text files and masks, as best it can, strings that look like a key. And the Gemini part of deep research uses an API key or is left out; the scripts no longer take the saved sign-in of Google's own tool. And the sign-in runbook keeps Supabase's "Confirm email" on; earlier versions switched it off, which by Supabase's reference could let a stranger into a customer's account (not tried on a live project). All three were in the public releases from 2.1.0 to 2.9.2, so update. If you ran a review on a project with real keys, or set up sign-in with our runbook, there is more to do: no update can replace a key that was sent or change that setting for you. A secret in a format the script does not know can still reach a reviewer. What is covered, what is not, and what the security readers said: [CHANGELOG.md](CHANGELOG.md).
 
 ## New in 2.9.2
 

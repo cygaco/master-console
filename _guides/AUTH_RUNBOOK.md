@@ -35,7 +35,7 @@ Google OAuth client id/secret. The scaffold's `.env.local.example` lists the var
 1. **Passwordless-first.** Only two sign-in methods: a **6-digit email code** and **"Continue with
    Google."** No password anywhere — hard-blocked at the database (§9).
 2. **The code IS the confirmation.** No separate "confirm your email" link — entering the code proves
-   inbox ownership (mechanism: Supabase "Confirm email" **OFF**, §6).
+   inbox ownership (mechanism: both email texts carry the code, Supabase "Confirm email" stays **ON**, §6).
 3. **Sign-up-first.** One email-code flow serves new + returning users (auto-create on first request).
 4. **Never lose access.** No password to forget; a lost inbox → Google is the second door.
 
@@ -86,12 +86,12 @@ user enters email
 ```
 
 Why no confirm-email step: **entering the code IS the confirmation.** Needs two Supabase settings
-together: (1) **"Confirm email" = OFF** (§6) and (2) the Magic Link template renders **`{{ .Token }}`**
-not `{{ .ConfirmationURL }}` (§5.1). Verify `type:'email'` for everyone.
+together: (1) **"Confirm email" = ON** (§6) and (2) BOTH templates, "Magic link or OTP" and "Confirm sign up", render
+**`{{ .Token }}`**, not `{{ .ConfirmationURL }}` (§5.1). Verify `type:'email'` for everyone.
 
-**Safety:** sign-up-first + Confirm-email-OFF is safe **only** paired with the §9 password hard-block.
-An attacker who "signs up" someone else's address gets nothing — they can't receive the code, and the
-real owner's later sign-in takes over the empty, passwordless row.
+**Safety:** with confirmation ON, a stranger who signs up with somebody else's address gets no session, and the code goes
+to the owner of the mailbox. The §9 lock also empties any password the stranger sent along. Keep both. Do not switch
+confirmation OFF: §6 says what a stranger could then do.
 
 ### UI copy (the scaffold ships this)
 "Create your account" → email field → **"Email me a code"** (primary) → 6-box code entry
@@ -103,10 +103,11 @@ only.
 
 ### 5.1 The link-vs-code flip (the classic signup bug)
 `{{ .ConfirmationURL }}` = link (stock default); **`{{ .Token }}`** = the 6-digit code.
-1. Auth → Emails → **Magic Link** template: render `{{ .Token }}` (large, monospace); put it in the
+1. Auth → Emails → **Magic Link** template (newer name: "Magic link or OTP"): render `{{ .Token }}` (large, monospace); put it in the
    subject too: `{{ .Token }} is your {{PRODUCT}} sign-in code`.
-2. **"Confirm email" OFF** (§6) — else NEW signups route through the "Confirm signup" **link** template.
-   **Trap: an EXISTING user shows a code; a NEW user still gets a link until this is OFF.**
+2. **"Confirm sign up" template: the same code and subject.** New and unconfirmed people get this one, confirmed people
+   the first (read December 2026). **Trap: change only the first, and an EXISTING user sees a code while a NEW user
+   still gets a link.** `verifyOtp` with `type:'email'` checks both.
 3. Auth → Providers → Email: **OTP length = 6** (default 8 breaks a 6-box input), expiry ~10 min.
 
 ### 5.2 SMTP via Resend
@@ -119,12 +120,71 @@ Resend): MX `send` → `feedback-smtp.<region>.amazonses.com` (prio 10); TXT `se
 `v=spf1 include:amazonses.com ~all`; TXT `resend._domainkey` → DKIM; TXT `_dmarc` →
 `v=DMARC1; p=none;`. Then Verify in Resend.
 
-## 6. "Confirm email" OFF — the crux
+## 6. "Confirm email" stays ON — the crux
 
-Auth → Providers → Email → **Confirm email = OFF.** **Safe ONLY together with the §9 password
-hard-block** — the only thing OFF loosens is password signups (auto-confirmed), and §9 removes that path
-entirely. Config-first ordering: if the app shipped a two-type fallback (`type:'signup'` vs `'email'`),
-collapse it to uniform `type:'email'` **after** the toggle, not before.
+Authentication → Sign In / Providers → Email → **Confirm email = ON** (`mailer_autoconfirm: false`). New
+people get a code all the same, because §5.1 puts it into both texts.
+
+**Why not OFF** (earlier versions of this runbook said OFF): by Supabase's reference (read December 2026), an address
+somebody types then counts as confirmed (https://supabase.com/docs/guides/auth/testing-auth-flows), and `signUp` answers
+with a user **and a session** (https://supabase.com/docs/reference/javascript/auth-signup). The §9 lock
+only empties the password; nothing in the reference says that this stops the session. So a stranger could sign up with
+your customer's address, stay signed in, and sit in the same account when the customer comes. Nothing of this was tried
+on a live project.
+
+What notices it: `npm run verify:auth` (§9) reads the setting and fails on OFF, and §11.5 Step 4 reads it back.
+
+If the app shipped a two-type fallback (`type:'signup'` vs `'email'`), collapse it to uniform `type:'email'`: that
+checks both codes.
+
+### 6.1 Set up with an earlier version of this runbook? Do this once
+Your project probably runs with "Confirm email" OFF. A stranger may be waiting in an account that carries a customer's
+address.
+
+**🤖 asks 🔴 once, before anything changes,** and waits for the yes. It names the project and shows the old and the new
+value of each setting. It reads only the fields it changes (`mailer_autoconfirm`, `mailer_subjects_confirmation`,
+`mailer_templates_confirmation_content`, `rate_limit_email_sent`): the whole answer of §11.5 Step 1 also holds keys.
+"Your sign-in lets somebody in before the address is proven. I recommend four things in your Supabase account: a higher
+hourly email limit if yours is too low, the code in the second email text, confirmation on, and the password lock if it is
+missing (your app signs people in with a code; the lock erases an account's stored password the next time that account
+changes, for good). Two more steps follow later, and I ask you again before them: emptying all stored passwords, and
+signing everybody out once. Shall I?" Does another live app use this project, or does any app on it offer passwords? Not
+known? Find out first and change nothing. If so, stop before asking: the changed email text and the lock can break that
+app's sign-in. Tell 🔴 so, and that the way in for a stranger stays open until this is settled.
+
+After the yes, in this order. Do not change the order: each step protects people from the next one.
+1. **Enough emails.** After step 6 everybody needs a new code, perhaps on the same day, and with confirmation on Supabase
+   counts these emails per hour again. Authentication → Rate Limits, and the day allowance of your mail service: both must
+   cover all customers who may come back that day. Too low? Raise it (`rate_limit_email_sent`). It cannot be raised? Connect
+   the own mail service first (§5.2); a Free-plan project created on or after 3 June 2026 needs that for step 2 as well.
+   (https://supabase.com/docs/guides/auth/rate-limits/change, https://supabase.com/docs/guides/auth/testing-auth-flows,
+   https://supabase.com/docs/guides/auth/auth-email-templates)
+2. **The email text.** Authentication → Email Templates → "Confirm sign up": take out the whole link (from `<a` to `</a>`)
+   and put `{{ .Token }}` there, like in "Magic link or OTP" (§5.1). Without it every new person gets a link while the app
+   waits for a code. (https://supabase.com/docs/guides/auth/auth-email-passwordless)
+3. **Confirmation on.** Authentication → Sign In / Providers → Email → Confirm email, or send
+   `"mailer_autoconfirm": false` alone (§11.5). Read it back. (https://supabase.com/docs/guides/auth/auth-email-templates)
+4. **🔴 tries it** with an address the app has never seen: the email shows a code, and the code works. If not, new people
+   cannot sign up by email right now: go back to steps 1 and 2 at once, and go no further before it works.
+5. **The lock, before anybody is signed out.** `node --env-file=.env.local scripts/verify-auth-hardblock.mjs` (§9) says
+   `PROVEN=INSTALLED-LIVE` and `CONFIRM-EMAIL=ON`. No `CONFIRM-EMAIL` line? Then the app has the older script: take the
+   new one from the app template first. Install the lock if it is missing. **Still to do after it: empty the passwords that
+   are already stored.** The lock leaves those that were there before it, the check does not see them, and a stranger could
+   sign in again with one after step 6.
+6. **Still to do: everybody out, once,** in every app on this project. By Supabase's pages a sign-out removes the session's
+   row, and its refresh tokens go with it. Doing it for everybody at once is not a step on their pages. An access token
+   already handed out stays good until it runs out, 1 hour unless you changed it.
+   (https://supabase.com/docs/guides/auth/sessions, https://supabase.com/docs/guides/auth/managing-user-data)
+
+**The exact commands for the two open steps come here once they are proven on a live project.** Until then 🤖 writes none
+of its own, and tells 🔴 plainly: by the provider's reference, steps 1 to 4 keep new strangers out together with the password
+lock of section 9; the template's check shows whether it is installed. Without the lock a stranger could still set a password
+on an account before its owner arrives. One who is already inside stays inside, and one with a stored password can come back.
+
+**What signing out does not undo:** anything a stranger's early session may have written stays in that account, and so
+might a further way to sign in that they added there; nobody has checked that. 🤖 lists the accounts with more ways to
+sign in than your app offers (`auth.identities`). No program here finds written data. Look when a customer reports
+something they did not do.
 
 ## 7. Custom auth domain — OPTIONAL, operator-gated, DEFERRABLE
 
@@ -149,7 +209,7 @@ home/privacy/terms, Authorized domain → Publish) is polish and may sit behind 
 — **do NOT block rollout on it.** All Google Console steps are 🔴 OPERATOR (agents have no Google Cloud
 access; supply exact values).
 
-## 9. Security: the password hard-block (what makes §6 safe) — SHIPPED + GATED
+## 9. Security: the password hard-block (the second lock beside §6) — SHIPPED + GATED
 
 The scaffold ships `supabase/migrations/0001_password_hardblock.sql` — a **BEFORE INSERT/UPDATE trigger
 on `auth.users`** that nulls `encrypted_password`, killing the anon-key password-signup surface (the
@@ -174,8 +234,15 @@ Sudhodanan & Paverd pre-account-takeover class) — **plus a fail-closed predepl
   of the exact shape → `ok:false`. Only this exits 0 as installed-proof; a missing `pg` dependency fails
   closed (never skips to green).
 
+- **"Confirm email"**, in both modes: the lock cannot see it, so the verifier reads `mailer_autoconfirm` from the project's
+  public settings (`GET /auth/v1/settings`, with the publishable key, no secret). OFF fails always. Not readable is
+  printed as `CONFIRM-EMAIL=NOT-LOOKED-AT` and is no pass: LIVE mode then exits **non-zero**, unless
+  `--allow-unread-confirm-email` says that a person has looked in the dashboard.
+
 > **⛔ MANDATORY ADOPTION GATE:** never ship an auth-enabled build without
-> `SUPABASE_DB_URL=… npm run verify:auth` GREEN against your live project. The framework-time tests
+> `SUPABASE_DB_URL=… npm run verify:auth` GREEN against your live project, with `NEXT_PUBLIC_SUPABASE_URL` and
+> `NEXT_PUBLIC_SUPABASE_ANON_KEY` set for the command, so that it can read "Confirm email" too. The npm script does not load
+> `.env.local` by itself; `node --env-file=.env.local scripts/verify-auth-hardblock.mjs` does. The framework-time tests
 > validate the verifier's *logic* (present-fixture → green, absent-fixture → red); the *safety property*
 > is realized only when the verifier runs against your **live Supabase project** at deploy. Wire it as a
 > required predeploy CI step.
@@ -203,6 +270,8 @@ state.**
 | Step | Owner | Why |
 |---|---|---|
 | All Supabase config (templates, Confirm-email, OTP length, SMTP) | 🤖 AGENT via Management API (`PATCH /v1/projects/{{REF}}/config/auth`) | token suffices |
+| Repair of an app set up earlier (§6.1) | 🤖 AGENT, after the one yes of §6.1 | it changes how people sign in, and the lock erases stored passwords for good |
+| Empty all stored passwords, sign everybody out once (§6.1, still to come) | 🤖 AGENT, once the commands are proven, with a yes of its own | it ends every sign-in of every app on this project |
 | Custom-hostname initialize/reverify/activate (§7) | 🤖 AGENT | token suffices |
 | DNS records | 🤖 AGENT (API, or browser with the operator's live login) | never enters credentials |
 | Plan/add-on purchase, Resend account creation | 🔴 OPERATOR | purchases are operator-only |
@@ -223,18 +292,21 @@ state.**
 ```
 GET /v1/projects/{{REF}}/config/auth
 ```
-Assert in the response: `mailer_autoconfirm == true` (this is Confirm-email **OFF** — if `false`, the
-§5.1 link-vs-code trap is live), `mailer_otp_length == 6`, `external_google_enabled == true`,
+Assert in the response: `mailer_autoconfirm == false` (this is Confirm-email **ON**; if `true`, read §6 before you
+change it), `mailer_otp_length == 6`, `external_google_enabled == true`,
 `site_url == https://{{APEX}}`, and `uri_allow_list` contains `https://{{APEX}}/auth/callback`,
 `https://{{APEX}}/account`, AND their `www.` variants (`https://www.{{APEX}}/…`). A missing `www.`
 variant fails redirects silently.
 
 **Step 2 — PATCH the passwordless config:**
+
+**An app that already runs with Confirm email OFF:** follow §6.1 instead. This call would switch it ON before the second
+email text has the code, and new people would get a link.
 ```
 PATCH /v1/projects/{{REF}}/config/auth
 Content-Type: application/json
 {
-  "mailer_autoconfirm": true,               // Confirm email OFF (§6) — new+returning both get the code
+  "mailer_autoconfirm": false,              // Confirm email ON (§6) — both templates carry the code (Step 3)
   "mailer_otp_length": 6,                   // 6-digit (default 8 breaks the 6-box input)
   "mailer_otp_exp": 600,                    // ~10 min
   "external_google_enabled": true,
@@ -243,39 +315,51 @@ Content-Type: application/json
 }
 ```
 
-**Step 3 — Magic Link template + SMTP (same `PATCH /config/auth` endpoint):**
+**Step 3 — both templates + SMTP (same `PATCH /config/auth` endpoint):**
 ```
 PATCH /v1/projects/{{REF}}/config/auth
 Content-Type: application/json
 {
   "mailer_subjects_magic_link": "{{ .Token }} is your {{PRODUCT}} sign-in code",
   "mailer_templates_magic_link_content": "<p>Your {{PRODUCT}} sign-in code:</p><p style=\"font-size:28px;font-family:monospace;letter-spacing:4px\">{{ .Token }}</p>",
+  "mailer_subjects_confirmation": "<the same subject>",
+  "mailer_templates_confirmation_content": "<the same text>",
   "smtp_host": "smtp.resend.com",
   "smtp_port": 465,
   "smtp_user": "resend",
   "smtp_pass": "<RESEND_API_KEY>",
   "smtp_sender_name": "{{PRODUCT}}",
-  "smtp_admin_email": "{{SENDER}}"
+  "smtp_admin_email": "{{SENDER}}",
+  "rate_limit_email_sent": 30
 }
 ```
-The template body MUST render **`{{ .Token }}`**, NOT `{{ .ConfirmationURL }}` (§5.1 — else a NEW user
+**`rate_limit_email_sent`:** Supabase counts these emails per hour while confirmation is ON. Set over this API, the limit
+stays at 2 an hour until you send this field, so the third person gets no code (Supabase docs, read December 2026).
+30 is what the dashboard sets. Raise it before a launch, and never send a number below the one the project has.
+
+**Answer `entitlement_required`** (Free-plan project created on or after 3 June 2026)? Send the `smtp_*` fields and the
+limit first, then the four `mailer_*` fields in a second call.
+
+BOTH template bodies MUST render **`{{ .Token }}`**, NOT `{{ .ConfirmationURL }}` (§5.1 — else a NEW user
 gets a link, not a code). **FALLBACK (dashboard/manual):** if a field name differs in your Supabase
-Management-API version, these exact settings also live in the dashboard — **Auth → Emails → Magic Link**
+Management-API version, these exact settings also live in the dashboard — **Auth → Emails → Magic Link** and **Confirm sign up**
 (template + subject) and **Auth → Emails → SMTP** (host/port/user/pass/sender). Both write the same
 config; the dashboard is the authoritative manual path when the API field shape is uncertain. (The
 Resend *account* + sending-domain DNS remain per §5.2–5.3; this step only wires Supabase → Resend.)
 
-**Step 4 — re-GET and re-assert** the Step-1 invariants now hold. Polling any custom-hostname state
+**Step 4 — re-GET and re-assert** the Step-1 invariants now hold, `rate_limit_email_sent` is the number you
+set, `mailer_autoconfirm` is `false`, and `mailer_templates_magic_link_content` and
+`mailer_templates_confirmation_content` both hold `{{ .Token }}`. Polling any custom-hostname state
 (§7): a healthy response contains the literal `"errors":[]` — match that exact token, never grep bare
 `error` (it false-positives your own watchdog).
 
 ### 11.6 Ordered checklist (agent executes top-to-bottom)
 1. `GET /config/auth` — verify the §11.5 Step-1 assertions.
-2. `PATCH /config/auth` + Magic Link template (§11.5 Steps 2–3).
+2. `PATCH /config/auth` + both templates (§11.5 Steps 2–3).
 3. Resend SMTP + sending DNS (§5.2–5.3).
 4. Custom domain (§7) — gated on the operator's add-on purchase.
 5. Consent screen + redirect URI (§8, operator, agent supplies values).
-6. Env swap + deploy + live E2E proof + `SUPABASE_DB_URL=… npm run verify:auth` GREEN (§9 gate).
+6. Env swap + deploy + live E2E proof + the check of §9 GREEN (its gate).
 7. Post-config cleanup: collapse any two-type OTP fallback to uniform `type:'email'` (§6).
 
 ## 12. Verification commands
@@ -286,7 +370,7 @@ nslookup -type=TXT _cf-custom-hostname.{{AUTH_HOST}} 8.8.8.8 # ownership TXT pro
 nslookup -type=TXT _acme-challenge.{{AUTH_HOST}} 8.8.8.8     # ACME TXT propagated?
 nslookup {{AUTH_HOST}} 8.8.8.8                               # CNAME resolves to supabase?
 curl -s https://{{AUTH_HOST}}/auth/v1/health                 # auth server answers on the brand domain
-SUPABASE_DB_URL=… npm run verify:auth                        # §9 password hard-block, installed-proof
+node --env-file=.env.local scripts/verify-auth-hardblock.mjs # §9 password lock installed, "Confirm email" ON
 ```
 
 ## 13. What the MC scaffold ships vs what you configure
@@ -296,8 +380,8 @@ sign-up-first sign-in UI (§4) + account page, the PKCE `/auth/callback` + sessi
 password hard-block migration + fail-closed verifier + negative-fixture test, the env-var names, and
 this runbook.
 
-**You configure (product-time, per §11):** a real Supabase project + keys, Confirm-email-OFF + the
-`{{ .Token }}` template (§5.1/§6), Resend + sending DNS, the optional custom domain (§7), Google Console
+**You configure (product-time, per §11):** a real Supabase project + keys, Confirm-email-ON + the
+`{{ .Token }}` text in both templates (§5.1/§6), Resend + sending DNS, the optional custom domain (§7), Google Console
 (§8), the live E2E proof, and the §9 verifier GREEN against your live DB. The scaffold compiles and runs
 before any of this; auth activates when you fill the env.
 

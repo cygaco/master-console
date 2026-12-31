@@ -807,9 +807,9 @@ framework/admin-panel-registry.json
 framework/hooks.registry.json
 framework/panel-registry.json
 framework/paths.registry.json
-framework/releases/2.9.2/checksums.json
-framework/releases/2.9.2/framework-manifest.json
-framework/releases/2.9.2/release.json
+framework/releases/2.9.3/checksums.json
+framework/releases/2.9.3/framework-manifest.json
+framework/releases/2.9.3/release.json
 framework/retired-files.json
 framework/state-table.json
 install.ps1
@@ -953,6 +953,7 @@ scripts/checks/chief-coherence-enforcer.js
 scripts/checks/chief-coherence-enforcer.test.js
 scripts/checks/config-path-resolves.js
 scripts/checks/config-path-resolves.test.js
+scripts/checks/confirm-email-stays-on.test.js
 scripts/checks/conformance-matrix-core2-live.test.js
 scripts/checks/conformance-matrix.js
 scripts/checks/conformance-matrix.test.js
@@ -1052,6 +1053,7 @@ scripts/checks/liveness-read-choke-point.js
 scripts/checks/liveness-read-choke-point.test.js
 scripts/checks/log-sink-caps.js
 scripts/checks/log-sink-caps.test.js
+scripts/checks/login-token-use.test.js
 scripts/checks/main-write-broker-completeness.js
 scripts/checks/main-write-broker-completeness.test.js
 scripts/checks/manager-principles-scan.js
@@ -1138,6 +1140,8 @@ scripts/checks/provider-api-policy.js
 scripts/checks/provider-api-policy.test.js
 scripts/checks/provider-invocation-parity.js
 scripts/checks/provider-invocation-parity.test.js
+scripts/checks/public-env-names.js
+scripts/checks/public-env-names.test.js
 scripts/checks/readme-drift.js
 scripts/checks/readme-drift.test.js
 scripts/checks/reasoned-consult-honesty.js
@@ -1160,6 +1164,7 @@ scripts/checks/scan-coverage.allowlist.json
 scripts/checks/scan-coverage.js
 scripts/checks/scan-coverage.test.js
 scripts/checks/scanner-image.test.js
+scripts/checks/secret-file-reads.test.js
 scripts/checks/security-binding-lane.js
 scripts/checks/security-binding-lane.test.js
 scripts/checks/security-pass-count.js
@@ -1414,6 +1419,8 @@ scripts/dispatch/helm-runner-panel-2family.test.js
 scripts/dispatch/helm-runner.js
 scripts/dispatch/import-forked-ledger.js
 scripts/dispatch/import-forked-ledger.test.js
+scripts/dispatch/key-shapes.js
+scripts/dispatch/key-shapes.test.js
 scripts/dispatch/legacy-cutoff.js
 scripts/dispatch/manifest-patch.js
 scripts/dispatch/mig-dogfood.test.js
@@ -1445,6 +1452,8 @@ scripts/dispatch/record-provenance.test.js
 scripts/dispatch/registry-roles.js
 scripts/dispatch/registry-roles.test.js
 scripts/dispatch/required-fallback.js
+scripts/dispatch/review-diff.js
+scripts/dispatch/review-diff.test.js
 scripts/dispatch/review-inputs.js
 scripts/dispatch/review-packets.js
 scripts/dispatch/review-packets.test.js

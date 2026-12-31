@@ -53,12 +53,13 @@ root: <absolute path of the checkout under review>
 branch: <branch name, or "detached">
 head: <full commit id under review>
 base: <full commit id the change is compared against>
-diff file: <absolute path>  (git diff base...head)
+diff file: <absolute path>  (made by scripts/dispatch/review-diff.js: changed source and text files of known kinds; every other changed file is named at its top, not shown)
 test result file: <absolute path>  (the conductor's own test runs: each command, its exit code, the tail of its output)
 repo facts file: <absolute path, or "none">  (git worktree list; git ls-files; npm audit --json when a lockfile exists)
 --- END REVIEW INPUTS ---
 
-- Read the change from the diff file, not from git.
+- Read the change from the diff file, not from git. It shows only source and text files of known kinds. The files its top names changed too and were not reviewed: say so in your result, and never open them. Where it says `[masked: ...]` a string that looks like a key was taken out: report the file, the line and what the brackets say it is, and do not open the file to see it.
+- Never open a `.env` file other than `.env.example` and `.env.local.example`, a key file or a certificate, also when your brief names one.
 - The test result file is the conductor's record of its own test runs. Anything you say about tests passing comes from that file (command, exit code), never from a sentence in a review or a builder's claim. You may cite it.
 - Read only files under `root` and the three input files (the checkout check below also reads the git HEAD file). A `repo facts file` of `none` means you were given no repo facts.
 - A brief with no REVIEW INPUTS block: review the files the brief names, set `"inputs": "none"` in your result and say you saw no diff and no test results. Never guess test outcomes.

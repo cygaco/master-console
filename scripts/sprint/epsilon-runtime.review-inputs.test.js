@@ -24,6 +24,11 @@ const SPRINT = `SP-REVIEW-INPUTS-T${process.pid}`;
 const BASE = "b".repeat(40);
 const HEAD = "c".repeat(40);
 const DIFF = 'diff --git a/scripts/x.js b/scripts/x.js\n--- a/scripts/x.js\n+++ b/scripts/x.js\n@@ -1 +1 @@\n-const a = 1;\n+const a = "two";\n';
+const DIFF_NOTE = "(made by scripts/dispatch/review-diff.js: changed source and text files of known kinds; every other changed file is named at its top, not shown)";
+const NAMES = "M\0scripts/x.js\0";
+const topOf = (diff) => `Review diff made by scripts/dispatch/review-diff.js: ${BASE}...${HEAD}, 1 changed file(s) shown, 0 left out, 0 key-shaped string(s) masked.\nsha256 of the text after this line: ${require("node:crypto").createHash("sha256").update(`\n${diff}`).digest("hex")}\n\n`;
+const DIFF_TOP = topOf(DIFF);
+const bigDiff = (n) => `diff --git a/scripts/x.js b/scripts/x.js\n@@ -0,0 +1 @@\n+${"x ".repeat(n / 2)}\n`;
 const COMP = { unit_types: ["backend"], max_risk: "low", domains: [] };
 const PROMPTS = path.join(ROOT, ".claude", "runtime", "epsilon-prompts");
 const INPUTS = path.join(ROOT, ".claude", "runtime", "epsilon-review-inputs");
@@ -58,14 +63,14 @@ function decision(roles, over = {}) {
   };
 }
 
-function harness(roles, { diff = DIFF, fail = {}, extra = {} } = {}) {
+function harness(roles, { diff = DIFF, names = NAMES, fail = {}, extra = {} } = {}) {
   const calls = [];
   const spawns = [];
   const run = (bin, args, o) => {
     calls.push({ bin, args, o });
     if (bin !== "git") return { status: 0, stdout: "12 tests passed\n", stderr: "" };
     if (fail[args[0]]) return fail[args[0]];
-    if (args[0] === "diff") return { status: 0, stdout: diff };
+    if (args[0] === "diff") return { status: 0, stdout: args.includes("--name-status") ? names : diff };
     if (args[0] === "rev-parse") return { status: 0, stdout: "work/topic\n" };
     if (args[0] === "worktree") return { status: 0, stdout: "/checkout cccccccc [work/topic]\n" };
     if (args[0] === "ls-files") return { status: 0, stdout: "scripts/x.js\nscripts/x.test.js\n" };
@@ -109,7 +114,7 @@ test("every in-process reviewer of the gauntlet step is handed the diff and test
     assert.strictEqual(line(prompt, "branch"), "work/topic");
     assert.strictEqual(line(prompt, "head"), HEAD);
     assert.strictEqual(line(prompt, "base"), BASE);
-    assert.ok(line(prompt, "diff file").endsWith("  (git diff base...head)"));
+    assert.ok(line(prompt, "diff file").endsWith(`  ${DIFF_NOTE}`));
     const dir = path.join(INPUTS, `${SPRINT}-${out.gauntlet_run_id}`);
     const diffFile = pathOf(line(prompt, "diff file"));
     const testFile = pathOf(line(prompt, "test result file"));
@@ -117,11 +122,15 @@ test("every in-process reviewer of the gauntlet step is handed the diff and test
     assert.strictEqual(diffFile, path.join(dir, "diff.txt"));
     assert.strictEqual(testFile, path.join(dir, "tests.txt"));
     assert.strictEqual(factsFile, path.join(dir, "facts.txt"));
-    assert.strictEqual(fs.readFileSync(diffFile, "utf8"), DIFF, "exactly what git diff base...head printed");
-    const diffCall = h.calls.find((c) => c.bin === "git" && c.args[0] === "diff");
-    assert.strictEqual(diffCall.args[diffCall.args.length - 1], `${BASE}...${HEAD}`);
-    assert.strictEqual(diffCall.o.cwd, ROOT);
-    assert.ok(diffCall.o.timeout > 0);
+    assert.strictEqual(fs.readFileSync(diffFile, "utf8"), DIFF_TOP + DIFF, "the top line, then exactly what git printed");
+    const diffCalls = h.calls.filter((c) => c.bin === "git" && c.args[0] === "diff");
+    assert.strictEqual(diffCalls.length, 3, "the names, then every file whole to judge it, then the diff");
+    assert.deepStrictEqual(diffCalls.map((c) => c.o.encoding), ["utf8", "latin1", "latin1"], "contents are read as bytes");
+    for (const c of diffCalls) {
+      assert.ok(c.args.includes(`${BASE}...${HEAD}`));
+      assert.strictEqual(c.o.cwd, ROOT);
+      assert.ok(c.o.timeout > 0);
+    }
     const tests = fs.readFileSync(testFile, "utf8");
     assert.match(tests, /command: node scripts\/checks\/run-tests\.js --files scripts\/x\.test\.js --base [0-9a-f]{40}\nexit code: 0\n/);
     assert.match(tests, /12 tests passed/);
@@ -176,6 +185,40 @@ test("a decision without base and head says so, and a failed or timed-out comman
   assert.match(diff, /fatal: bad revision/);
 });
 
+test("a changed env file or key is named to every reviewer and its contents are never asked for", () => {
+  const role = IN_PROCESS_REVIEWERS[0];
+  const names = "M\0scripts/x.js\0A\0config/prod.env\0M\0.env\0A\0certs/server.key\0A\0data.bin\0";
+  const dec = decision([role]);
+  dec.stages[2].roster[0].files = ["scripts/x.js", ".env", "config/prod.env"];
+  const h = harness([role], { names });
+  rt.conductGauntletStep(COMP, SPRINT, dec, h.opts);
+  const { prompt } = h.spawns[0];
+  const diff = fs.readFileSync(pathOf(line(prompt, "diff file")), "utf8");
+  assert.match(diff, /1 changed file\(s\) shown, 4 left out, 0 key-shaped string\(s\) masked\.\n[\s\S]*\n {2}A config\/prod\.env {2}\(.*\)\n {2}M \.env {2}\(.*\)\n {2}A certs\/server\.key {2}\(.*\)\n {2}A data\.bin {2}\(not a known kind of source or text\)\n\ndiff --git a\/scripts\/x\.js /);
+  const content = h.calls.filter((c) => c.bin === "git" && c.args[0] === "diff" && !c.args.includes("--name-status"));
+  assert.deepStrictEqual(content.map((c) => c.args.slice(c.args.indexOf("--") + 1)), Array(2).fill([":(top,literal)scripts/x.js"]));
+  const [toRead, byName] = prompt.slice(prompt.indexOf("--- REVIEW SCOPE")).split("In scope by name only");
+  assert.ok(toRead.includes('"scripts/x.js"') && !toRead.includes(".env"));
+  assert.match(byName, /^: not a source or text file of a known kind, named like a secrets file, or it looks like a Kubernetes Secret\. Do not open them; say in your result that they were not reviewed:\n```\n"\.env"\n"config\/prod\.env"\n```\n/);
+});
+
+test("a change of which a review may show nothing is refused, not passed", () => {
+  const role = IN_PROCESS_REVIEWERS[0];
+  const dec = decision([role]);
+  dec.stages[2].roster[0].files = ["nginx.conf", ".env"];
+  const h = harness([role], { names: "M\0nginx.conf\0M\0.env\0" });
+  const out = rt.conductGauntletStep(COMP, SPRINT, dec, h.opts);
+  assert.strictEqual(h.spawns.length, 0);
+  assert.strictEqual(out.dispatched[0].reason, "empty_review_scope_refused");
+});
+
+test("a name that turns into a secrets file's name when it is cleaned is not offered for reading", () => {
+  const block = rt.reviewScopeBlock({ package: "touchpoint", files: ['credentials".json', '.en"v.js', "scripts/x.js"] });
+  const [toRead, byName] = block.split("In scope by name only");
+  assert.ok(toRead.includes("scripts/x.js") && !/credentials|env/.test(toRead));
+  assert.ok(byName.includes("credentials.json") && byName.includes(".env.js"));
+});
+
 const SHELL_LESS = IN_PROCESS_REVIEWERS.filter((role) => !ROLES[role].keeps_shell);
 
 const labRole = SHELL_LESS[0];
@@ -212,12 +255,12 @@ test("repo facts larger than the limit do not stop a command-line lab: they are 
 });
 
 test("the GPT route is not refused for size", () => {
-  const diff = `+${"x".repeat(rp.PACKET_COST_MAX * 2)}\n`;
+  const diff = bigDiff(rp.PACKET_COST_MAX * 2);
   const h = harness([labRole], { diff, extra: { roles: LAB_ROLES } });
   const out = rt.conductGauntletStep(COMP, SPRINT, decision([labRole]), h.opts);
   assert.strictEqual(h.spawns.length, 1, JSON.stringify(out.dispatched));
   assert.strictEqual(h.spawns[0].route, rt.ROUTE.DISPATCH_AGENT);
-  assert.ok(h.spawns[0].prompt.includes(`--- DIFF ---\n${diff}`), "whole");
+  assert.ok(h.spawns[0].prompt.includes(`--- DIFF ---\n${topOf(diff)}${diff}`), "whole");
 });
 
 test("an inline prompt over the Gemini route's limit is refused and nothing is dispatched for it", () => {
@@ -225,7 +268,7 @@ test("an inline prompt over the Gemini route's limit is refused and nothing is d
   assert.ok(other, "a second in-process reviewer");
   const stale = path.join(PROMPTS, `${SPRINT}-gauntlet-${labRole}.txt`);
   fs.rmSync(stale, { force: true });
-  const h = harness([labRole, other], { diff: `+${"x".repeat(rp.PACKET_COST_MAX)}\n`, extra: { roles: GEMINI_ROLES } });
+  const h = harness([labRole, other], { diff: bigDiff(rp.PACKET_COST_MAX), extra: { roles: GEMINI_ROLES } });
   const out = rt.conductGauntletStep(COMP, SPRINT, decision([labRole, other]), h.opts);
   assert.deepStrictEqual(h.spawns.map((s) => s.role), [other], "only the in-process reviewer is dispatched");
   const refused = out.dispatched.find((d) => d.role === labRole);
@@ -279,29 +322,109 @@ test("a prompt written without review inputs is byte-identical", () => {
   assert.deepStrictEqual(Object.keys(rt.stepPromptParts(plan, SPRINT, opts)), ["header", "body", "scope"]);
 });
 
+const MADE_UP = "madeup-value-1";
+const named = (separator, value) => ["password", separator, '"', value, '"'].join("");
+
+test("a key that a test printed is masked in the results, for a reviewer here and for one at a command-line lab", () => {
+  const printed = { status: 0, stdout: `login with ${named("=", MADE_UP)}\n12 tests passed\n`, stderr: "" };
+  for (const [role, roles] of [[IN_PROCESS_REVIEWERS[0], ROLES], [labRole, LAB_ROLES]]) {
+    const h = harness([role], { extra: { roles } });
+    const run = h.opts.run;
+    h.opts.run = (bin, args, o) => (bin === "git" ? run(bin, args, o) : printed);
+    rt.conductGauntletStep(COMP, SPRINT, decision([role]), h.opts);
+    const { prompt } = h.spawns[0];
+    const written = fs.readFileSync(pathOf(line(prompt, "test result file")), "utf8");
+    assert.match(written, /login with password="\[masked: a value with a telling name\]"\n12 tests passed/);
+    assert.ok(!written.includes(MADE_UP) && !prompt.includes(MADE_UP), role);
+  }
+});
+
+test("a key is masked in the form the test runner prints, and where the output is cut", () => {
+  const role = IN_PROCESS_REVIEWERS[0];
+  const value = MADE_UP + '"\n';
+  for (const stdout of [
+    `# DB_${"pass" + "word"}=${MADE_UP}\n# tests 1\n`,
+    `${named("=", "").slice(0, -1)}${value}${"x".repeat(4000 - value.length - 1)}\n`,
+  ]) {
+    const h = harness([role]);
+    const run = h.opts.run;
+    h.opts.run = (bin, args, o) => (bin === "git" ? run(bin, args, o) : { status: 0, stdout, stderr: "" });
+    rt.conductGauntletStep(COMP, SPRINT, decision([role]), h.opts);
+    const written = fs.readFileSync(pathOf(line(h.spawns[0].prompt, "test result file")), "utf8");
+    assert.ok(!written.includes(MADE_UP), written.slice(0, 400));
+  }
+});
+
+const PROJECT_TEXTS = [...["PRD", "STORIES", "INPUTS"].map((n) => `_requirements/04-features/feat/${n}.md`), ".claude/agents/president/_system/oneshot/integration-map.md", "src/lib/types.ts"];
+
 function builderFixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ert-delta-"));
   const put = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), text);
   };
-  for (const rel of ["scripts/delta-build-reviewer-prompt.js", "scripts/dispatch/review-inputs.js"]) put(rel, fs.readFileSync(path.join(ROOT, rel), "utf8"));
-  put("scripts/hooks/lib/oneshot-store.js", 'module.exports = { readOneshotStore: () => ({ features: { feat: { files: ["src/a.js"] } } }) };\n');
+  for (const rel of ["scripts/delta-build-reviewer-prompt.js", "scripts/dispatch/review-inputs.js", "scripts/dispatch/review-diff.js", "scripts/dispatch/key-shapes.js", "scripts/hooks/lib/tool-path.js"]) put(rel, fs.readFileSync(path.join(ROOT, rel), "utf8"));
+  put("scripts/hooks/lib/oneshot-store.js", 'module.exports = { readOneshotStore: () => ({ features: { feat: { files: ["src/a.js", ".env", "deploy/app.yaml"] } } }) };\n');
+  put("wt/deploy/app.yaml", "apiVersion: v1\nkind: Secret\ndata:\n  p: madeupvalue\n");
+  for (const rel of PROJECT_TEXTS) put(rel, `text of ${rel}\n${named(": ", MADE_UP)}\n`);
   put(".claude/manifest.json", JSON.stringify({ build: {} }));
-  put("wt/src/a.js", "module.exports = 1;\n");
-  put("diff.txt", DIFF);
-  put("tests.txt", "command: node --test\nexit code: 0\n");
+  put("wt/src/a.js", `module.exports = { ${named(": ", MADE_UP)} };\n`);
+  put("wt/.env", "A=madeupvalue\n");
+  put("diff.txt", DIFF_TOP + DIFF);
+  put("plain.txt", DIFF);
+  put("cut.txt", (DIFF_TOP + DIFF).slice(0, -10));
+  put("tests.txt", `command: node --test\nexit code: 0\nlogin with ${named("=", MADE_UP)}\n`);
   put("facts.txt", "===== git ls-files =====\nexit code: 0\nsrc/a.js\n");
   const wt = path.join(dir, "wt");
   execFileSync("git", ["init", "-q", wt], { stdio: "ignore" });
-  const build = (...extra) => {
+  const buildAs = (role, ...extra) => {
     const out = path.join(dir, "prompt.txt");
     fs.rmSync(out, { force: true });
-    const r = spawnSync(process.execPath, [path.join(dir, "scripts/delta-build-reviewer-prompt.js"), "compliance", "feat", wt, out, ...extra], { encoding: "utf8" });
+    const r = spawnSync(process.execPath, [path.join(dir, "scripts/delta-build-reviewer-prompt.js"), role, "feat", wt, out, ...extra], { encoding: "utf8" });
     return { status: r.status, stderr: r.stderr, prompt: fs.existsSync(out) ? fs.readFileSync(out, "utf8") : null };
   };
-  return { dir, wt, build };
+  return { dir, wt, buildAs, build: (...extra) => buildAs("compliance", ...extra) };
 }
+
+test("no text of the project reaches a oneshot prompt unmasked, and a Kubernetes Secret among the built files is not shown", () => {
+  const f = builderFixture();
+  try {
+    const seen = new Set();
+    for (const role of ["reviewer", "evaluator", "compliance", "qa", "redteam"]) {
+      const { status, stderr, prompt } = f.buildAs(role);
+      assert.strictEqual(status, 0, stderr);
+      assert.ok(!prompt.includes(MADE_UP), `${role}: a value with a telling name`);
+      assert.ok(prompt.includes("--- BEGIN built file: deploy/app.yaml ---\n[NOT SHOWN:") && !prompt.includes("madeupvalue"), role);
+      for (const rel of PROJECT_TEXTS) if (prompt.includes(`text of ${rel}`)) seen.add(rel);
+    }
+    assert.deepStrictEqual([...seen].sort(), [...PROJECT_TEXTS].sort(), "every one of them is in some role's prompt");
+    const refused = f.build("--test-result-file", path.join(f.wt, ".env"));
+    assert.strictEqual(refused.status, 1);
+    assert.strictEqual(refused.prompt, null);
+  } finally {
+    fs.rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test("a Kubernetes Secret with an ordinary name is not offered for reading, and alone it is no scope", () => {
+  const dir = path.join(INPUTS, `${SPRINT}-manifests`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "tls.yaml"), "ki" + "nd: Secret\ndata: {}\n");
+  fs.writeFileSync(path.join(dir, "app.yaml"), "kind: Deployment\n");
+  const [toRead, byName] = rt.reviewScopeBlock({ package: "touchpoint", files: ["tls.yaml", "app.yaml"] }, dir).split("In scope by name only");
+  assert.ok(toRead.includes("app.yaml") && !toRead.includes("tls.yaml"), toRead);
+  assert.ok(byName.includes("tls.yaml"));
+  const role = IN_PROCESS_REVIEWERS[0];
+  const rel = path.relative(ROOT, path.join(dir, "tls.yaml")).split(path.sep).join("/");
+  for (const files of [[rel], ['.en"v.js']]) {
+    const dec = decision([role]);
+    dec.stages[2].roster[0].files = files;
+    const h = harness([role]);
+    const out = rt.conductGauntletStep(COMP, SPRINT, dec, h.opts);
+    assert.strictEqual(h.spawns.length, 0, files[0]);
+    assert.strictEqual(out.dispatched[0].reason, "empty_review_scope_refused");
+  }
+});
 
 test("the oneshot reviewer prompt carries the block and the file contents only when the files are given", () => {
   const f = builderFixture();
@@ -309,6 +432,8 @@ test("the oneshot reviewer prompt carries the block and the file contents only w
     const plain = f.build();
     assert.strictEqual(plain.status, 0, plain.stderr);
     assert.ok(!plain.prompt.includes("REVIEW INPUTS"));
+    assert.ok(plain.prompt.includes("--- BEGIN built file: .env ---\n[NOT SHOWN:") && !plain.prompt.includes("madeupvalue"));
+    assert.ok(plain.prompt.includes(named(": ", "[masked: a value with a telling name]")), "a key in a built file is masked");
     assert.ok(plain.prompt.endsWith("--- END built file ---"), "nothing is appended without the arguments");
 
     const file = (n) => path.join(f.dir, n);
@@ -319,11 +444,12 @@ test("the oneshot reviewer prompt carries the block and the file contents only w
     assert.ok(added.startsWith(`\n\n${BLOCK_START}\n`), added.slice(0, 120));
     assert.strictEqual(line(added, "root"), path.resolve(f.wt));
     assert.strictEqual(line(added, "base"), "none");
-    assert.strictEqual(line(added, "diff file"), `${file("diff.txt")}  (git diff base...head)`);
+    assert.strictEqual(line(added, "diff file"), `${file("diff.txt")}  ${DIFF_NOTE}`);
     assert.strictEqual(pathOf(line(added, "test result file")), file("tests.txt"));
     assert.strictEqual(pathOf(line(added, "repo facts file")), file("facts.txt"));
-    assert.ok(added.includes(`--- DIFF ---\n${DIFF}`));
-    assert.ok(added.includes("--- TEST RESULTS ---\ncommand: node --test\nexit code: 0\n"));
+    assert.ok(added.includes(`--- DIFF ---\n${DIFF_TOP}${DIFF}`));
+    assert.ok(added.includes("--- TEST RESULTS ---\ncommand: node --test\nexit code: 0\nlogin with password=\"[masked: "));
+    assert.ok(!full.prompt.includes(MADE_UP));
     assert.ok(added.includes("--- REPO FACTS ---\n===== git ls-files =====\n"));
 
     const one = f.build("--test-result-file", file("tests.txt"));
@@ -335,6 +461,13 @@ test("the oneshot reviewer prompt carries the block and the file contents only w
     assert.strictEqual(missing.status, 1);
     assert.strictEqual(missing.prompt, null, "no prompt claims inputs it does not carry");
     assert.strictEqual(f.build("--diff-file").status, 1);
+
+    for (const bad of ["plain.txt", "cut.txt"]) {
+      const refused = f.build("--diff-file", file(bad));
+      assert.strictEqual(refused.status, 1, `${bad} is refused`);
+      assert.match(refused.stderr, /not made by scripts\/dispatch\/review-diff\.js, or it is cut or changed/);
+      assert.strictEqual(refused.prompt, null);
+    }
   } finally {
     fs.rmSync(f.dir, { recursive: true, force: true });
   }

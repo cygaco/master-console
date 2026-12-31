@@ -131,7 +131,7 @@ Remediation order when a secret is found in source/history/bundle:
 | Failure | How it bites | How to detect |
 |---|---|---|
 | API key/token/password hardcoded in a tracked source file | Bots scrape and exploit within minutes; full capability of that key | gitleaks/TruffleHog on working tree; grep for key formats (`sk_live_`, `AKIA`, `ghp_`, `xoxb-`, JWTs, `postgres://user:pass@`) |
-| Real secret under `NEXT_PUBLIC_`/`VITE_`/`EXPO_PUBLIC_` | Compiled into the public bundle; any visitor reads it in devtools | Scan client bundle + env files for secret-shaped values under a client prefix; check what's inlined |
+| Real secret under `NEXT_PUBLIC_`/`VITE_`/`EXPO_PUBLIC_` | Compiled into the public bundle; any visitor reads it in devtools | Scan the client bundle for secret-shaped values; find the names used under a client prefix in source, in `.env.example` or `.env.local.example`, and in the list `scripts/checks/public-env-names.js` prints, never by opening another `.env` file; report file, line and name, not the value |
 | `.env` committed before being gitignored | Secret persists in history despite a clean working tree | History scan (gitleaks/TruffleHog `--since`/full); `git log --all -- .env` |
 | Secret "removed" by force-push/commit delete, never rotated | Dangling commit still scrapeable; key still valid | Force Push Scanner / "Oops Commits"; assume any once-committed secret is live until rotated |
 | Connection string with embedded credentials in config/code | Full DB access leaks | grep for `://user:password@` URIs in source and committed config |
@@ -149,7 +149,7 @@ Each rule is a PASS/FAIL assertion the `security-builder` / `security-fixer` / `
 
 **No secret in source / bundle / history**
 - **[SECRET-01] critical — No hardcoded API keys, tokens, passwords, private keys, or connection strings appear as literals in any tracked source/config file.** → `secrets`. Detect: gitleaks/TruffleHog or pattern match (`sk_live_`, `AKIA…`, `ghp_…`, `xox[bp]-…`, PEM blocks, `://user:pass@host`) hits a tracked file = FAIL (observed literal secret, expected env reference).
-- **[SECRET-02] critical — No *real* secret is shipped to the browser/mobile bundle, including under a client-exposed env prefix (`NEXT_PUBLIC_`/`VITE_`/`EXPO_PUBLIC_`).** → `secrets`. Detect: a secret-shaped value under a public prefix or inlined in client bundle/source map = FAIL. *Exception:* designed-public values (Supabase anon/publishable key, public URLs, feature flags) PASS — confirm key type before flagging.
+- **[SECRET-02] critical — No *real* secret is shipped to the browser/mobile bundle, including under a client-exposed env prefix (`NEXT_PUBLIC_`/`VITE_`/`EXPO_PUBLIC_`).** → `secrets`. Detect: a secret's name under a public prefix (in source, the example env files, or the list `scripts/checks/public-env-names.js` prints; never open another `.env` file), or a secret-shaped value in source or inlined in client bundle/source map = FAIL. *Exception:* designed-public values (Supabase anon/publishable key, public URLs, feature flags) PASS — confirm key type before flagging.
 - **[SECRET-03] critical — `.env*` files are gitignored AND absent from every tracked commit, branch, and the full history (only a placeholder `.env.example` may be committed).** → `secrets`. Detect: `.env`/`.env.local`/`.env.*` present in `git log --all` or any branch's tree = FAIL; missing `.gitignore` entry = FAIL.
 - **[SECRET-06] critical — The service_role/secret key (vs the designed-public anon key) never appears in client code or under a public prefix.** → `secrets`/`authz`. Detect: `service_role`/secret-key value referenced in a client component or `NEXT_PUBLIC_`/`VITE_`/`EXPO_PUBLIC_` var = FAIL (full `BYPASSRLS` leak).
 
@@ -159,7 +159,7 @@ Each rule is a PASS/FAIL assertion the `security-builder` / `security-fixer` / `
 
 **Storage, scope, and configuration**
 - **[SECRET-08] serious — Secrets are read from the environment / a secret manager at runtime and stored server-side; production secrets are not flat-filed on the host.** → `secrets`. Detect: secret loaded from a tracked file instead of env/secret manager, or prod secrets in a plain file = FAIL/WARN.
-- **[SECRET-09] minor — Keys are least-privilege and separated per environment (dev/staging/prod); not one broad key reused everywhere.** → `secrets`. Detect: identical key value across environments, or an over-scoped key where a narrower one suffices = WARN.
+- **[SECRET-09] minor — Keys are least-privilege and separated per environment (dev/staging/prod); not one broad key reused everywhere.** → `secrets`. Detect: one key named for several environments in source, CI or deploy settings; whether two keys hold the same value is `cannot-assess` (never compare values out of env files); or an over-scoped key where a narrower one suffices = WARN.
 
 **Scanning & prevention controls**
 - **[SECRET-05] minor — Secret scanning runs in CI and/or as a pre-commit hook (gitleaks/TruffleHog), and GitHub Secret Scanning + Push Protection is enabled where the host supports it.** → `secrets`. Detect: no scanner in pre-commit/CI and no push-protection = FAIL (next leak lands unblocked).

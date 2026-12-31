@@ -224,11 +224,12 @@ This recap is the LAST thing printed — it's the "what did we just do?" anchor.
 |--------|---------|------------|------------|
 | **Brief** | Gemini CLI (gemini-2.5-flash) | Inline default brief | — |
 | **OpenAI** | Deep Research API (o3-deep-research, 4-phase) | Deep Research API (o4-mini-deep-research) | Skip engine |
-| **Gemini** | Interactions API + API key | Interactions API + OAuth token | Skip engine |
+| **Gemini** | Interactions API + API key | Skip engine | — |
 | **Claude** | 3-round WebSearch + WebFetch | (always available) | — |
 
 **Key loading** (handled inside the runner via `scripts/dispatch/auth-resolver.js`):
-- Full precedence: override key-file → process.env → .env.local → .env → ~/.gemini/.env → OAuth
+- Full precedence: override key-file → process.env → .env.local → .env → ~/.gemini/.env
+- The login of a provider's own tool is never sent to its API: Google's terms forbid using it in other software. Enforcer: `scripts/checks/login-token-use.test.js`
 - Keys are NEVER printed — only source labels and lengths are logged
 
 **CRITICAL — Gemini CLI headless mode** (for brief generation): The `-p` flag with actual

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 
 const outdir = process.argv[2];
@@ -20,18 +19,12 @@ if (process.env.GEMINI_API_KEY) {
   authHeaders = { "x-goog-api-key": process.env.GEMINI_API_KEY };
 } else if (process.env.GOOGLE_API_KEY) {
   authHeaders = { "x-goog-api-key": process.env.GOOGLE_API_KEY };
-} else {
-  try {
-    const credsPath = path.join(os.homedir(), ".gemini", "oauth_creds.json");
-    const creds = JSON.parse(fs.readFileSync(credsPath, "utf8"));
-    if (Date.now() < creds.expiry_date) {
-      authHeaders = { Authorization: "Bearer " + creds.access_token };
-    }
-  } catch (e) {}
 }
 
 if (!authHeaders) {
-  logLine("NO_GEMINI_AUTH — skipping");
+  logLine(
+    "Gemini deep research needs a Gemini API key, because Google does not allow the login of its own tools to be used by other software: set GEMINI_API_KEY in the environment and run this again.",
+  );
   process.exit(2);
 }
 

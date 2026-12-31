@@ -26,7 +26,9 @@ capabilities that have no CLI equivalent.**
 **Allowed API uses (whitelist):**
 - Deep-research pipeline (`research/deep.md`) — hits OpenAI Responses API
   (`o3-deep-research`/`o4-mini-deep-research`) and Gemini Interactions API
-  via `curl`, loading keys from `.env.local` + `~/.gemini/oauth_creds.json`.
+  via the research scripts, with an API key (`.env.local` or the environment). Never with the login token of
+  a provider's own tool. Enforcer: `scripts/checks/login-token-use.test.js`. The runner's own code loads the
+  keys (`scripts/dispatch/auth-resolver.js`); an agent never opens a key file for it.
   Claude's deep-research leg uses the Agent tool + WebSearch, not API.
 - GPT-Pro / API-only models — models with **no CLI** (e.g. `o3-pro`,
   `gpt-5.5-pro`) where the CLI simply does not support them.
@@ -281,8 +283,8 @@ the override provider's default) is used.
 | **gemini** | `GEMINI_API_KEY` in `~/.gemini/.env` (global) **or** OAuth (`~/.gemini/oauth_creds.json`) | Under `spawnSync` the CLI does not auto-load `~/.gemini/.env` — `providers.js` reads it and injects `GEMINI_API_KEY` into the child env. Headless needs `GEMINI_CLI_TRUST_WORKSPACE=true` (set automatically) or the CLI dies with "not a trusted directory". Default model is `gemini-3.1-pro-preview` (the live default; NOT the old `gemini-2.5-flash`). |
 
 **Key source of truth:** `scripts/dispatch/auth-resolver.js` — checks
-`process.env` → `.env.local` → `.env` → `~/.gemini/.env` → OAuth → Codex
-stored auth. Returns **source labels only, never values**. Use it; do not
+`process.env` → `.env.local` → `.env` → `~/.gemini/.env`. It also reports whether a
+Google login exists, and never takes that login's token. Reports show **source labels, never values**. Use it; do not
 read `process.env.OPENAI_API_KEY` / `GEMINI_API_KEY` directly outside the
 resolver.
 
@@ -381,6 +383,10 @@ expected.
 
 For a reviewer this includes the `REVIEW INPUTS` block and the contents of the diff file and test result
 file (and the repo facts file), under `--- DIFF ---`, `--- TEST RESULTS ---` and `--- REPO FACTS ---`.
+The conductor makes the diff file with `node scripts/dispatch/review-diff.js`, never with a plain `git diff`: it shows
+only source and text files of known kinds, names every other changed file, and masks strings that look like a key.
+Masking is best effort: common key formats, private key blocks in their usual forms, and most values right behind a name
+such as password, secret, token or api key; any other secret is shown.
 The reviewer specs list no shell, so the conductor runs the tests and git/npm commands first. If the
 prompt does not fit the route's limit, refuse the dispatch and say why; never cut content silently.
 
@@ -599,8 +605,8 @@ worktree path named in its brief; naming the path in prose changes nothing.
 
 > Either (a) review AFTER the fix merges to the branch the session is sitting on, or (b) pass the
 > worktree's ABSOLUTE path as `root` in the `REVIEW INPUTS` block, with the diff file you wrote from
-> that tree (`git diff base...head`). The reviewer specs list no shell: the reviewer reads the change
-> from that file and checks the checkout by reading `<root>/.git`.
+> that tree (`node scripts/dispatch/review-diff.js --base <base> --head <head> --root <that tree> --out <file>`). The reviewer specs list no shell: the reviewer
+> reads the change from that file and checks the checkout by reading `<root>/.git`.
 > **Never override such a FAIL** — a verdict from the wrong tree is not a false positive to be
 > waived, it is an unevaluated lane. Re-run it on the merged head and keep that verdict.
 

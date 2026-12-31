@@ -4,6 +4,8 @@ const fs = require("fs");
 const path = require("path");
 const { readOneshotStore } = require("./hooks/lib/oneshot-store");
 const { reviewInputsText } = require("./dispatch/review-inputs");
+const { isReviewDiff, isSecretFile, isShownIn } = require("./dispatch/review-diff");
+const { maskKeys } = require("./dispatch/key-shapes");
 
 const PROJ = path.join(__dirname, "..");
 const [role, feature, worktreePath, outputFile] = process.argv.slice(2);
@@ -51,12 +53,21 @@ function reviewInputsSection() {
   if (!Object.keys(inputFiles).length) return "";
   const inline = {};
   for (const [key, file] of Object.entries(inputFiles)) {
+    if (isSecretFile(file)) {
+      console.error("Not read: " + file + " is named like a secrets file");
+      process.exit(1);
+    }
     try {
-      inline[key] = fs.readFileSync(file, "utf8");
+      const text = fs.readFileSync(file, "utf8");
+      inline[key] = key === "diff" ? text : maskKeys(text).text;
     } catch (e) {
       console.error("Cannot read " + file + " (" + (e.code || e.message) + ")");
       process.exit(1);
     }
+  }
+  if (inputFiles.diff && !isReviewDiff(inline.diff)) {
+    console.error("The diff file was not made by scripts/dispatch/review-diff.js, or it is cut or changed. Make it with: node scripts/dispatch/review-diff.js --base <base> --head <head> --root <worktree> --out <file>");
+    process.exit(1);
   }
   const branch = checkoutFact(["rev-parse", "--abbrev-ref", "HEAD"]);
   return reviewInputsText({
@@ -80,7 +91,7 @@ const featureDir = manifest.build.featureIdToDir?.[feature] || feature;
 
 function readFile(basePath, relPath) {
   try {
-    return fs.readFileSync(path.join(basePath, relPath), "utf8");
+    return maskKeys(fs.readFileSync(path.join(basePath, relPath), "utf8")).text;
   } catch {
     return "[FILE NOT FOUND: " + relPath + "]";
   }
@@ -91,7 +102,7 @@ const knownStubs = store.knownStubs || [];
 
 const builtFileContents = files
   .map((f) => {
-    const content = readFile(worktreePath, f);
+    const content = isShownIn(worktreePath, f) ? readFile(worktreePath, f) : "[NOT SHOWN: not a source or text file of a known kind, named like a secrets file, or it looks like a Kubernetes Secret; it was not reviewed]";
     return (
       "--- BEGIN built file: " +
       f +

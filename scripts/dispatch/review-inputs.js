@@ -6,7 +6,7 @@ const oneLineValue = (v, absent) => String(v === undefined || v === null ? "" : 
 
 function reviewInputsBlock(v) {
   const diff = v.diffFile
-    ? `${oneLineValue(v.diffFile)}  (git diff base...head)`
+    ? `${oneLineValue(v.diffFile)}  (made by scripts/dispatch/review-diff.js: changed source and text files of known kinds; every other changed file is named at its top, not shown)`
     : `none (${oneLineValue(v.diffMissing, "not given")})`;
   const facts = Number.isInteger(v.factsNotInlined)
     ? `not inlined for this route (${v.factsNotInlined} characters)`

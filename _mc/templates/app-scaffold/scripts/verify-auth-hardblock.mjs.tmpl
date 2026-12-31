@@ -18,6 +18,18 @@
 //   LIVE mode (SUPABASE_DB_URL set):
 //     - trigger installed + negative test passes -> exit 0  (PROVEN=INSTALLED-LIVE)
 //     - anything else (not installed / negative test fails / pg missing / error) -> exit 1
+//   "Confirm email" (both modes). By Supabase's reference a sign-up returns a session
+//   while that setting is off, and nothing there says that the lock stops it, so the setting
+//   is looked at too. The passwords that were there before the lock are not looked at
+//   (AUTH_RUNBOOK.md, section 6.1, step 5). The setting is read from the
+//   project's public settings (GET <NEXT_PUBLIC_SUPABASE_URL>/auth/v1/settings, with the
+//   publishable key); no secret is used and the answer is never printed.
+//     - read, and ON                  -> CONFIRM-EMAIL=ON
+//     - read, and OFF                 -> exit 1, in every mode and with every flag
+//     - not read (values missing, no clear answer, or the address and SUPABASE_DB_URL are
+//       plainly two projects)         -> CONFIRM-EMAIL=NOT-LOOKED-AT, which is no pass:
+//                                        LIVE mode exits 1 unless --allow-unread-confirm-email
+//                                        says that somebody looked in the dashboard
 //
 // The static-check core is a pure, importable function (staticCheckMigration) so a
 // planted-violation test can drive it against present/absent fixtures.
@@ -437,6 +449,94 @@ async function liveVerify(dbUrl) {
 }
 
 // ----------------------------------------------------------------------------
+// "Confirm email" (the setting the lock cannot see)
+// ----------------------------------------------------------------------------
+
+const SETTINGS_TIMEOUT_MS = 10_000;
+const LOOK_YOURSELF =
+  "look in the Supabase dashboard: Authentication, Sign In / Providers, Email, Confirm email must be ON";
+
+const parsed = (address) => {
+  try {
+    return new URL(String(address || ""));
+  } catch {
+    return null;
+  }
+};
+const isLocal = (address) => ["localhost", "127.0.0.1", "[::1]"].includes(address.hostname);
+
+/** The address of the public settings, or null. Only https, or this computer. */
+export function settingsAddress(url) {
+  const base = parsed(url);
+  if (!base) return null;
+  if (base.protocol !== "https:" && !(isLocal(base) && base.protocol === "http:")) return null;
+  return new URL("/auth/v1/settings", base);
+}
+
+/**
+ * Why the address cannot be the project of this database, or "". A custom address does not show its
+ * project, and a pooler shows it only in the user name (role.project). Where one of the two does not show it, nothing can
+ * be said, and the line that is printed names the host.
+ */
+function mismatch(address, dbUrl) {
+  const db = parsed(dbUrl);
+  if (!db) return "";
+  if (isLocal(address) !== isLocal(db)) return "one of SUPABASE_DB_URL and NEXT_PUBLIC_SUPABASE_URL is this computer and the other is not";
+  const ofAddress = /^([a-z0-9]+)\.supabase\.co$/.exec(address.hostname);
+  const ofDatabase = /^db\.([a-z0-9]+)\.supabase\.co$/.exec(db.hostname) || /^[^.]+\.([a-z0-9]{20})$/.exec(db.username);
+  return ofAddress && ofDatabase && ofAddress[1] !== ofDatabase[1] ? "SUPABASE_DB_URL and NEXT_PUBLIC_SUPABASE_URL name two different projects" : "";
+}
+
+/**
+ * Reads the setting. { state: "on" | "off" | "unread", why }. Only the two plain values true and
+ * false of mailer_autoconfirm count (false: a new address has to be confirmed). Everything else is
+ * "unread", never "on". Neither the key nor the answer is put into `why`.
+ */
+export async function readConfirmEmail({ url, key, dbUrl, fetchImpl = fetch } = {}) {
+  const unread = (why) => ({ state: "unread", why });
+  if (!url || !key) {
+    return unread("NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are not both set for this command");
+  }
+  const address = settingsAddress(url);
+  if (!address) return unread("NEXT_PUBLIC_SUPABASE_URL is not an https address");
+  const apart = mismatch(address, dbUrl);
+  if (apart) return unread(apart);
+  let settings;
+  try {
+    const answer = await fetchImpl(address, {
+      headers: { apikey: key },
+      redirect: "error",
+      signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
+    });
+    if (answer.status !== 200) return unread(`${address.host} answered with status ${Number(answer.status)}`);
+    settings = await answer.json();
+  } catch {
+    return unread(`${address.host} could not be read`);
+  }
+  const value = settings && typeof settings === "object" ? settings.mailer_autoconfirm : undefined;
+  if (value === false) return { state: "on", why: `read from ${address.host}: mailer_autoconfirm is false` };
+  if (value === true) return { state: "off", why: `read from ${address.host}: mailer_autoconfirm is true` };
+  return unread(`${address.host} gave no plain true or false for mailer_autoconfirm`);
+}
+
+/** What this run says about the setting, and whether the run may still end well. */
+export function confirmEmailVerdict({ state, why }, { live, allowUnread }) {
+  if (state === "on") return { ok: true, line: `CONFIRM-EMAIL=ON (${why})` };
+  if (state === "off") {
+    return {
+      ok: false,
+      line: `CONFIRM-EMAIL=OFF (${why}). By Supabase's reference a sign-up then returns a session, and nothing there says that the password lock stops it. Do not just switch it on: put the code into both email texts first (AUTH_RUNBOOK.md, section 6)`,
+      fix: "the project's \"Confirm email\" is OFF (see the CONFIRM-EMAIL line above)",
+    };
+  }
+  return {
+    ok: !live || allowUnread === true,
+    line: `CONFIRM-EMAIL=NOT-LOOKED-AT (${why}). This run says nothing about it; ${LOOK_YOURSELF}`,
+    fix: `this run could not look at "Confirm email" (${why}). Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY and let this machine reach the project. Where that is not possible (CI without network access, for example), ${LOOK_YOURSELF}, and Authentication, Email Templates: "Confirm sign up" and "Magic link or OTP" must both show the code, not a link. Then run this again with --allow-unread-confirm-email (npm run verify:auth -- --allow-unread-confirm-email)`,
+  };
+}
+
+// ----------------------------------------------------------------------------
 // CLI
 // ----------------------------------------------------------------------------
 
@@ -478,10 +578,20 @@ async function main(argv) {
   }
 
   const dbUrl = process.env.SUPABASE_DB_URL;
+  const confirm = confirmEmailVerdict(
+    await readConfirmEmail({
+      url: process.env.NEXT_PUBLIC_SUPABASE_URL,
+      key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      dbUrl,
+    }),
+    { live: Boolean(dbUrl), allowUnread: args.includes("--allow-unread-confirm-email") }
+  );
+  console.log(confirm.line);
   if (!dbUrl) {
     console.log(
       "PROVEN=STATIC-ONLY (definition valid; NOT proven installed — run live mode against your Supabase project before deploy)"
     );
+    if (!confirm.ok) fail(confirm.fix);
     if (allowStaticOnly) {
       console.log("EXIT=0 (--allow-static-only acknowledged: you accept this is NOT an installed-proof)");
       process.exit(0);
@@ -495,6 +605,9 @@ async function main(argv) {
   const live = await liveVerify(dbUrl);
   if (live.ok) {
     console.log(`PROVEN=INSTALLED-LIVE ${live.reason}`);
+    if (!confirm.ok) {
+      fail(`the password lock is installed, but ${confirm.fix}`);
+    }
     process.exit(0);
   }
   fail(`LIVE VERIFY FAILED: ${live.reason}`);

@@ -78,7 +78,7 @@ function gauntletConductProblems(result) {
   }
   for (const d of Array.isArray(result.dispatched) ? result.dispatched : []) {
     if (d && d.reason === "empty_review_scope_refused") {
-      problems.push({ kind: "empty_review_scope_refused", detail: `role '${d.role}' refused an empty review scope` });
+      problems.push({ kind: "empty_review_scope_refused", detail: `role '${d.role}' refused an empty review scope (no changed file, or none of a kind a review may show)` });
     }
   }
   const stageResults = Array.isArray(result.stage_results) ? result.stage_results : [];

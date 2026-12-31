@@ -235,7 +235,7 @@ function focusedSet(opts = {}) {
   const { base, head, cwd, linkedTests } = opts;
   if (!base || !head) throw new Error("focusedSet requires { base, head }");
   const root = path.resolve(cwd || DEFAULT_ROOT);
-  const diff = spawnSync("git", ["diff", "--name-only", `${base}...${head}`], {
+  const diff = spawnSync("git", ["diff", "--name-only", "-z", `${base}...${head}`], {
     cwd: root,
     encoding: "utf8",
     windowsHide: true,
@@ -244,7 +244,7 @@ function focusedSet(opts = {}) {
   if (diff.error || diff.status !== 0) {
     throw new Error(`focusedSet: git diff ${base}...${head} failed: ${diff.error ? diff.error.message : String(diff.stderr).trim()}`);
   }
-  const files = [...new Set(String(diff.stdout).split(/\r?\n/).map((f) => normalize(f, root)).filter(Boolean))].sort();
+  const files = [...new Set(String(diff.stdout).split("\0").map((f) => normalize(f, root)).filter(Boolean))].sort();
 
   const ls = spawnSync("git", ["ls-files", "--", "scripts", "tests", ".claude", "framework"], {
     cwd: root,

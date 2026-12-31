@@ -71,7 +71,7 @@ function setup(roles, { onPoll = () => {}, waitMs = 60000, extra = {} } = {}) {
     readersSleep: (ms) => { state.now += ms; state.polls += 1; onPoll(state, handoffDir); },
     run: (bin, args) => {
       if (bin !== "git") return { status: 0, stdout: "ok\n", stderr: "" };
-      if (args[0] === "diff") return { status: 0, stdout: "diff\n" };
+      if (args[0] === "diff") return { status: 0, stdout: args.includes("--name-status") ? "M\0a.js\0" : "diff --git a/a.js b/a.js\n" };
       if (args[0] === "rev-parse") return { status: 0, stdout: "work/topic\n" };
       if (args[0] === "worktree") return { status: 0, stdout: "/checkout cccccccc [work/topic]\n" };
       if (args[0] === "ls-files") return { status: 0, stdout: "scripts/x.js\n" };

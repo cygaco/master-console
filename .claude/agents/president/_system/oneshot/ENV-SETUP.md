@@ -76,10 +76,12 @@ A Supabase Management API token. Never commit it. The scaffold does not read it.
 ### `SUPABASE_DB_URL`
 
 **What it does:** Puts `npm run verify:auth` into live mode, where it proves the password hard-block trigger
-is installed in the database.
+is installed in the database. The same command reads the project's "Confirm email" setting with the two
+`NEXT_PUBLIC_SUPABASE_*` values. The setting must be ON; the password lock does not make up for it.
 
 **If missing:** The verifier runs in static mode: it checks the migration's definition and, by design,
-exits non-zero, because a valid definition is not proof of installation.
+exits non-zero, because a valid definition is not proof of installation. Without the two public values it prints
+`CONFIRM-EMAIL=NOT-LOOKED-AT`, and live mode then ends non-zero.
 
 ### `GOOGLE_OAUTH_CLIENT_ID` + `GOOGLE_OAUTH_CLIENT_SECRET`, `RESEND_API_KEY`
 

@@ -138,7 +138,7 @@ Overlap stages when data dependencies allow — don't wait for stages that can't
 
 > ### ⚠ CANONICAL DISPATCH — NO EXCEPTIONS
 >
-> **All 7 build-chain roles** (`builder`, `fixer`, `evaluator`, `compliance`, `qa`, `redteam`, `auditor`) **MUST** be dispatched via Bash subprocess — `claude -p --agent <role>` for Claude-routed roles, `node scripts/dispatch-agent.js <role> $PROMPT` for OpenAI/Gemini-routed roles. **Do NOT use the in-process `Agent` tool** for any of these roles.
+> **All 7 build-chain roles** (`builder`, `fixer`, `evaluator`, `compliance`, `qa`, `redteam`, `auditor`) **MUST** be dispatched via Bash subprocess — `claude -p --agent <role>` for Claude-routed roles, `node scripts/dispatch-agent.js <role> $PROMPT` for OpenAI/Gemini-routed roles. **Do NOT use the in-process `Agent` tool** for any of these roles. A diff for a reviewer comes from `node scripts/dispatch/review-diff.js` and in no other way: it leaves secrets files out.
 >
 > See `.claude/agents/president/delta.md` Dispatch Method section for the full reference pattern. The pattern captures stdout to a shell variable and parses the JSON envelope via `scripts/hooks/lib/providers::parseProviderJson` — this keeps the orchestrator's conversation lean so a full skeleton build fits in one session.
 >
